@@ -1,4 +1,4 @@
-use super::execution::finish_prepared_tile;
+use super::execution::{count_selected_component_blocks, finish_prepared_tile};
 use super::planning::{
     derive_planned_codeblock_geometry, derive_planned_precinct_origin,
     derive_planned_subband_lattice, prepare_component_plan_metadata,
@@ -41,7 +41,7 @@ fn style_eligible(style: Tier1CodingStyle) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
-    ensures result ==> discard.is_none(),
+    ensures result ==> match discard { None => true, Some(levels) => levels == 0 },
 ))]
 pub(super) fn eligible(
     size: &ImageSize,
@@ -50,7 +50,7 @@ pub(super) fn eligible(
     profile: &codestream::CodestreamProfile,
     discard: Option<u8>,
 ) -> bool {
-    if discard.is_some()
+    if discard.unwrap_or(0) != 0
         || parts.is_empty()
         || size.components == 0
         || profile.part15_requires_all_ht_blocks()
@@ -2075,7 +2075,7 @@ fn reconstruct_private_legacy_component(
         None => true,
         Some(total_blocks) => crate::specs::part2_account_plan_blocks(
             super::planning_components_view(components@),
-            false,
+            selected,
             crate::limits::resource_code_block_limit(limits),
             0,
             initial_blocks,
@@ -2084,6 +2084,7 @@ fn reconstruct_private_legacy_component(
 ))]
 fn account_private_legacy_plan_blocks(
     components: &[PlannedTileComponent],
+    selected: bool,
     initial_blocks: u64,
     limits: &ResourceLimits,
 ) -> Option<u64> {
@@ -2095,13 +2096,13 @@ fn account_private_legacy_plan_blocks(
                 let comps = super::planning_components_view(components@);
                 crate::specs::part2_account_plan_blocks(
                     comps,
-                    false,
+                    selected,
                     crate::limits::resource_code_block_limit(limits),
                     0,
                     initial_blocks,
                 ) == crate::specs::part2_account_plan_blocks(
                     comps,
-                    false,
+                    selected,
                     crate::limits::resource_code_block_limit(limits),
                     bi as nat,
                     total_blocks,
@@ -2114,17 +2115,27 @@ fn account_private_legacy_plan_blocks(
         proof! {
             reveal_with_fuel(crate::specs::part2_account_plan_blocks, 1);
         }
-        let count = components[bi].placements.len() as u64;
-        let next = total_blocks.checked_add(count)?;
-        if next > limits.maximum_code_blocks() {
-            return None;
+        if selected {
+            let Ok(next) = count_selected_component_blocks(&components[bi], total_blocks) else {
+                return None;
+            };
+            total_blocks = next;
+        } else {
+            let count = components[bi].placements.len() as u64;
+            let next = total_blocks.checked_add(count)?;
+            if next > limits.maximum_code_blocks() {
+                return None;
+            }
+            total_blocks = next;
         }
-        total_blocks = next;
         bi += 1;
     }
     #[cfg(verus_keep_ghost)]
     proof! {
         reveal_with_fuel(crate::specs::part2_account_plan_blocks, 1);
+    }
+    if selected && total_blocks > limits.maximum_code_blocks() {
+        return None;
     }
     Some(total_blocks)
 }
@@ -2282,7 +2293,7 @@ fn reconstruct_private_legacy_tile_components(
             codestream::image_size_component_count(size),
             discard,
         ) == Ok(super::tile_decode_metadata_view(metadata)),
-        discard.is_none(),
+        match discard { None => true, Some(levels) => levels == 0 },
     ensures match result {
         Ok(decoded) => super::decoded_layout_tile_outcome(Ok(decoded))
             == crate::specs::part2_decode_tile_parts_at(
@@ -2298,7 +2309,7 @@ pub(super) fn try_decode<'data>(
     tile: u16,
     parts: &[TilePartPayload<'data>],
     profile: &codestream::CodestreamProfile,
-    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] discard: Option<u8>,
+    discard: Option<u8>,
     metadata: &TileDecodeMetadata<'_, 'data>,
     limits: &ResourceLimits,
     mut prepared: Vec<PreparedTileComponent>,
@@ -2315,6 +2326,12 @@ pub(super) fn try_decode<'data>(
     if first.multiple_component_transform.is_some() || profile.part15_requires_all_ht_blocks() {
         return Err(prepared);
     }
+    #[allow(clippy::manual_map)]
+    let maximum_resolution_counts = match discard {
+        None => None,
+        Some(_) => Some(metadata.resolution_counts.as_slice()),
+    };
+    let selected = maximum_resolution_counts.is_some();
     let allow_multiple_ht_sets = profile.part15_allows_multiple_ht_sets();
     let ht_magnitude_bound = profile.part15_magnitude_bound();
     let Some(mut plan) = plan_private_legacy_tile(
@@ -2327,15 +2344,31 @@ pub(super) fn try_decode<'data>(
     ) else {
         return Err(prepared);
     };
-    let packets = plan.grid.packet_count();
+    let packets = match maximum_resolution_counts {
+        None => plan.grid.packet_count(),
+        Some(counts) => {
+            let Ok(selected_packets) = plan.grid.selected_packet_count(counts) else {
+                return Err(prepared);
+            };
+            selected_packets
+        }
+    };
     let Some(total_packets) = initial.0.checked_add(packets) else {
         return Err(prepared);
     };
     if total_packets > limits.maximum_packets() {
         return Err(prepared);
     }
-    let Ok(precinct_count) = plan.grid.total_precinct_count() else {
-        return Err(prepared);
+    let precinct_count = if selected {
+        let Some(div) = packets.checked_div(u64::from(first.coding_style.layers)) else {
+            return Err(prepared);
+        };
+        div
+    } else {
+        let Ok(total_precincts) = plan.grid.total_precinct_count() else {
+            return Err(prepared);
+        };
+        total_precincts
     };
     let Some(total_precincts) = initial.1.checked_add(precinct_count) else {
         return Err(prepared);
@@ -2344,7 +2377,7 @@ pub(super) fn try_decode<'data>(
         return Err(prepared);
     }
     let Some(total_blocks) =
-        account_private_legacy_plan_blocks(&plan.components, initial.2, limits)
+        account_private_legacy_plan_blocks(&plan.components, selected, initial.2, limits)
     else {
         return Err(prepared);
     };
@@ -2360,6 +2393,7 @@ pub(super) fn try_decode<'data>(
         &plan.grid,
         &mut plan.precincts,
         &mut plan.blocks,
+        maximum_resolution_counts,
         limits,
     ) {
         return Err(prepared);
@@ -2495,5 +2529,79 @@ mod tests {
         style = Tier1CodingStyle::default();
         style.reset_contexts = true;
         assert!(!style_eligible(style));
+    }
+
+    fn minimal_32x32_legacy_codestream() -> Vec<u8> {
+        let mut out = Vec::new();
+        // SOC
+        out.extend_from_slice(&[0xff, 0x4f]);
+        // SIZ: 32x32, 1 component, 8-bit unsigned
+        out.extend_from_slice(&[0xff, 0x51, 0x00, 0x29]);
+        out.extend_from_slice(&0_u16.to_be_bytes()); // Rsiz
+        out.extend_from_slice(&32_u32.to_be_bytes()); // Xsiz
+        out.extend_from_slice(&32_u32.to_be_bytes()); // Ysiz
+        out.extend_from_slice(&0_u32.to_be_bytes()); // XOsiz
+        out.extend_from_slice(&0_u32.to_be_bytes()); // YOsiz
+        out.extend_from_slice(&32_u32.to_be_bytes()); // XTsiz
+        out.extend_from_slice(&32_u32.to_be_bytes()); // YTsiz
+        out.extend_from_slice(&0_u32.to_be_bytes()); // XTOsiz
+        out.extend_from_slice(&0_u32.to_be_bytes()); // YTOsiz
+        out.extend_from_slice(&1_u16.to_be_bytes()); // Csiz
+        out.extend_from_slice(&[0x07, 0x01, 0x01]); // 8-bit unsigned, XRsiz=1, YRsiz=1
+        // COD: LRCP, 1 layer, no MCT, 1 decomposition level, 32x32 code-blocks, 5/3 reversible
+        out.extend_from_slice(&[
+            0xff, 0x52, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x03, 0x03, 0x00, 0x01,
+        ]);
+        // QCD: no quantization (reversible), 1 guard bit, 4 subbands (LL1, HL1, LH1, HH1)
+        out.extend_from_slice(&[0xff, 0x5c, 0x00, 0x07, 0x20, 0x40, 0x48, 0x48, 0x50]);
+        // SOT + SOD + 2 empty packets (res 0, res 1) + EOC
+        // Psot = 12 (SOT) + 2 (SOD) + 2 (packets) = 16
+        out.extend_from_slice(&[
+            0xff, 0x90, 0x00, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x01,
+        ]);
+        out.extend_from_slice(&[0xff, 0x93, 0x00, 0x00]);
+        out.extend_from_slice(&[0xff, 0xd9]);
+        out
+    }
+
+    #[test]
+    fn private_legacy_admits_zero_discard_selection_for_pdfium_paths() {
+        let bytes = minimal_32x32_legacy_codestream();
+        let options = crate::DecodeOptions::default();
+        let limits = options.limits();
+        let layout = codestream::parse_layout(&bytes, limits).unwrap();
+        let size = &layout.info.image_size;
+        let profile = &layout.info.profile;
+        let parts = &layout.tile_parts;
+
+        assert!(eligible(size, 0, parts, profile, None));
+        assert!(eligible(size, 0, parts, profile, Some(0)));
+        assert!(!eligible(size, 0, parts, profile, Some(1)));
+
+        let metadata =
+            crate::decode::execution::prepare_tile_decode_metadata(parts, size.components, Some(0))
+                .unwrap();
+        let decoded_tile = try_decode(
+            size,
+            0,
+            parts,
+            profile,
+            Some(0),
+            &metadata,
+            limits,
+            Vec::new(),
+            (0, 0, 0),
+            0,
+        );
+        assert!(decoded_tile.is_ok());
+
+        let full = crate::decode_codestream(&bytes, &options).unwrap();
+        let selected_zero = crate::decode_codestream_selected(
+            &bytes,
+            &options,
+            &crate::DecodeSelection::full_image().with_discard_levels(0),
+        )
+        .unwrap();
+        assert_eq!(full, selected_zero);
     }
 }

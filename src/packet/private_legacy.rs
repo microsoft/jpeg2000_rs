@@ -1537,7 +1537,6 @@ fn verify_private_legacy_precinct_indices(
         (old(precinct).block_count == 0) == (old(precinct).subbands.len() == 0),
         old(precinct).block_base + old(precinct).block_count <= old(blocks).len(),
         private_legacy_blocks_valid(private_legacy_blocks_view(old(blocks)@), params.limits),
-        params.selection.is_none(),
     ensures
         final(precinct).component == old(precinct).component,
         final(precinct).resolution == old(precinct).resolution,
@@ -1593,6 +1592,16 @@ fn decode_private_legacy_tile_precinct_packet<'a, 'data>(
         reveal(super::progression_tile_progress_view);
     }
     let packed = params.input.packed.get(p.current_tile_part)?;
+    let decode = match params.selection {
+        None => true,
+        Some(counts) => {
+            let &limit = counts.get(usize::from(coordinate.component))?;
+            coordinate.resolution < limit
+        }
+    };
+    if !decode {
+        return None;
+    }
     let packets_so_far = p.packets;
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -1621,7 +1630,6 @@ fn decode_private_legacy_tile_precinct_packet<'a, 'data>(
     requires
         private_legacy_precincts_layout_ok(old(precincts)@, old(blocks).len() as nat),
         private_legacy_blocks_valid(private_legacy_blocks_view(old(blocks)@), params.limits),
-        params.selection.is_none(),
     ensures
         final(precincts).len() == old(precincts).len(),
         final(blocks).len() == old(blocks).len(),
@@ -1754,7 +1762,6 @@ fn execute_private_legacy_packet<'a, 'data>(
     requires
         private_legacy_precincts_layout_ok(old(precincts)@, old(blocks).len() as nat),
         private_legacy_blocks_valid(private_legacy_blocks_view(old(blocks)@), params.limits),
-        params.selection.is_none(),
     ensures
         final(precincts).len() == old(precincts).len(),
         final(blocks).len() == old(blocks).len(),
@@ -1808,7 +1815,6 @@ fn run_private_legacy_tile_packets<'a, 'data>(
         invariant
             precincts.len() == old(precincts).len(),
             blocks.len() == old(blocks).len(),
-            params.selection.is_none(),
             p_view_init == super::progression_tile_progress_view(old(p)),
             params_view == super::progression_tile_parameters_view(params),
             b_init == private_legacy_blocks_view(old(blocks)@),
@@ -1912,7 +1918,7 @@ fn run_private_legacy_tile_packets<'a, 'data>(
                         crate::codestream::tile_parts_owned_view(tile_parts@),
                         super::packet_grid_view(grid),
                         private_legacy_precincts_logical(old(precincts)@, b0, limits),
-                        None,
+                        super::packet_selection_view(selection),
                         limits,
                     );
                     res.0.is_ok()
@@ -1925,9 +1931,10 @@ pub(crate) fn collect_private_legacy_packets<'data>(
     grid: &PacketGrid,
     precincts: &mut [PrivateLegacyPrecinct],
     blocks: &mut [PrivateLegacyBlock<'data>],
+    selection: Option<&[u8]>,
     limits: &ResourceLimits,
 ) -> bool {
-    if validate_progression_layout(tile_parts, grid, None, limits).is_err() {
+    if validate_progression_layout(tile_parts, grid, selection, limits).is_err() {
         return false;
     }
     let Ok(total_precincts_u64) = grid.total_precinct_count() else {
@@ -1955,7 +1962,7 @@ pub(crate) fn collect_private_legacy_packets<'data>(
         tile_parts,
         grid,
         input: &input,
-        selection: None,
+        selection,
         limits,
     };
     let Ok(mut p) = progression_tile_progress_new(&params) else {
