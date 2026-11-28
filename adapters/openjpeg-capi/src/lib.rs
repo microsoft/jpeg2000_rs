@@ -70,7 +70,7 @@ fn inspect(data: &[u8], boxed: bool, strict: bool) -> Option<(codestream::ImageS
     };
     let (stream, color) = if boxed {
         let file = parse_container(data, limits, recovered.is_some())?;
-        if (strict && file.file_type().brand != jp2::BoxType::JP2_BRAND)
+        if (strict && !file.file_type().is_compatible_with(jp2::BoxType::JP2_BRAND))
             || file.codestream_count() != 1
         {
             return None;
@@ -245,6 +245,11 @@ pub unsafe extern "C" fn jpeg2000_compat_decode_v3(
         let Some(file) = parse_container(bytes, options.limits(), recovered) else {
             return std::ptr::null_mut();
         };
+        if (strict && !file.file_type().is_compatible_with(jp2::BoxType::JP2_BRAND))
+            || file.codestream_count() != 1
+        {
+            return std::ptr::null_mut();
+        }
         file.codestream(0).and_then(|stream| {
             let stream = stream.data();
             if !recovered {
@@ -433,5 +438,118 @@ mod tests {
         assert_eq!(fields(header.prefix[0]), fields(first));
         assert!(project_header_with(&size, 0, 2, false, project).is_none());
         assert!(project_header_with(&size, 0, 3, false, project).is_some());
+    }
+
+    fn jp2_box(box_type: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+        let len = (8 + payload.len()) as u32;
+        let mut out = Vec::with_capacity(len as usize);
+        out.extend_from_slice(&len.to_be_bytes());
+        out.extend_from_slice(box_type);
+        out.extend_from_slice(payload);
+        out
+    }
+
+    fn jp2_with_brands(primary: &[u8; 4], compat: &[&[u8; 4]], stream_count: usize) -> Vec<u8> {
+        let raw = include_bytes!("../../../validation/generated/corpus/raw-minimal.j2k");
+        let mut ftyp = Vec::new();
+        ftyp.extend_from_slice(primary);
+        ftyp.extend_from_slice(&0u32.to_be_bytes());
+        for brand in compat {
+            ftyp.extend_from_slice(*brand);
+        }
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&1u32.to_be_bytes());
+        ihdr.extend_from_slice(&1u32.to_be_bytes());
+        ihdr.extend_from_slice(&1u16.to_be_bytes());
+        ihdr.extend_from_slice(&[7, 7, 0, 0]);
+        let colr = [1u8, 0, 0, 0, 0, 0, 17];
+        let mut jp2h = Vec::new();
+        jp2h.extend_from_slice(&jp2_box(b"ihdr", &ihdr));
+        jp2h.extend_from_slice(&jp2_box(b"colr", &colr));
+
+        let mut out = Vec::new();
+        out.extend_from_slice(&jp2_box(b"jP  ", &[0x0d, 0x0a, 0x87, 0x0a]));
+        out.extend_from_slice(&jp2_box(b"ftyp", &ftyp));
+        out.extend_from_slice(&jp2_box(b"jp2h", &jp2h));
+        for _ in 0..stream_count {
+            out.extend_from_slice(&jp2_box(b"jp2c", raw));
+        }
+        out
+    }
+
+    #[test]
+    fn strict_inspect_and_decode_accept_jpx_primary_brand_with_jp2_compat() {
+        let data = jp2_with_brands(b"jpx ", &[b"jpx ", b"jp2 ", b"jpxb"], 1);
+        let (size, color) = inspect(&data, true, true).expect("strict inspect should accept");
+        assert_eq!(
+            (size.width, size.height, size.components, color),
+            (1, 1, 1, 2)
+        );
+
+        let core = jpeg2000_decoder::decode_jp2_selected(
+            &data,
+            &DecodeOptions::default(),
+            &DecodeSelection::default(),
+        )
+        .expect("core strict decode_jp2_selected should accept");
+
+        for indexed in [false, true] {
+            let image = unsafe {
+                jpeg2000_compat_decode_v3(data.as_ptr(), data.len(), true, indexed, true, 0)
+            };
+            assert!(
+                !image.is_null(),
+                "strict decode should succeed for indexed={indexed}"
+            );
+            unsafe {
+                assert_eq!(
+                    jpeg2000_compat_component_count_v3(&*image),
+                    core.components().len()
+                );
+                jpeg2000_compat_destroy_v3(image);
+            }
+        }
+    }
+
+    #[test]
+    fn strict_inspect_and_decode_reject_non_jp2_compat_jpx_and_multi_stream() {
+        let jpx_minimal = include_bytes!("../../../validation/generated/corpus/jpx-minimal.jpx");
+        assert!(inspect(jpx_minimal, true, true).is_none());
+        assert!(inspect(jpx_minimal, true, false).is_some());
+        for indexed in [false, true] {
+            let strict = unsafe {
+                jpeg2000_compat_decode_v3(
+                    jpx_minimal.as_ptr(),
+                    jpx_minimal.len(),
+                    true,
+                    indexed,
+                    true,
+                    0,
+                )
+            };
+            assert!(
+                strict.is_null(),
+                "strict decode must reject jpx-minimal for indexed={indexed}"
+            );
+        }
+
+        let two_streams = jp2_with_brands(b"jpx ", &[b"jpx ", b"jp2 "], 2);
+        assert!(inspect(&two_streams, true, true).is_none());
+        for indexed in [false, true] {
+            let strict = unsafe {
+                jpeg2000_compat_decode_v3(
+                    two_streams.as_ptr(),
+                    two_streams.len(),
+                    true,
+                    indexed,
+                    true,
+                    0,
+                )
+            };
+            assert!(
+                strict.is_null(),
+                "strict decode must reject multi-stream JPX for indexed={indexed}"
+            );
+        }
     }
 }
