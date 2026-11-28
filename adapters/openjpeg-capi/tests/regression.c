@@ -364,6 +364,50 @@ static void test_component_prefix(uint16_t count, int boxed, int indexed,
     close_decoder(&d);
 }
 
+static void test_strict_jpx_brand_with_jp2_compat(int indexed) {
+    struct Bytes stream = codestream(0, 0, 1, 1, 1, 1, 0);
+    struct Bytes base = jp2(&stream, 1, 17, 0);
+    struct Bytes input = {0};
+    struct Bytes signature = {{0x0d, 0x0a, 0x87, 0x0a}, 4};
+    struct Bytes type = {
+        {'j', 'p', 'x', ' ', 0, 0, 0, 0, 'j', 'p', 'x', ' ', 'j', 'p', '2', ' ', 'j', 'p', 'x', 'b'},
+        20
+    };
+    box(&input, "jP  ", &signature);
+    box(&input, "ftyp", &type);
+    /* Append jp2h + jp2c directly from the base JP2 (after 12B jP + 20B ftyp). */
+    append(&input, base.data + 32, base.size - 32);
+    struct Decoder d;
+    open_decoder(&d, &input, 1, indexed, 0, 0);
+    assert(opj_decode(d.codec, d.stream, d.image));
+    assert(d.image->numcomps == 1 && d.image->comps[0].data[0] == 128);
+    assert(opj_end_decompress(d.codec, d.stream));
+    assert(d.errors == 0);
+    close_decoder(&d);
+}
+
+static void test_strict_jpx_without_jp2_compat_rejected(int indexed) {
+    struct Bytes stream = codestream(0, 0, 1, 1, 1, 1, 0);
+    struct Bytes input = jp2(&stream, 1, 17, 0);
+    memcpy(input.data + 20, "jpx ", 4);
+    memcpy(input.data + 28, "jpxb", 4);
+    struct Decoder d;
+    memset(&d, 0, sizeof(d));
+    open_stream(&d, &input);
+    d.codec = opj_create_decompress(OPJ_CODEC_JP2);
+    assert(d.codec);
+    assert(opj_set_error_handler(d.codec, error_callback, &d));
+    opj_dparameters_t parameters;
+    opj_set_default_decoder_parameters(&parameters);
+    if (indexed)
+        parameters.flags |= OPJ_DPARAMETERS_IGNORE_PCLR_CMAP_CDEF_FLAG;
+    assert(opj_setup_decoder(d.codec, &parameters));
+    assert(!opj_read_header(d.stream, d.codec, &d.image));
+    assert(d.image == NULL);
+    assert(d.errors > 0);
+    close_decoder(&d);
+}
+
 int main(void) {
     test_origin(1, 0);
     test_origin(2, 0);
@@ -380,10 +424,14 @@ int main(void) {
     for (int baseline = 0; baseline <= 1; ++baseline)
         for (int indexed = 0; indexed <= 1; ++indexed)
             test_lenient_jpx(baseline, indexed);
+    for (int indexed = 0; indexed <= 1; ++indexed) {
+        test_strict_jpx_brand_with_jp2_compat(indexed);
+        test_strict_jpx_without_jp2_compat_rejected(indexed);
+    }
     test_component_prefix(1, 0, 0, 0, 0);
     test_component_prefix(3, 1, 0, 0, 0);
     test_component_prefix(4, 1, 1, 1, 0);
     test_component_prefix(5, 0, 0, 1, 1);
-    puts("24 OpenJPEG adapter regression cases passed");
+    puts("28 OpenJPEG adapter regression cases passed");
     return 0;
 }
