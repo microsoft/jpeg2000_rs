@@ -128,6 +128,7 @@ pub(crate) open spec fn private_legacy_blocks_all_segments_ok(
     )
 }
 
+#[verifier::opaque]
 pub(crate) open spec fn private_legacy_slot_decoders(
     blocks: Seq<crate::specs::PrivateLegacyBlockSpec>,
     block_base: int,
@@ -145,6 +146,32 @@ pub(crate) open spec fn private_legacy_slot_decoders(
     })
 }
 
+pub(crate) proof fn private_legacy_slot_decoders_empty(
+    blocks: Seq<crate::specs::PrivateLegacyBlockSpec>,
+    block_base: int,
+    limits: &ResourceLimits,
+)
+    ensures
+        private_legacy_slot_decoders(blocks, block_base, 0, limits)
+            == Seq::<crate::specs::Tier1DecoderState>::empty(),
+{
+    reveal(private_legacy_slot_decoders);
+    assert(private_legacy_slot_decoders(blocks, block_base, 0, limits)
+        =~= Seq::<crate::specs::Tier1DecoderState>::empty());
+}
+
+pub(crate) proof fn private_legacy_slot_decoders_len(
+    blocks: Seq<crate::specs::PrivateLegacyBlockSpec>,
+    block_base: int,
+    count: nat,
+    limits: &ResourceLimits,
+)
+    ensures
+        private_legacy_slot_decoders(blocks, block_base, count, limits).len() == count,
+{
+    reveal(private_legacy_slot_decoders);
+}
+
 pub(crate) open spec fn private_legacy_precinct_logical(
     precinct: &PrivateLegacyPrecinct,
     blocks: Seq<crate::specs::PrivateLegacyBlockSpec>,
@@ -154,7 +181,7 @@ pub(crate) open spec fn private_legacy_precinct_logical(
         component: precinct.component,
         resolution: precinct.resolution,
         precinct: precinct.precinct,
-        states: precinct.states@.map_values(|s: CodeBlockPacketState| super::code_block_packet_state_view(&s)),
+        states: super::packet_states_view(precinct.states@),
         contexts: precinct.contexts@,
         decoders: private_legacy_slot_decoders(blocks, precinct.block_base as int, precinct.block_count as nat, limits),
         subbands: precinct.subbands@.map_values(|s: PacketSubbandState| super::packet_subband_view(&s)),
@@ -448,7 +475,7 @@ pub(crate) struct PrivateLegacyPrecinct {
                         component,
                         resolution,
                         precinct,
-                        states: states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
+                        states: super::packet_states_view(states@),
                         contexts: contexts@,
                         decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits),
                         subbands: prev_subbands@,
@@ -457,7 +484,7 @@ pub(crate) struct PrivateLegacyPrecinct {
                         component,
                         resolution,
                         precinct,
-                        states: next_states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
+                        states: super::packet_states_view(next_states@),
                         contexts: next_contexts@,
                         decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, next_decoded as nat, limits),
                         subbands: prev_subbands@.push(super::packet_subband_view(&next_subband)),
@@ -520,6 +547,9 @@ fn push_private_legacy_subband(
     ) else {
         return None;
     };
+    if next_states.len() != next_decoded || next_contexts.len() != next_decoded {
+        return None;
+    }
     let Ok(inclusion_tree) = tag_tree_new(s.across, s.down, limits) else {
         return None;
     };
@@ -538,8 +568,11 @@ fn push_private_legacy_subband(
     #[cfg(verus_keep_ghost)]
     proof! {
         reveal(super::packet_subband_view);
+        reveal(private_legacy_slot_decoders);
         let d_prev = private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits);
         let d_next = private_legacy_slot_decoders(ghost_blocks@, block_base as int, next_decoded as nat, limits);
+        assert(d_prev.len() == decoded_total);
+        assert(ghost_exec@.decoders.len() == count_usize);
         assert(d_prev + ghost_exec@.decoders =~= d_next) by {
             assert forall|j: int| 0 <= j < d_next.len() implies (d_prev + ghost_exec@.decoders)[j] == d_next[j] by {
                 if j >= decoded_total as int {
@@ -658,12 +691,11 @@ pub(crate) fn new_private_legacy_precinct(
     let mut decoded_total = 0_usize;
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(states@.map_values(|s: CodeBlockPacketState| super::code_block_packet_state_view(&s))
+        assert(super::packet_states_view(states@)
             =~= Seq::<crate::specs::Part1CodeBlockPacketState>::empty());
         assert(subbands@.map_values(|s: PacketSubbandState| super::packet_subband_view(&s))
             =~= Seq::<crate::specs::Part1PacketSubbandState>::empty());
-        assert(private_legacy_slot_decoders(ghost_blocks@, block_base as int, 0, limits)
-            =~= Seq::<crate::specs::Tier1DecoderState>::empty());
+        private_legacy_slot_decoders_empty(ghost_blocks@, block_base as int, limits);
     }
     if !specs.is_empty() {
         #[cfg(verus_keep_ghost)]
@@ -673,7 +705,7 @@ pub(crate) fn new_private_legacy_precinct(
                 component,
                 resolution,
                 precinct,
-                states: states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
+                states: super::packet_states_view(states@),
                 contexts: contexts@,
                 decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits),
                 subbands: prev_subbands_view,
@@ -720,7 +752,7 @@ pub(crate) fn new_private_legacy_precinct(
                 component,
                 resolution,
                 precinct,
-                states: states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
+                states: super::packet_states_view(states@),
                 contexts: contexts@,
                 decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits),
                 subbands: subbands@.map_values(|b: PacketSubbandState| super::packet_subband_view(&b)),
@@ -736,7 +768,7 @@ pub(crate) fn new_private_legacy_precinct(
                 component,
                 resolution,
                 precinct,
-                states: states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
+                states: super::packet_states_view(states@),
                 contexts: contexts@,
                 decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits),
                 subbands: prev_subbands_view,
@@ -783,7 +815,7 @@ pub(crate) fn new_private_legacy_precinct(
                 component,
                 resolution,
                 precinct,
-                states: states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
+                states: super::packet_states_view(states@),
                 contexts: contexts@,
                 decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits),
                 subbands: subbands@.map_values(|b: PacketSubbandState| super::packet_subband_view(&b)),
@@ -799,7 +831,7 @@ pub(crate) fn new_private_legacy_precinct(
                 component,
                 resolution,
                 precinct,
-                states: states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
+                states: super::packet_states_view(states@),
                 contexts: contexts@,
                 decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits),
                 subbands: prev_subbands_view,
@@ -849,7 +881,7 @@ pub(crate) fn new_private_legacy_precinct(
                 component,
                 resolution,
                 precinct,
-                states: states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
+                states: super::packet_states_view(states@),
                 contexts: contexts@,
                 decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits),
                 subbands: subbands@.map_values(|b: PacketSubbandState| super::packet_subband_view(&b)),
@@ -866,7 +898,7 @@ pub(crate) fn new_private_legacy_precinct(
             component,
             resolution,
             precinct,
-            states: states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
+            states: super::packet_states_view(states@),
             contexts: contexts@,
             decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits),
             subbands: subbands@.map_values(|b: PacketSubbandState| super::packet_subband_view(&b)),
@@ -1052,6 +1084,7 @@ fn execute_private_legacy_body_contributions<'data>(
                 let d_after = private_legacy_slot_decoders(b_after, block_base as int, n_slots as nat, limits);
                 if let Some(contrib) = contributions@[ci as int] {
                     reveal(crate::specs::part1_legacy_code_block_staged);
+                    reveal(private_legacy_slot_decoders);
                     let b_idx = block_base as int + ci as int;
                     assert(end_blocks[b_idx] == b_after[b_idx]);
                     assert(crate::specs::private_legacy_block_segment_ok(b_after[b_idx], pass_limit, byte_limit, input_limit, work_limit));
@@ -1406,6 +1439,12 @@ fn decode_private_legacy_precinct_packet<'data>(
     )?;
     #[cfg(verus_keep_ghost)]
     proof! {
+        private_legacy_slot_decoders_len(
+            private_legacy_blocks_view(old(blocks)@),
+            precinct.block_base as int,
+            precinct.block_count as nat,
+            limits,
+        );
         crate::codestream::coding_style_known_packet_markers(&part.coding_style);
         reveal(crate::codestream::tile_part_owned_view);
         reveal(super::precinct_payload_parameters_view);
@@ -1683,6 +1722,7 @@ fn execute_private_legacy_packet<'a, 'data>(
     proof! {
         let b_after = private_legacy_blocks_view(blocks@);
         let prec_after = private_legacy_precincts_logical(precincts@, b_after, params.limits);
+        reveal(private_legacy_slot_decoders);
         assert forall|i: int| 0 <= i < precincts.len() && i != precinct_index as int implies
             prec_after[i] == prec_before[i] by {
             let q = precincts@[i];

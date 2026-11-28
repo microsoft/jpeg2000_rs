@@ -23,7 +23,8 @@ use crate::packet::{
     private_legacy_blocks_all_segments_ok, private_legacy_blocks_valid, private_legacy_blocks_view,
     private_legacy_precinct_logical, private_legacy_precinct_subband_empty,
     private_legacy_precincts_layout_ok, private_legacy_precincts_logical,
-    private_legacy_slot_decoders, private_legacy_specs_match_executions,
+    private_legacy_slot_decoders, private_legacy_slot_decoders_empty,
+    private_legacy_specs_match_executions,
 };
 use crate::tier1::{Tier1BlockCoding, Tier1CodingStyle, decode_compact_legacy_scratch};
 #[cfg(verus_keep_ghost)]
@@ -218,8 +219,7 @@ fn plan_private_legacy_subband_blocks<'data>(
     #[cfg(verus_keep_ghost)]
     proof! {
         reveal(crate::specs::part2_planned_codeblock_rows);
-        assert(private_legacy_slot_decoders(private_legacy_blocks_view(blocks@), blocks_start as int, 0, limits)
-            =~= Seq::<crate::specs::Tier1DecoderState>::empty());
+        private_legacy_slot_decoders_empty(private_legacy_blocks_view(blocks@), blocks_start as int, limits);
     }
     let mut cur_decoder = decoder_index;
     let mut by = 0_u32;
@@ -370,6 +370,7 @@ fn plan_private_legacy_subband_blocks<'data>(
                     }
                 }
                 crate::specs::private_legacy_block_initial_matches_configured(b_next[blocks_start + prev_added]);
+                reveal(private_legacy_slot_decoders);
                 let d_prev = private_legacy_slot_decoders(b_prev, blocks_start as int, prev_added as nat, limits);
                 let d_next = private_legacy_slot_decoders(b_next, blocks_start as int, (prev_added + 1) as nat, limits);
                 let new_dec = crate::specs::private_legacy_block_logical(b_next[blocks_start + prev_added], pass_limit, byte_limit, input_limit, work_limit);
@@ -541,6 +542,7 @@ proof fn planned_precinct_subband_some(
     hide(crate::specs::part2_planned_codeblocks);
 }
 
+#[verifier::opaque]
 spec fn private_legacy_executions_of(
     specs: Seq<PrivateLegacySubbandSpec>,
     blocks: Seq<crate::specs::PrivateLegacyBlockSpec>,
@@ -559,6 +561,65 @@ spec fn private_legacy_executions_of(
             limits,
         ),
     })
+}
+
+#[verifier::spinoff_prover]
+proof fn executions_of_empty(
+    blocks: Seq<crate::specs::PrivateLegacyBlockSpec>,
+    block_base: usize,
+    limits: &ResourceLimits,
+)
+    ensures
+        private_legacy_executions_of(Seq::empty(), blocks, block_base, limits)
+            == Seq::<crate::specs::Part2PacketSubbandExecution>::empty(),
+{
+    reveal(private_legacy_executions_of);
+    assert(private_legacy_executions_of(Seq::empty(), blocks, block_base, limits)
+        =~= Seq::<crate::specs::Part2PacketSubbandExecution>::empty());
+}
+
+#[verifier::spinoff_prover]
+proof fn executions_match_specs(
+    specs: Seq<PrivateLegacySubbandSpec>,
+    blocks: Seq<crate::specs::PrivateLegacyBlockSpec>,
+    block_base: usize,
+    limits: &ResourceLimits,
+)
+    requires
+        forall|i: int| 0 <= i < specs.len() ==> {
+            let sp = #[trigger] specs[i];
+            block_base as int + sp.first_offset as int + sp.count as int <= blocks.len()
+        },
+    ensures
+        private_legacy_specs_match_executions(
+            specs,
+            private_legacy_executions_of(specs, blocks, block_base, limits),
+            blocks,
+            block_base,
+            limits,
+        ),
+{
+    reveal(private_legacy_executions_of);
+    reveal(private_legacy_slot_decoders);
+    let execs = private_legacy_executions_of(specs, blocks, block_base, limits);
+    assert forall|i: int| 0 <= i < specs.len() implies ({
+        let s = #[trigger] specs[i];
+        let e = execs[i];
+        e.orientation == s.orientation
+            && e.across == s.across
+            && e.down == s.down
+            && e.maximum_zero == s.significant_bitplanes
+            && e.decoders.len() == s.count
+            && s.first_offset as nat + s.count as nat + block_base as nat <= blocks.len()
+            && e.decoders == private_legacy_slot_decoders(
+                blocks,
+                block_base as int + s.first_offset as int,
+                s.count as nat,
+                limits,
+            )
+    }) by {
+        assert(execs[i].decoders.len() == specs[i].count);
+    }
 }
 
 #[verifier::spinoff_prover]
@@ -594,6 +655,8 @@ proof fn executions_push_lemma(
                 },
             ),
 {
+    reveal(private_legacy_executions_of);
+    reveal(private_legacy_slot_decoders);
     let lhs = private_legacy_executions_of(old_specs.push(new_spec), b_now, block_base, limits);
     let rhs = private_legacy_executions_of(old_specs, b_prev, block_base, limits).push(
         crate::specs::Part2PacketSubbandExecution {
@@ -888,8 +951,8 @@ fn plan_private_legacy_precinct<'data>(
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(private_legacy_executions_of(specs@, private_legacy_blocks_view(blocks@), block_base, limits)
-            =~= Seq::<crate::specs::Part2PacketSubbandExecution>::empty());
+        assert(specs@ =~= Seq::<PrivateLegacySubbandSpec>::empty());
+        executions_of_empty(private_legacy_blocks_view(blocks@), block_base, limits);
     }
     if 0 < subband_count {
         #[cfg(verus_keep_ghost)]
@@ -1036,6 +1099,10 @@ fn plan_private_legacy_precinct<'data>(
     proof_decl! {
         let ghost final_blocks_view = private_legacy_blocks_view(blocks@);
         let ghost final_executions = private_legacy_executions_of(specs@, final_blocks_view, block_base, limits);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        executions_match_specs(specs@, final_blocks_view, block_base, limits);
     }
     let precinct_state = new_private_legacy_precinct(
         component,
@@ -1244,6 +1311,7 @@ fn plan_private_legacy_resolution_precincts<'data>(
         proof! {
             reveal(super::component_plan_metadata_view);
             reveal(super::resolution_plan_metadata_view);
+            reveal(private_legacy_slot_decoders);
             reveal_with_fuel(crate::specs::part2_component_plan_precincts, 1);
             let b_now = private_legacy_blocks_view(blocks@);
             let prec_now = private_legacy_precincts_logical(precincts@, b_now, limits);
@@ -1799,6 +1867,7 @@ fn place_private_legacy_block(
         }
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(private_legacy_slot_decoders);
             let planes = crate::specs::part2_precinct_decoder_planes(
                 private_legacy_precincts_logical(precincts@, b_view, limits),
             );
