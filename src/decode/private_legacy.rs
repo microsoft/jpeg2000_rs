@@ -24,7 +24,7 @@ use crate::packet::{
     private_legacy_precinct_logical, private_legacy_precinct_subband_empty,
     private_legacy_precincts_layout_ok, private_legacy_precincts_logical,
     private_legacy_slot_decoders, private_legacy_slot_decoders_empty,
-    private_legacy_specs_match_executions,
+    private_legacy_specs_contiguous, private_legacy_specs_match_executions,
 };
 use crate::tier1::{Tier1BlockCoding, Tier1CodingStyle, decode_compact_legacy_scratch};
 #[cfg(verus_keep_ghost)]
@@ -583,13 +583,13 @@ proof fn executions_match_specs(
     specs: Seq<PrivateLegacySubbandSpec>,
     blocks: Seq<crate::specs::PrivateLegacyBlockSpec>,
     block_base: usize,
+    total: usize,
     limits: &ResourceLimits,
 )
     requires
-        forall|i: int| 0 <= i < specs.len() ==> {
-            let sp = #[trigger] specs[i];
-            block_base as int + sp.first_offset as int + sp.count as int <= blocks.len()
-        },
+        specs.len() <= 3,
+        private_legacy_specs_contiguous(specs, total),
+        block_base as int + total as int <= blocks.len(),
     ensures
         private_legacy_specs_match_executions(
             specs,
@@ -629,15 +629,14 @@ proof fn executions_push_lemma(
     b_prev: Seq<crate::specs::PrivateLegacyBlockSpec>,
     b_now: Seq<crate::specs::PrivateLegacyBlockSpec>,
     block_base: usize,
+    cur_decoder: usize,
     limits: &ResourceLimits,
 )
     requires
         b_now.len() >= b_prev.len(),
         forall|k: int| 0 <= k < b_prev.len() ==> b_now[k] == b_prev[k],
-        forall|i: int| 0 <= i < old_specs.len() ==> {
-            let sp = #[trigger] old_specs[i];
-            block_base as int + sp.first_offset as int + sp.count as int <= b_prev.len()
-        },
+        private_legacy_specs_contiguous(old_specs, cur_decoder),
+        block_base as int + cur_decoder as int <= b_prev.len(),
     ensures
         private_legacy_executions_of(old_specs.push(new_spec), b_now, block_base, limits)
             == private_legacy_executions_of(old_specs, b_prev, block_base, limits).push(
@@ -693,16 +692,12 @@ proof fn executions_push_lemma(
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     requires
         offset < subband_count,
+        subband_count <= 3,
+        old(specs).len() <= offset,
         old(blocks).len() == block_base + cur_decoder,
         old(placements).len() == placements_start + cur_decoder,
         private_legacy_blocks_valid(private_legacy_blocks_view(old(blocks)@), limits),
-        forall|i: int| 0 <= i < old(specs).len() ==> {
-            let sp = #[trigger] old(specs)@[i];
-            sp.first_offset == if i == 0 { 0usize } else { (old(specs)@[i - 1].first_offset + old(specs)@[i - 1].count) as usize }
-                && sp.first_offset + sp.count <= cur_decoder
-        },
-        (old(specs).len() == 0 && cur_decoder == 0)
-            || (old(specs).len() > 0 && old(specs)@[old(specs).len() - 1].first_offset + old(specs)@[old(specs).len() - 1].count == cur_decoder),
+        private_legacy_specs_contiguous(old(specs)@, cur_decoder),
     ensures
         final(blocks).len() >= old(blocks).len(),
         forall|k: int| 0 <= k < old(blocks).len() ==> final(blocks)@[k] == old(blocks)@[k],
@@ -717,14 +712,9 @@ proof fn executions_push_lemma(
                 final(blocks).len() == block_base + next_decoder
                     && final(placements).len() == placements_start + next_decoder
                     && next_decoder >= cur_decoder
+                    && final(specs).len() <= offset + 1
                     && private_legacy_blocks_valid(b_new, limits)
-                    && (forall|i: int| 0 <= i < final(specs).len() ==> {
-                        let sp = #[trigger] final(specs)@[i];
-                        sp.first_offset == if i == 0 { 0usize } else { (final(specs)@[i - 1].first_offset + final(specs)@[i - 1].count) as usize }
-                            && sp.first_offset + sp.count <= next_decoder
-                    })
-                    && ((final(specs).len() == 0 && next_decoder == 0)
-                        || (final(specs).len() > 0 && final(specs)@[final(specs).len() - 1].first_offset + final(specs)@[final(specs).len() - 1].count == next_decoder))
+                    && private_legacy_specs_contiguous(final(specs)@, next_decoder)
                     && (forall|j: int| 0 <= j < added ==> {
                         let p = #[trigger] final(placements)@[old(placements).len() + j];
                         p.precinct_index == precinct_index && p.decoder_index == cur_decoder + j
@@ -845,7 +835,7 @@ fn plan_private_legacy_precinct_subband<'data>(
     proof! {
         let b_now = private_legacy_blocks_view(blocks@);
         let new_decoders = private_legacy_slot_decoders(b_now, block_base as int + first_offset as int, band_count as nat, limits);
-        executions_push_lemma(old(specs)@, new_spec, b_prev, b_now, block_base, limits);
+        executions_push_lemma(old(specs)@, new_spec, b_prev, b_now, block_base, cur_decoder, limits);
         let cur_execs = private_legacy_executions_of(specs@, b_now, block_base, limits);
         reveal(super::planned_subband_lattice_view);
         let lattice_view = super::planned_subband_lattice_view(lattice);
@@ -1102,7 +1092,7 @@ fn plan_private_legacy_precinct<'data>(
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        executions_match_specs(specs@, final_blocks_view, block_base, limits);
+        executions_match_specs(specs@, final_blocks_view, block_base, cur_decoder, limits);
     }
     let precinct_state = new_private_legacy_precinct(
         component,

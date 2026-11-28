@@ -423,6 +423,20 @@ pub(crate) open spec fn private_legacy_specs_match_executions(
     }
 }
 
+pub(crate) open spec fn private_legacy_specs_contiguous(
+    specs: Seq<PrivateLegacySubbandSpec>,
+    total: usize,
+) -> bool {
+    specs.len() <= 3
+        && (specs.len() == 0 ==> total == 0)
+        && (specs.len() >= 1 ==> specs[0].first_offset == 0 && specs[0].first_offset + specs[0].count <= total)
+        && (specs.len() == 1 ==> specs[0].count == total)
+        && (specs.len() >= 2 ==> specs[1].first_offset == specs[0].count && specs[1].first_offset + specs[1].count <= total)
+        && (specs.len() == 2 ==> specs[1].first_offset + specs[1].count == total)
+        && (specs.len() == 3 ==> specs[2].first_offset == specs[1].first_offset + specs[1].count
+            && specs[2].first_offset + specs[2].count == total)
+}
+
 }
 
 pub(crate) struct PrivateLegacySubbandSpec {
@@ -641,9 +655,7 @@ proof fn precinct_init_run_done(
     requires
         block_base + total_blocks <= ghost_blocks@.len(),
         private_legacy_specs_match_executions(specs@, ghost_executions@, ghost_blocks@, block_base, limits),
-        forall|i: int| 0 <= i < specs.len() ==> (#[trigger] specs@[i]).first_offset == if i == 0 { 0usize } else { (specs@[i - 1].first_offset + specs@[i - 1].count) as usize },
-        (specs.len() == 0 && total_blocks == 0)
-            || (specs.len() > 0 && specs@[specs.len() - 1].first_offset + specs@[specs.len() - 1].count == total_blocks),
+        private_legacy_specs_contiguous(specs@, total_blocks),
     ensures match result {
         None => true,
         Some(precinct_state) => {
