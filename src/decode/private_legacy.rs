@@ -148,17 +148,17 @@ spec fn private_legacy_plan_placement_bijection(
             Some((next_decoder_index, next_total, band_count)) => {
                 let added = final(blocks).len() - old(blocks).len();
                 let b_after = private_legacy_blocks_view(final(blocks)@);
-                let added_decoders = private_legacy_slot_decoders(b_after, old(blocks).len() as usize, added as nat, limits);
+                let added_decoders = private_legacy_slot_decoders(b_after, old(blocks).len() as int, added as nat, limits);
                 private_legacy_blocks_valid(b_after, limits)
                     && added == band_count
                     && final(placements).len() == old(placements).len() + added
                     && next_decoder_index == decoder_index + band_count
-                    && forall|j: int| 0 <= j < added ==> {
+                    && (forall|j: int| 0 <= j < added ==> {
                         let p = #[trigger] final(placements)@[old(placements).len() + j];
                         p.precinct_index == precinct_index
                             && p.decoder_index == decoder_index + j
                             && p.subband_index == subband_index
-                    }
+                    })
                     && crate::specs::part2_planned_codeblocks(
                         grid, clip, [across, down], geometry, style,
                         (allow_multiple_ht_sets, ht_magnitude_bound, true),
@@ -218,7 +218,7 @@ fn plan_private_legacy_subband_blocks<'data>(
     #[cfg(verus_keep_ghost)]
     proof! {
         reveal(crate::specs::part2_planned_codeblock_rows);
-        assert(private_legacy_slot_decoders(private_legacy_blocks_view(blocks@), blocks_start, 0, limits)
+        assert(private_legacy_slot_decoders(private_legacy_blocks_view(blocks@), blocks_start as int, 0, limits)
             =~= Seq::<crate::specs::Tier1DecoderState>::empty());
     }
     let mut cur_decoder = decoder_index;
@@ -252,7 +252,7 @@ fn plan_private_legacy_subband_blocks<'data>(
             ({
                 let added = blocks.len() - blocks_start;
                 let b_cur = private_legacy_blocks_view(blocks@);
-                let d_cur = private_legacy_slot_decoders(b_cur, blocks_start, added as nat, limits);
+                let d_cur = private_legacy_slot_decoders(b_cur, blocks_start as int, added as nat, limits);
                 crate::specs::part2_planned_codeblocks(
                     grid, clip, [across, down], geometry, style, policy,
                     (precinct_index, subband_index, decoder_index),
@@ -303,7 +303,7 @@ fn plan_private_legacy_subband_blocks<'data>(
                 ({
                     let added = blocks.len() - blocks_start;
                     let b_cur = private_legacy_blocks_view(blocks@);
-                    let d_cur = private_legacy_slot_decoders(b_cur, blocks_start, added as nat, limits);
+                    let d_cur = private_legacy_slot_decoders(b_cur, blocks_start as int, added as nat, limits);
                     crate::specs::part2_planned_codeblocks(
                         grid, clip, [across, down], geometry, style, policy,
                         (precinct_index, subband_index, decoder_index),
@@ -370,8 +370,8 @@ fn plan_private_legacy_subband_blocks<'data>(
                     }
                 }
                 crate::specs::private_legacy_block_initial_matches_configured(b_next[blocks_start + prev_added]);
-                let d_prev = private_legacy_slot_decoders(b_prev, blocks_start, prev_added as nat, limits);
-                let d_next = private_legacy_slot_decoders(b_next, blocks_start, (prev_added + 1) as nat, limits);
+                let d_prev = private_legacy_slot_decoders(b_prev, blocks_start as int, prev_added as nat, limits);
+                let d_next = private_legacy_slot_decoders(b_next, blocks_start as int, (prev_added + 1) as nat, limits);
                 let new_dec = crate::specs::private_legacy_block_logical(b_next[blocks_start + prev_added], pass_limit, byte_limit, input_limit, work_limit);
                 assert(d_prev.push(new_dec) =~= d_next);
             }
@@ -554,11 +554,74 @@ spec fn private_legacy_executions_of(
         maximum_zero: specs[i].significant_bitplanes,
         decoders: private_legacy_slot_decoders(
             blocks,
-            (block_base + specs[i].first_offset) as usize,
+            block_base as int + specs[i].first_offset as int,
             specs[i].count as nat,
             limits,
         ),
     })
+}
+
+#[verifier::spinoff_prover]
+proof fn executions_push_lemma(
+    old_specs: Seq<PrivateLegacySubbandSpec>,
+    new_spec: PrivateLegacySubbandSpec,
+    b_prev: Seq<crate::specs::PrivateLegacyBlockSpec>,
+    b_now: Seq<crate::specs::PrivateLegacyBlockSpec>,
+    block_base: usize,
+    limits: &ResourceLimits,
+)
+    requires
+        b_now.len() >= b_prev.len(),
+        forall|k: int| 0 <= k < b_prev.len() ==> b_now[k] == b_prev[k],
+        forall|i: int| 0 <= i < old_specs.len() ==> {
+            let sp = #[trigger] old_specs[i];
+            block_base as int + sp.first_offset as int + sp.count as int <= b_prev.len()
+        },
+    ensures
+        private_legacy_executions_of(old_specs.push(new_spec), b_now, block_base, limits)
+            == private_legacy_executions_of(old_specs, b_prev, block_base, limits).push(
+                crate::specs::Part2PacketSubbandExecution {
+                    orientation: new_spec.orientation,
+                    across: new_spec.across,
+                    down: new_spec.down,
+                    maximum_zero: new_spec.significant_bitplanes,
+                    decoders: private_legacy_slot_decoders(
+                        b_now,
+                        block_base as int + new_spec.first_offset as int,
+                        new_spec.count as nat,
+                        limits,
+                    ),
+                },
+            ),
+{
+    let lhs = private_legacy_executions_of(old_specs.push(new_spec), b_now, block_base, limits);
+    let rhs = private_legacy_executions_of(old_specs, b_prev, block_base, limits).push(
+        crate::specs::Part2PacketSubbandExecution {
+            orientation: new_spec.orientation,
+            across: new_spec.across,
+            down: new_spec.down,
+            maximum_zero: new_spec.significant_bitplanes,
+            decoders: private_legacy_slot_decoders(
+                b_now,
+                block_base as int + new_spec.first_offset as int,
+                new_spec.count as nat,
+                limits,
+            ),
+        },
+    );
+    assert(lhs =~= rhs) by {
+        assert forall|i: int| 0 <= i < lhs.len() implies lhs[i] == rhs[i] by {
+            if i < old_specs.len() {
+                let sp = old_specs[i];
+                assert(lhs[i].decoders =~= rhs[i].decoders) by {
+                    assert forall|j: int| 0 <= j < sp.count implies lhs[i].decoders[j] == rhs[i].decoders[j] by {
+                        assert(b_now[block_base as int + sp.first_offset as int + j]
+                            == b_prev[block_base as int + sp.first_offset as int + j]);
+                    }
+                }
+            }
+        }
+    }
 }
 
 }
@@ -706,38 +769,21 @@ fn plan_private_legacy_precinct_subband<'data>(
     if crate::allocation::reserve_additional(specs, 1).is_err() {
         return None;
     }
-    specs.push(PrivateLegacySubbandSpec {
+    let new_spec = PrivateLegacySubbandSpec {
         orientation: geometry.orientation,
         across,
         down,
         first_offset,
         count: band_count,
         significant_bitplanes: geometry.significant_bitplanes,
-    });
+    };
+    specs.push(new_spec);
     #[cfg(verus_keep_ghost)]
     proof! {
         let b_now = private_legacy_blocks_view(blocks@);
-        let new_decoders = private_legacy_slot_decoders(b_now, (block_base + first_offset) as usize, band_count as nat, limits);
-        let pushed_exec = crate::specs::Part2PacketSubbandExecution {
-            orientation: geometry.orientation,
-            across,
-            down,
-            maximum_zero: geometry.significant_bitplanes,
-            decoders: new_decoders,
-        };
+        let new_decoders = private_legacy_slot_decoders(b_now, block_base as int + first_offset as int, band_count as nat, limits);
+        executions_push_lemma(old(specs)@, new_spec, b_prev, b_now, block_base, limits);
         let cur_execs = private_legacy_executions_of(specs@, b_now, block_base, limits);
-        assert(cur_execs =~= prev_execs.push(pushed_exec)) by {
-            assert forall|i: int| 0 <= i < specs.len() implies cur_execs[i] == prev_execs.push(pushed_exec)[i] by {
-                if i < specs.len() - 1 {
-                    let sp = old(specs)@[i];
-                    assert(cur_execs[i].decoders =~= prev_execs[i].decoders) by {
-                        assert forall|j: int| 0 <= j < sp.count implies cur_execs[i].decoders[j] == prev_execs[i].decoders[j] by {
-                            assert(b_now[block_base + sp.first_offset + j] == b_prev[block_base + sp.first_offset + j]);
-                        }
-                    }
-                }
-            }
-        }
         reveal(super::planned_subband_lattice_view);
         let lattice_view = super::planned_subband_lattice_view(lattice);
         let planned_cb = crate::specs::Part2PlannedCodeBlocks {
@@ -789,11 +835,11 @@ fn plan_private_legacy_precinct_subband<'data>(
                     && precinct_state.contexts.len() == precinct_state.block_count
                     && (precinct_state.block_count == 0) == private_legacy_precinct_subband_empty(&precinct_state)
                     && final(placements).len() == old(placements).len() + added
-                    && forall|j: int| 0 <= j < added ==> {
+                    && (forall|j: int| 0 <= j < added ==> {
                         let p = #[trigger] final(placements)@[old(placements).len() + j];
                         p.precinct_index == precinct_index
                             && p.decoder_index == j
-                    }
+                    })
                     && crate::specs::part2_planned_precinct(
                         band, block_size, subbands@, (first_subband, subband_count), style,
                         (allow_multiple_ht_sets, ht_magnitude_bound, true),
@@ -828,6 +874,9 @@ fn plan_private_legacy_precinct<'data>(
     placements: &mut Vec<ProgressionCodeBlockPlacement>,
     limits: &ResourceLimits,
 ) -> Option<(PrivateLegacyPrecinct, u64)> {
+    if subband_count > 3 {
+        return None;
+    }
     let block_base = blocks.len();
     let placements_start = placements.len();
     let mut specs: Vec<PrivateLegacySubbandSpec> = Vec::new();
@@ -842,45 +891,7 @@ fn plan_private_legacy_precinct<'data>(
         assert(private_legacy_executions_of(specs@, private_legacy_blocks_view(blocks@), block_base, limits)
             =~= Seq::<crate::specs::Part2PacketSubbandExecution>::empty());
     }
-    let mut offset = 0_usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant offset <= subband_count,
-            block_base == old(blocks).len(),
-            placements_start == old(placements).len(),
-            policy == (allow_multiple_ht_sets, ht_magnitude_bound, true),
-            blocks.len() == block_base + cur_decoder,
-            placements.len() == placements_start + cur_decoder,
-            forall|k: int| 0 <= k < block_base ==> blocks@[k] == old(blocks)@[k],
-            forall|k: int| 0 <= k < placements_start ==> placements@[k] == old(placements)@[k],
-            private_legacy_blocks_valid(private_legacy_blocks_view(blocks@), limits),
-            forall|i: int| 0 <= i < specs.len() ==> {
-                let sp = #[trigger] specs@[i];
-                sp.first_offset == if i == 0 { 0usize } else { (specs@[i - 1].first_offset + specs@[i - 1].count) as usize }
-                    && sp.first_offset + sp.count <= cur_decoder
-            },
-            (specs.len() == 0 && cur_decoder == 0)
-                || (specs.len() > 0 && specs@[specs.len() - 1].first_offset + specs@[specs.len() - 1].count == cur_decoder),
-            forall|j: int| 0 <= j < cur_decoder ==> {
-                let p = #[trigger] placements@[placements_start + j];
-                p.precinct_index == precinct_index && p.decoder_index == j
-            },
-            crate::specs::part2_planned_precinct(
-                band, block_size, subbands@, (first_subband, subband_count), style, policy,
-                (component, resolution, precinct, precinct_index),
-                old(placements)@, planned_code_blocks, true, limits,
-            ) == crate::specs::part2_planned_precinct_rows(
-                band, block_size, subbands@, (first_subband, subband_count), style, policy,
-                (component, resolution, precinct, precinct_index), true, limits, offset as nat,
-                crate::specs::Part2PrecinctPlanBuilder {
-                    executions: private_legacy_executions_of(specs@, private_legacy_blocks_view(blocks@), block_base, limits),
-                    placements: placements@,
-                    decoder_index: cur_decoder,
-                    planned_code_blocks: cur_total,
-                },
-            ),
-        decreases subband_count - offset,
-    ))]
-    while offset < subband_count {
+    if 0 < subband_count {
         #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost prev_placements = placements@;
@@ -892,7 +903,7 @@ fn plan_private_legacy_precinct<'data>(
             subbands,
             first_subband,
             subband_count,
-            offset,
+            0,
             style,
             allow_multiple_ht_sets,
             ht_magnitude_bound,
@@ -926,7 +937,100 @@ fn plan_private_legacy_precinct<'data>(
                 }
             }
         }
-        offset += 1;
+    }
+    if 1 < subband_count {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost prev_placements = placements@;
+            let ghost prev_decoder = cur_decoder;
+        }
+        let (next_decoder, next_total) = plan_private_legacy_precinct_subband(
+            band,
+            block_size,
+            subbands,
+            first_subband,
+            subband_count,
+            1,
+            style,
+            allow_multiple_ht_sets,
+            ht_magnitude_bound,
+            component,
+            resolution,
+            precinct,
+            precinct_index,
+            block_base,
+            placements_start,
+            cur_decoder,
+            cur_total,
+            &mut specs,
+            blocks,
+            placements,
+            limits,
+        )?;
+        cur_decoder = next_decoder;
+        cur_total = next_total;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|j: int| 0 <= j < cur_decoder implies {
+                let p = #[trigger] placements@[placements_start + j];
+                p.precinct_index == precinct_index && p.decoder_index == j
+            } by {
+                if j < prev_decoder {
+                    assert(placements@[placements_start + j] == prev_placements[placements_start + j]);
+                } else {
+                    let k = j - prev_decoder;
+                    assert(placements@[prev_placements.len() + k].precinct_index == precinct_index);
+                    assert(placements@[prev_placements.len() + k].decoder_index == prev_decoder + k);
+                }
+            }
+        }
+    }
+    if 2 < subband_count {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost prev_placements = placements@;
+            let ghost prev_decoder = cur_decoder;
+        }
+        let (next_decoder, next_total) = plan_private_legacy_precinct_subband(
+            band,
+            block_size,
+            subbands,
+            first_subband,
+            subband_count,
+            2,
+            style,
+            allow_multiple_ht_sets,
+            ht_magnitude_bound,
+            component,
+            resolution,
+            precinct,
+            precinct_index,
+            block_base,
+            placements_start,
+            cur_decoder,
+            cur_total,
+            &mut specs,
+            blocks,
+            placements,
+            limits,
+        )?;
+        cur_decoder = next_decoder;
+        cur_total = next_total;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|j: int| 0 <= j < cur_decoder implies {
+                let p = #[trigger] placements@[placements_start + j];
+                p.precinct_index == precinct_index && p.decoder_index == j
+            } by {
+                if j < prev_decoder {
+                    assert(placements@[placements_start + j] == prev_placements[placements_start + j]);
+                } else {
+                    let k = j - prev_decoder;
+                    assert(placements@[prev_placements.len() + k].precinct_index == precinct_index);
+                    assert(placements@[prev_placements.len() + k].decoder_index == prev_decoder + k);
+                }
+            }
+        }
     }
     #[cfg(verus_keep_ghost)]
     proof_decl! {
@@ -1202,13 +1306,13 @@ fn plan_private_legacy_resolution_precincts<'data>(
                 private_legacy_blocks_valid(b_after, limits)
                     && private_legacy_precincts_layout_ok(final(precincts)@, final(blocks).len() as nat)
                     && planned_comp.placements.len() == added
-                    && forall|pi: int| 0 <= pi < planned_comp.placements.len() ==> {
+                    && (forall|pi: int| 0 <= pi < planned_comp.placements.len() ==> {
                         let p = #[trigger] planned_comp.placements@[pi];
                         p.precinct_index < final(precincts).len()
                             && p.decoder_index < final(precincts)@[p.precinct_index as int].block_count
                             && final(precincts)@[p.precinct_index as int].block_base as int + p.decoder_index as int
                                 == old(blocks).len() + pi
-                    }
+                    })
                     && crate::specs::part2_planned_component_owned(
                         size,
                         &first.component_coding_styles,

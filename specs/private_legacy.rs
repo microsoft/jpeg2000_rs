@@ -65,6 +65,96 @@ proof fn with_work_plane_bp(
 }
 
 #[verifier::spinoff_prover]
+proof fn private_legacy_decode_pass_cleanup_work_indep(
+    s: Tier1DecoderState,
+    work: u64,
+    symbols: Part1LegacySymbols,
+)
+    ensures
+        ({
+            let a = part1_legacy_decode_pass(s, symbols, crate::tier1::Tier1PassKind::Cleanup);
+            let b = part1_legacy_decode_pass(private_legacy_with_work(s, work), symbols, crate::tier1::Tier1PassKind::Cleanup);
+            a.0 == b.0 && b.1 == private_legacy_with_work(a.1, work) && a.2 == b.2
+        }),
+{
+    hide(part1_legacy_cleanup_pass);
+    hide(part1_legacy_pass);
+    hide(part1_legacy_ensure_bitplane);
+    reveal(part1_legacy_decode_pass);
+    private_legacy_ensure_bitplane_work_indep(s, work);
+    let r1 = part1_legacy_ensure_bitplane(s);
+    if r1.0.is_ok() {
+        if let Some(st) = r1.1.bitplane_state {
+            if !(symbols is Raw) {
+                let pass = part1_legacy_cleanup_pass(
+                    r1.1.plane, st, symbols, r1.1.orientation,
+                    r1.1.style.vertical_causal_context, r1.1.style.segmentation_symbols,
+                );
+                with_work_plane_bp(r1.1, work, pass.1, pass.2);
+            }
+        }
+    }
+}
+
+#[verifier::spinoff_prover]
+proof fn private_legacy_decode_pass_sigprop_work_indep(
+    s: Tier1DecoderState,
+    work: u64,
+    symbols: Part1LegacySymbols,
+)
+    ensures
+        ({
+            let a = part1_legacy_decode_pass(s, symbols, crate::tier1::Tier1PassKind::SignificancePropagation);
+            let b = part1_legacy_decode_pass(private_legacy_with_work(s, work), symbols, crate::tier1::Tier1PassKind::SignificancePropagation);
+            a.0 == b.0 && b.1 == private_legacy_with_work(a.1, work) && a.2 == b.2
+        }),
+{
+    hide(part1_legacy_cleanup_pass);
+    hide(part1_legacy_pass);
+    hide(part1_legacy_ensure_bitplane);
+    reveal(part1_legacy_decode_pass);
+    private_legacy_ensure_bitplane_work_indep(s, work);
+    let r1 = part1_legacy_ensure_bitplane(s);
+    if r1.0.is_ok() {
+        if let Some(st) = r1.1.bitplane_state {
+            let pass = part1_legacy_pass(
+                r1.1.plane, st, symbols, r1.1.orientation, r1.1.style.vertical_causal_context, 0u8,
+            );
+            with_work_plane_bp(r1.1, work, pass.1, pass.2);
+        }
+    }
+}
+
+#[verifier::spinoff_prover]
+proof fn private_legacy_decode_pass_magref_work_indep(
+    s: Tier1DecoderState,
+    work: u64,
+    symbols: Part1LegacySymbols,
+)
+    ensures
+        ({
+            let a = part1_legacy_decode_pass(s, symbols, crate::tier1::Tier1PassKind::MagnitudeRefinement);
+            let b = part1_legacy_decode_pass(private_legacy_with_work(s, work), symbols, crate::tier1::Tier1PassKind::MagnitudeRefinement);
+            a.0 == b.0 && b.1 == private_legacy_with_work(a.1, work) && a.2 == b.2
+        }),
+{
+    hide(part1_legacy_cleanup_pass);
+    hide(part1_legacy_pass);
+    hide(part1_legacy_ensure_bitplane);
+    reveal(part1_legacy_decode_pass);
+    private_legacy_ensure_bitplane_work_indep(s, work);
+    let r1 = part1_legacy_ensure_bitplane(s);
+    if r1.0.is_ok() {
+        if let Some(st) = r1.1.bitplane_state {
+            let pass = part1_legacy_pass(
+                r1.1.plane, st, symbols, crate::tier1::SubbandOrientation::Ll, r1.1.style.vertical_causal_context, 1u8,
+            );
+            with_work_plane_bp(r1.1, work, pass.1, pass.2);
+        }
+    }
+}
+
+#[verifier::spinoff_prover]
 proof fn private_legacy_decode_pass_work_indep(
     s: Tier1DecoderState,
     work: u64,
@@ -78,31 +168,10 @@ proof fn private_legacy_decode_pass_work_indep(
             a.0 == b.0 && b.1 == private_legacy_with_work(a.1, work) && a.2 == b.2
         }),
 {
-    hide(part1_legacy_cleanup_pass);
-    hide(part1_legacy_pass);
-    hide(part1_legacy_ensure_bitplane);
-    reveal(part1_legacy_decode_pass);
-    private_legacy_ensure_bitplane_work_indep(s, work);
-    let r1 = part1_legacy_ensure_bitplane(s);
-    if r1.0.is_ok() {
-        if let Some(st) = r1.1.bitplane_state {
-            if !((symbols is Raw) && (kind is Cleanup)) {
-                let pass = if kind is Cleanup {
-                    part1_legacy_cleanup_pass(
-                        r1.1.plane, st, symbols, r1.1.orientation,
-                        r1.1.style.vertical_causal_context, r1.1.style.segmentation_symbols,
-                    )
-                } else {
-                    part1_legacy_pass(
-                        r1.1.plane, st, symbols,
-                        if kind is MagnitudeRefinement { crate::tier1::SubbandOrientation::Ll } else { r1.1.orientation },
-                        r1.1.style.vertical_causal_context,
-                        if kind is MagnitudeRefinement { 1u8 } else { 0u8 },
-                    )
-                };
-                with_work_plane_bp(r1.1, work, pass.1, pass.2);
-            }
-        }
+    match kind {
+        crate::tier1::Tier1PassKind::Cleanup => private_legacy_decode_pass_cleanup_work_indep(s, work, symbols),
+        crate::tier1::Tier1PassKind::SignificancePropagation => private_legacy_decode_pass_sigprop_work_indep(s, work, symbols),
+        crate::tier1::Tier1PassKind::MagnitudeRefinement => private_legacy_decode_pass_magref_work_indep(s, work, symbols),
     }
 }
 

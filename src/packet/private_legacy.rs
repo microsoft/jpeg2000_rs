@@ -130,13 +130,13 @@ pub(crate) open spec fn private_legacy_blocks_all_segments_ok(
 
 pub(crate) open spec fn private_legacy_slot_decoders(
     blocks: Seq<crate::specs::PrivateLegacyBlockSpec>,
-    block_base: usize,
+    block_base: int,
     count: nat,
     limits: &ResourceLimits,
 ) -> Seq<crate::specs::Tier1DecoderState> {
     Seq::new(count, |j: int| {
         crate::specs::private_legacy_block_logical(
-            blocks[block_base as int + j],
+            blocks[block_base + j],
             crate::limits::resource_code_block_pass_limit(limits),
             crate::limits::resource_code_block_byte_limit(limits),
             crate::limits::resource_input_byte_limit(limits),
@@ -156,7 +156,7 @@ pub(crate) open spec fn private_legacy_precinct_logical(
         precinct: precinct.precinct,
         states: precinct.states@.map_values(|s: CodeBlockPacketState| super::code_block_packet_state_view(&s)),
         contexts: precinct.contexts@,
-        decoders: private_legacy_slot_decoders(blocks, precinct.block_base, precinct.block_count as nat, limits),
+        decoders: private_legacy_slot_decoders(blocks, precinct.block_base as int, precinct.block_count as nat, limits),
         subbands: precinct.subbands@.map_values(|s: PacketSubbandState| super::packet_subband_view(&s)),
     }
 }
@@ -388,7 +388,7 @@ pub(crate) open spec fn private_legacy_specs_match_executions(
                 && s.first_offset as nat + s.count as nat + block_base as nat <= blocks.len()
                 && e.decoders == private_legacy_slot_decoders(
                     blocks,
-                    (block_base + s.first_offset) as usize,
+                    block_base as int + s.first_offset as int,
                     s.count as nat,
                     limits,
                 )
@@ -433,7 +433,7 @@ pub(crate) struct PrivateLegacyPrecinct {
         ghost_exec@.down == s.down,
         ghost_exec@.maximum_zero == s.significant_bitplanes,
         ghost_exec@.decoders == private_legacy_slot_decoders(
-            ghost_blocks@, (block_base + s.first_offset) as usize, s.count as nat, limits,
+            ghost_blocks@, block_base as int + s.first_offset as int, s.count as nat, limits,
         ),
     ensures match result {
         None => true,
@@ -450,7 +450,7 @@ pub(crate) struct PrivateLegacyPrecinct {
                         precinct,
                         states: states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
                         contexts: contexts@,
-                        decoders: private_legacy_slot_decoders(ghost_blocks@, block_base, decoded_total as nat, limits),
+                        decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits),
                         subbands: prev_subbands@,
                     };
                     let next_state = crate::specs::Part1PacketPrecinctState {
@@ -459,7 +459,7 @@ pub(crate) struct PrivateLegacyPrecinct {
                         precinct,
                         states: next_states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
                         contexts: next_contexts@,
-                        decoders: private_legacy_slot_decoders(ghost_blocks@, block_base, next_decoded as nat, limits),
+                        decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, next_decoded as nat, limits),
                         subbands: prev_subbands@.push(super::packet_subband_view(&next_subband)),
                     };
                     crate::specs::part2_precinct_execution(
@@ -538,13 +538,13 @@ fn push_private_legacy_subband(
     #[cfg(verus_keep_ghost)]
     proof! {
         reveal(super::packet_subband_view);
-        let d_prev = private_legacy_slot_decoders(ghost_blocks@, block_base, decoded_total as nat, limits);
-        let d_next = private_legacy_slot_decoders(ghost_blocks@, block_base, next_decoded as nat, limits);
+        let d_prev = private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits);
+        let d_next = private_legacy_slot_decoders(ghost_blocks@, block_base as int, next_decoded as nat, limits);
         assert(d_prev + ghost_exec@.decoders =~= d_next) by {
             assert forall|j: int| 0 <= j < d_next.len() implies (d_prev + ghost_exec@.decoders)[j] == d_next[j] by {
                 if j >= decoded_total as int {
                     let k = j - decoded_total as int;
-                    assert(block_base + s.first_offset + k == block_base + j);
+                    assert(block_base as int + s.first_offset as int + k == block_base as int + j);
                     assert(ghost_exec@.decoders[k] == d_next[j]);
                 }
             }
@@ -653,55 +653,19 @@ pub(crate) fn new_private_legacy_precinct(
     };
     let mut states: Vec<CodeBlockPacketState> = Vec::new();
     let mut contexts: Vec<CodeBlockPacketContext> = Vec::new();
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_assignments))]
     let mut total = 0_u64;
     let mut decoded_total = 0_usize;
-    let mut index = 0_usize;
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(states@.map_values(|s: CodeBlockPacketState| super::code_block_packet_state_view(&s))
             =~= Seq::<crate::specs::Part1CodeBlockPacketState>::empty());
         assert(subbands@.map_values(|s: PacketSubbandState| super::packet_subband_view(&s))
             =~= Seq::<crate::specs::Part1PacketSubbandState>::empty());
-        assert(private_legacy_slot_decoders(ghost_blocks@, block_base, 0, limits)
+        assert(private_legacy_slot_decoders(ghost_blocks@, block_base as int, 0, limits)
             =~= Seq::<crate::specs::Tier1DecoderState>::empty());
-        if specs.len() > 0 {
-            let _ = specs@[0];
-            assert(specs@[0].first_offset == 0);
-        }
     }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant index <= specs.len(),
-            specs.len() <= 3,
-            subbands.len() == index,
-            states.len() == decoded_total,
-            contexts.len() == decoded_total,
-            total == decoded_total as u64,
-            decoded_total <= total_blocks,
-            block_base + total_blocks <= ghost_blocks@.len(),
-            private_legacy_specs_match_executions(specs@, ghost_executions@, ghost_blocks@, block_base, limits),
-            forall|i: int| 0 <= i < specs.len() ==> (#[trigger] specs@[i]).first_offset == if i == 0 { 0usize } else { (specs@[i - 1].first_offset + specs@[i - 1].count) as usize },
-            (specs.len() == 0 && total_blocks == 0)
-                || (specs.len() > 0 && specs@[specs.len() - 1].first_offset + specs@[specs.len() - 1].count == total_blocks),
-            (decoded_total == 0) == (index == 0),
-            index < specs.len() ==> specs@[index as int].first_offset == decoded_total,
-            index == specs.len() ==> decoded_total == total_blocks,
-            ({
-                let cur_state = crate::specs::Part1PacketPrecinctState {
-                    component,
-                    resolution,
-                    precinct,
-                    states: states@.map_values(|s: CodeBlockPacketState| super::code_block_packet_state_view(&s)),
-                    contexts: contexts@,
-                    decoders: private_legacy_slot_decoders(ghost_blocks@, block_base, decoded_total as nat, limits),
-                    subbands: subbands@.map_values(|s: PacketSubbandState| super::packet_subband_view(&s)),
-                };
-                crate::specs::part2_precinct_from_executions(component, resolution, precinct, style, ghost_executions@, limits)
-                    == crate::specs::part2_precinct_initialization_run(ghost_executions@, style, limits, index as nat, cur_state, total)
-            }),
-        decreases specs.len() - index,
-    ))]
-    while index < specs.len() {
-        let s = &specs[index];
+    if !specs.is_empty() {
         #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost prev_subbands_view = subbands@.map_values(|b: PacketSubbandState| super::packet_subband_view(&b));
@@ -711,15 +675,15 @@ pub(crate) fn new_private_legacy_precinct(
                 precinct,
                 states: states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
                 contexts: contexts@,
-                decoders: private_legacy_slot_decoders(ghost_blocks@, block_base, decoded_total as nat, limits),
+                decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits),
                 subbands: prev_subbands_view,
             };
             let ghost prev_total = total;
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            let _ = specs@[index as int];
-            let _ = ghost_executions@[index as int];
+            let _ = specs@[0];
+            let _ = ghost_executions@[0];
         }
         let (next_states, next_contexts, new_subband, next_total, next_decoded) =
             push_private_legacy_subband(
@@ -727,7 +691,7 @@ pub(crate) fn new_private_legacy_precinct(
                 resolution,
                 precinct,
                 style,
-                s,
+                &specs[0],
                 states,
                 contexts,
                 total,
@@ -735,16 +699,14 @@ pub(crate) fn new_private_legacy_precinct(
                 block_base,
                 limits,
                 #[cfg(verus_keep_ghost)]
-                verus_exec_expr!(Ghost(ghost_executions@[index as int])),
+                verus_exec_expr!(Ghost(ghost_executions @ [0])),
                 #[cfg(verus_keep_ghost)]
                 ghost_blocks,
                 #[cfg(verus_keep_ghost)]
                 verus_exec_expr!(Ghost(prev_subbands_view)),
             )?;
         #[cfg(verus_keep_ghost)]
-        proof_decl! {
-            let ghost new_subband_view = super::packet_subband_view(&new_subband);
-        }
+        proof_decl! { let ghost new_subband_view = super::packet_subband_view(&new_subband); }
         subbands.push(new_subband);
         states = next_states;
         contexts = next_contexts;
@@ -760,16 +722,140 @@ pub(crate) fn new_private_legacy_precinct(
                 precinct,
                 states: states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
                 contexts: contexts@,
-                decoders: private_legacy_slot_decoders(ghost_blocks@, block_base, decoded_total as nat, limits),
+                decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits),
                 subbands: subbands@.map_values(|b: PacketSubbandState| super::packet_subband_view(&b)),
             };
-            precinct_init_run_step(ghost_executions@, style, limits, index as nat, prev_state, prev_total, next_state, total);
-            if index + 1 < specs.len() {
-                let _ = specs@[index as int + 1];
-                assert(specs@[index as int + 1].first_offset == decoded_total);
-            }
+            precinct_init_run_step(ghost_executions@, style, limits, 0, prev_state, prev_total, next_state, total);
         }
-        index += 1;
+    }
+    if 1 < specs.len() {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost prev_subbands_view = subbands@.map_values(|b: PacketSubbandState| super::packet_subband_view(&b));
+            let ghost prev_state = crate::specs::Part1PacketPrecinctState {
+                component,
+                resolution,
+                precinct,
+                states: states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
+                contexts: contexts@,
+                decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits),
+                subbands: prev_subbands_view,
+            };
+            let ghost prev_total = total;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let _ = specs@[1];
+            let _ = ghost_executions@[1];
+        }
+        let (next_states, next_contexts, new_subband, next_total, next_decoded) =
+            push_private_legacy_subband(
+                component,
+                resolution,
+                precinct,
+                style,
+                &specs[1],
+                states,
+                contexts,
+                total,
+                decoded_total,
+                block_base,
+                limits,
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(ghost_executions @ [1])),
+                #[cfg(verus_keep_ghost)]
+                ghost_blocks,
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(prev_subbands_view)),
+            )?;
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost new_subband_view = super::packet_subband_view(&new_subband); }
+        subbands.push(new_subband);
+        states = next_states;
+        contexts = next_contexts;
+        total = next_total;
+        decoded_total = next_decoded;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(subbands@.map_values(|b: PacketSubbandState| super::packet_subband_view(&b))
+                =~= prev_subbands_view.push(new_subband_view));
+            let next_state = crate::specs::Part1PacketPrecinctState {
+                component,
+                resolution,
+                precinct,
+                states: states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
+                contexts: contexts@,
+                decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits),
+                subbands: subbands@.map_values(|b: PacketSubbandState| super::packet_subband_view(&b)),
+            };
+            precinct_init_run_step(ghost_executions@, style, limits, 1, prev_state, prev_total, next_state, total);
+        }
+    }
+    if 2 < specs.len() {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost prev_subbands_view = subbands@.map_values(|b: PacketSubbandState| super::packet_subband_view(&b));
+            let ghost prev_state = crate::specs::Part1PacketPrecinctState {
+                component,
+                resolution,
+                precinct,
+                states: states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
+                contexts: contexts@,
+                decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits),
+                subbands: prev_subbands_view,
+            };
+            let ghost prev_total = total;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let _ = specs@[2];
+            let _ = ghost_executions@[2];
+        }
+        let (next_states, next_contexts, new_subband, next_total, next_decoded) =
+            push_private_legacy_subband(
+                component,
+                resolution,
+                precinct,
+                style,
+                &specs[2],
+                states,
+                contexts,
+                total,
+                decoded_total,
+                block_base,
+                limits,
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(ghost_executions @ [2])),
+                #[cfg(verus_keep_ghost)]
+                ghost_blocks,
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(prev_subbands_view)),
+            )?;
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost new_subband_view = super::packet_subband_view(&new_subband); }
+        subbands.push(new_subband);
+        states = next_states;
+        contexts = next_contexts;
+        #[cfg_attr(not(verus_keep_ghost), allow(unused_assignments))]
+        {
+            total = next_total;
+        }
+        decoded_total = next_decoded;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(subbands@.map_values(|b: PacketSubbandState| super::packet_subband_view(&b))
+                =~= prev_subbands_view.push(new_subband_view));
+            let next_state = crate::specs::Part1PacketPrecinctState {
+                component,
+                resolution,
+                precinct,
+                states: states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
+                contexts: contexts@,
+                decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits),
+                subbands: subbands@.map_values(|b: PacketSubbandState| super::packet_subband_view(&b)),
+            };
+            precinct_init_run_step(ghost_executions@, style, limits, 2, prev_state, prev_total, next_state, total);
+        }
     }
     if decoded_total != total_blocks {
         return None;
@@ -782,7 +868,7 @@ pub(crate) fn new_private_legacy_precinct(
             precinct,
             states: states@.map_values(|x: CodeBlockPacketState| super::code_block_packet_state_view(&x)),
             contexts: contexts@,
-            decoders: private_legacy_slot_decoders(ghost_blocks@, block_base, decoded_total as nat, limits),
+            decoders: private_legacy_slot_decoders(ghost_blocks@, block_base as int, decoded_total as nat, limits),
             subbands: subbands@.map_values(|b: PacketSubbandState| super::packet_subband_view(&b)),
         };
         precinct_init_run_done(ghost_executions@, style, limits, final_state, total);
@@ -823,8 +909,8 @@ pub(crate) fn new_private_legacy_precinct(
                         let byte_limit = crate::limits::resource_code_block_byte_limit(limits);
                         let input_limit = crate::limits::resource_input_byte_limit(limits);
                         let work_limit = crate::limits::resource_work_limit(limits);
-                        let d0 = private_legacy_slot_decoders(b0, block_base, contributions.len() as nat, limits);
-                        let d1 = private_legacy_slot_decoders(b1, block_base, contributions.len() as nat, limits);
+                        let d0 = private_legacy_slot_decoders(b0, block_base as int, contributions.len() as nat, limits);
+                        let d1 = private_legacy_slot_decoders(b1, block_base as int, contributions.len() as nat, limits);
                         let c_view = contributions@.map_values(|c: Option<CodeBlockContribution>| super::code_block_contribution_option_view(c));
                         crate::specs::part1_packet_body_execute(
                             crate::specs::Part1PacketBodyExecution {
@@ -873,7 +959,7 @@ fn execute_private_legacy_body_contributions<'data>(
         let ghost work_limit = crate::limits::resource_work_limit(limits);
         let ghost b_init = private_legacy_blocks_view(blocks@);
         let ghost c_view = contributions@.map_values(|c: Option<CodeBlockContribution>| super::code_block_contribution_option_view(c));
-        let ghost d_init = private_legacy_slot_decoders(b_init, block_base, contributions.len() as nat, limits);
+        let ghost d_init = private_legacy_slot_decoders(b_init, block_base as int, contributions.len() as nat, limits);
     }
     let n_slots = contributions.len();
     let mut ci = 0_usize;
@@ -891,7 +977,7 @@ fn execute_private_legacy_body_contributions<'data>(
             work_limit == crate::limits::resource_work_limit(limits),
             b_init == private_legacy_blocks_view(old(blocks)@),
             c_view == contributions@.map_values(|c: Option<CodeBlockContribution>| super::code_block_contribution_option_view(c)),
-            d_init == private_legacy_slot_decoders(b_init, block_base, n_slots as nat, limits),
+            d_init == private_legacy_slot_decoders(b_init, block_base as int, n_slots as nat, limits),
             forall|k: int| 0 <= k < blocks.len()
                 && !(block_base as int <= k && k < block_base as int + n_slots as int)
                 ==> blocks@[k] == old(blocks)@[k],
@@ -900,7 +986,7 @@ fn execute_private_legacy_body_contributions<'data>(
             forall|end_blocks: Seq<crate::specs::PrivateLegacyBlockSpec>|
                 private_legacy_blocks_extends(private_legacy_blocks_view(blocks@), end_blocks)
                     && private_legacy_blocks_all_segments_ok(end_blocks, limits) ==> {
-                let d_cur = private_legacy_slot_decoders(private_legacy_blocks_view(blocks@), block_base, n_slots as nat, limits);
+                let d_cur = private_legacy_slot_decoders(private_legacy_blocks_view(blocks@), block_base as int, n_slots as nat, limits);
                 crate::specs::part1_packet_body_execute_at(
                     crate::specs::Part1PacketBodyExecution { decoders: d_init, index: 0, offset: body_start, segments: 0, passes: 0 },
                     c_view, data@, error_offset, 0, true, pass_limit, byte_limit, input_limit, work_limit,
@@ -952,7 +1038,7 @@ fn execute_private_legacy_body_contributions<'data>(
             assert forall|end_blocks: Seq<crate::specs::PrivateLegacyBlockSpec>|
                 private_legacy_blocks_extends(b_after, end_blocks)
                     && private_legacy_blocks_all_segments_ok(end_blocks, limits) implies {
-                let d_after = private_legacy_slot_decoders(b_after, block_base, n_slots as nat, limits);
+                let d_after = private_legacy_slot_decoders(b_after, block_base as int, n_slots as nat, limits);
                 crate::specs::part1_packet_body_execute_at(
                     crate::specs::Part1PacketBodyExecution { decoders: d_init, index: 0, offset: body_start, segments: 0, passes: 0 },
                     c_view, data@, error_offset, 0, true, pass_limit, byte_limit, input_limit, work_limit,
@@ -962,8 +1048,8 @@ fn execute_private_legacy_body_contributions<'data>(
                 )
             } by {
                 assert(private_legacy_blocks_extends(b_before, end_blocks));
-                let d_before = private_legacy_slot_decoders(b_before, block_base, n_slots as nat, limits);
-                let d_after = private_legacy_slot_decoders(b_after, block_base, n_slots as nat, limits);
+                let d_before = private_legacy_slot_decoders(b_before, block_base as int, n_slots as nat, limits);
+                let d_after = private_legacy_slot_decoders(b_after, block_base as int, n_slots as nat, limits);
                 if let Some(contrib) = contributions@[ci as int] {
                     reveal(crate::specs::part1_legacy_code_block_staged);
                     let b_idx = block_base as int + ci as int;
@@ -1043,6 +1129,7 @@ fn reset_none_vec(buf: &mut Vec<Option<CodeBlockContribution>>, count: usize) ->
         (precinct.block_count == 0) == (precinct.subbands.len() == 0),
         precinct.block_base + precinct.block_count <= old(blocks).len(),
         private_legacy_blocks_valid(private_legacy_blocks_view(old(blocks)@), limits),
+        parameters.decode_tier1,
     ensures
         final(blocks).len() == old(blocks).len(),
         forall|k: int| 0 <= k < old(blocks).len()
