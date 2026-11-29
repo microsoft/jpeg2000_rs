@@ -372,15 +372,17 @@ pub(crate) fn new_private_legacy_block<'data>(
     ensures result == crate::specs::private_legacy_no_invalid_ff_pair(bytes@),
 ))]
 fn slice_no_invalid_ff_pair(bytes: &[u8]) -> bool {
+    let limit = bytes.len().saturating_sub(1);
     let mut i = 0_usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= bytes.len(),
+            i <= limit,
+            limit == if bytes.len() == 0 { 0usize } else { (bytes.len() - 1) as usize },
             forall|k: int| 0 <= k < i && k + 1 < bytes.len() ==>
                 !(#[trigger] bytes@[k] == 0xffu8 && 0x80u8 <= bytes@[k + 1] && bytes@[k + 1] <= 0x8fu8),
-        decreases bytes.len() - i,
+        decreases limit - i,
     ))]
-    while i + 1 < bytes.len() {
+    while i < limit {
         let cur = bytes[i];
         let next = bytes[i + 1];
         #[allow(
@@ -575,44 +577,145 @@ impl<'data> PrivateLegacyBlock<'data> {
                 }
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    let after_view = private_legacy_block_view(self);
-                    let old_cs = before_view.contributions;
-                    let new_cs = after_view.contributions;
-                    assert(new_cs =~= old_cs.push((c_spec, body@)));
-                    assert(new_cs.drop_last() =~= old_cs);
-                    assert(new_cs.take(old_cs.len() as int) =~= old_cs);
-                    let old_concat = crate::specs::private_legacy_concat_body(old_cs);
-                    let new_concat = crate::specs::private_legacy_concat_body(new_cs);
-                    assert(new_concat =~= old_concat + body@);
-                    if old_cs.len() == 1 {
-                        assert(old_cs.drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
-                        assert(old_concat =~= first.body@);
-                    }
-                    assert(crate::specs::private_legacy_no_invalid_ff_pair(old_concat));
-                    assert(crate::specs::private_legacy_no_invalid_ff_pair(new_concat)) by {
-                        assert forall|i: int| 0 <= i < new_concat.len() - 1 implies
-                            !(#[trigger] new_concat[i] == 0xffu8 && 0x80u8 <= new_concat[i + 1] && new_concat[i + 1] <= 0x8fu8) by {
-                            if i + 1 < old_concat.len() {
-                                assert(new_concat[i] == old_concat[i]);
-                                assert(new_concat[i + 1] == old_concat[i + 1]);
-                            } else if i + 1 == old_concat.len() {
-                                assert(new_concat[i] == old_concat.last());
-                                assert(new_concat[i + 1] == body@[0]);
-                            } else {
-                                let j = i - old_concat.len();
-                                assert(new_concat[i] == body@[j]);
-                                assert(new_concat[i + 1] == body@[j + 1]);
-                            }
-                        }
-                    }
-                    assert(40 * (samples as nat) * (next_passes as nat) == totality_work as nat) by(nonlinear_arith)
-                        requires step_base == samples * (next_passes as u64), totality_work == step_base * 40;
+                    assert(private_legacy_block_view(self).contributions =~= before_view.contributions.push((c_spec, body@)));
+                    record_extra_contribution_proof(
+                        before_view,
+                        private_legacy_block_view(self),
+                        c_spec,
+                        first.body@,
+                        body@,
+                        self.total_passes,
+                        self.total_bytes,
+                        self.legacy_work,
+                        step_base,
+                        totality_work,
+                        old(self).last_byte,
+                        limits,
+                    );
                 }
                 true
             }
         }
     }
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+#[verifier::spinoff_prover]
+proof fn record_extra_contribution_proof(
+    before_view: crate::specs::PrivateLegacyBlockSpec,
+    after_view: crate::specs::PrivateLegacyBlockSpec,
+    c_spec: crate::specs::Part1CodeBlockContribution,
+    first_body: Seq<u8>,
+    body: Seq<u8>,
+    next_passes: u32,
+    next_bytes: u64,
+    next_work: u64,
+    step_base: u64,
+    totality_work: u64,
+    prev_last_byte: u8,
+    limits: &ResourceLimits,
+)
+    requires
+        crate::specs::private_legacy_block_valid(
+            before_view,
+            crate::limits::resource_code_block_pass_limit(limits),
+            crate::limits::resource_code_block_byte_limit(limits),
+            crate::limits::resource_input_byte_limit(limits),
+            crate::limits::resource_work_limit(limits),
+        ),
+        before_view.contributions.len() >= 1,
+        before_view.contributions[0].1 == first_body,
+        after_view == crate::specs::PrivateLegacyBlockSpec {
+            contributions: before_view.contributions.push((c_spec, body)),
+            ..before_view
+        },
+        !c_spec.included_for_first_time,
+        c_spec.zero_bitplanes == 0,
+        c_spec.new_passes > 0,
+        c_spec.data_length == body.len() as u64,
+        c_spec.segment_lengths == Seq::new(1, |_i: int| c_spec.data_length),
+        c_spec.segment_passes == Seq::new(1, |_i: int| c_spec.new_passes as u32),
+        next_passes as nat == crate::specs::private_legacy_total_passes(before_view.contributions) + c_spec.new_passes as nat,
+        next_passes <= crate::limits::resource_code_block_pass_limit(limits),
+        next_passes as nat <= 3 * ((before_view.significant_bitplanes - before_view.contributions[0].0.zero_bitplanes) as nat) - 2,
+        next_bytes as nat == crate::specs::private_legacy_concat_body(before_view.contributions).len() + body.len(),
+        next_bytes <= crate::limits::resource_code_block_byte_limit(limits),
+        next_bytes <= crate::limits::resource_input_byte_limit(limits),
+        next_bytes <= u32::MAX as u64,
+        step_base as nat == (before_view.width as nat) * (before_view.height as nat) * (next_passes as nat),
+        next_work as nat == crate::specs::private_legacy_total_work(
+            (before_view.width as nat) * (before_view.height as nat),
+            before_view.contributions,
+        ) + (step_base as nat) + (next_bytes as nat),
+        next_work <= crate::limits::resource_work_limit(limits),
+        crate::limits::resource_work_limit(limits) <= u64::MAX / 2,
+        totality_work as nat == (step_base as nat) * 40,
+        totality_work <= crate::limits::resource_work_limit(limits),
+        before_view.contributions.len() == 1 ==> crate::specs::private_legacy_no_invalid_ff_pair(first_body),
+        crate::specs::private_legacy_concat_body(before_view.contributions).len() > 0 ==>
+            prev_last_byte == crate::specs::private_legacy_concat_body(before_view.contributions).last(),
+        body.len() > 0 ==> (
+            !(prev_last_byte == 0xffu8 && 0x80u8 <= body[0] && body[0] <= 0x8fu8)
+                && crate::specs::private_legacy_no_invalid_ff_pair(body)
+        ),
+    ensures
+        crate::specs::private_legacy_block_extends(before_view, after_view),
+        crate::specs::private_legacy_block_valid(
+            after_view,
+            crate::limits::resource_code_block_pass_limit(limits),
+            crate::limits::resource_code_block_byte_limit(limits),
+            crate::limits::resource_input_byte_limit(limits),
+            crate::limits::resource_work_limit(limits),
+        ),
+        crate::specs::private_legacy_total_passes(after_view.contributions) == next_passes as nat,
+        crate::specs::private_legacy_concat_body(after_view.contributions).len() == next_bytes as nat,
+        crate::specs::private_legacy_total_work(
+            (after_view.width as nat) * (after_view.height as nat),
+            after_view.contributions,
+        ) == next_work as nat,
+        crate::specs::private_legacy_concat_body(after_view.contributions).len() > 0 ==>
+            crate::specs::private_legacy_concat_body(after_view.contributions).last()
+                == if body.len() > 0 { body.last() } else { prev_last_byte },
+{
+    reveal_with_fuel(crate::specs::private_legacy_concat_body, 2);
+    reveal_with_fuel(crate::specs::private_legacy_total_passes, 2);
+    reveal_with_fuel(crate::specs::private_legacy_total_work, 2);
+    let old_cs = before_view.contributions;
+    let new_cs = after_view.contributions;
+    assert(new_cs.drop_last() =~= old_cs);
+    assert(new_cs.take(old_cs.len() as int) =~= old_cs);
+    let old_concat = crate::specs::private_legacy_concat_body(old_cs);
+    let new_concat = crate::specs::private_legacy_concat_body(new_cs);
+    assert(new_concat =~= old_concat + body);
+    if old_cs.len() == 1 {
+        assert(old_cs.drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
+        assert(old_concat =~= first_body);
+    }
+    assert(crate::specs::private_legacy_no_invalid_ff_pair(old_concat));
+    assert(crate::specs::private_legacy_no_invalid_ff_pair(new_concat)) by {
+        assert forall|i: int| 0 <= i < new_concat.len() - 1 implies
+            !(#[trigger] new_concat[i] == 0xffu8 && 0x80u8 <= new_concat[i + 1] && new_concat[i + 1] <= 0x8fu8) by {
+            if i + 1 < old_concat.len() {
+                assert(new_concat[i] == old_concat[i]);
+                assert(new_concat[i + 1] == old_concat[i + 1]);
+            } else if i + 1 == old_concat.len() {
+                assert(new_concat[i] == old_concat.last());
+                assert(new_concat[i + 1] == body[0]);
+            } else {
+                let j = i - old_concat.len();
+                assert(new_concat[i] == body[j]);
+                assert(new_concat[i + 1] == body[j + 1]);
+            }
+        }
+    }
+    let samples = (before_view.width as nat) * (before_view.height as nat);
+    assert(40 * samples * (next_passes as nat) == totality_work as nat) by(nonlinear_arith)
+        requires step_base as nat == samples * (next_passes as nat), totality_work as nat == (step_base as nat) * 40;
+}
+
+} // verus!
 
 #[cfg(verus_keep_ghost)]
 verus! {

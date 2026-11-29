@@ -826,6 +826,7 @@ proof fn private_legacy_segment_run_fields(
                 && d.legacy_segment == s.decoder.legacy_segment
                 && d.style == s.decoder.style
                 && d.plane.coefficients.len() == s.decoder.plane.coefficients.len()
+                && part1_legacy_restore(d, part1_legacy_snapshot(s.decoder)) == s.decoder
         }),
     decreases remaining,
 {
@@ -1059,6 +1060,7 @@ proof fn private_legacy_segment_fields(
                 && d.legacy_segment == s.legacy_segment
                 && d.style == s.style
                 && d.plane.coefficients.len() == s.plane.coefficients.len()
+                && part1_legacy_restore(d, part1_legacy_snapshot(s)) == s
         }),
 {
     reveal(part1_legacy_segment);
@@ -1129,6 +1131,7 @@ proof fn private_legacy_block_characterize_single(
                 && tx.1.maximum_passes == init_z.maximum_passes
                 && tx.1.legacy_decode_work == work
                 && tx.1.style == b.style
+                && part1_legacy_restore(Tier1DecoderState { legacy_decode_work: 0, legacy_segment: None, ..tx.1 }, part1_legacy_snapshot(init_z)) == init_z
                 && (passes < init_z.maximum_passes ==> tx.1.legacy_segment == Some(snap))
         }),
 {
@@ -1222,6 +1225,7 @@ proof fn private_legacy_block_characterize_step(
                 && prev.style == b.style
                 && prev.plane.coefficients.len() == samples
                 && prev.legacy_segment == Some(prev_snap)
+                && part1_legacy_restore(Tier1DecoderState { legacy_decode_work: 0, legacy_segment: None, ..prev }, part1_legacy_snapshot(init_z)) == init_z
         }),
     ensures
         ({
@@ -1251,6 +1255,7 @@ proof fn private_legacy_block_characterize_step(
                 && tx.1.maximum_passes == init_z.maximum_passes
                 && tx.1.legacy_decode_work == work
                 && tx.1.style == b.style
+                && part1_legacy_restore(Tier1DecoderState { legacy_decode_work: 0, legacy_segment: None, ..tx.1 }, part1_legacy_snapshot(init_z)) == init_z
                 && (passes < init_z.maximum_passes ==> tx.1.legacy_segment == Some(snap))
         }),
 {
@@ -1351,6 +1356,7 @@ pub(crate) proof fn private_legacy_block_characterize(
                 && tx.1.maximum_passes == init_z.maximum_passes
                 && tx.1.legacy_decode_work == work
                 && tx.1.style == b.style
+                && part1_legacy_restore(Tier1DecoderState { legacy_decode_work: 0, legacy_segment: None, ..tx.1 }, part1_legacy_snapshot(init_z)) == init_z
                 && (passes < init_z.maximum_passes ==> tx.1.legacy_segment == Some(snap))
         }),
     decreases b.contributions.len(),

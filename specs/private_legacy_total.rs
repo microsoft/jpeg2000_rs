@@ -77,6 +77,7 @@ pub(crate) proof fn private_legacy_no_invalid_ff_pair_prefix(a: Seq<u8>, b: Seq<
     }
 }
 
+#[verifier::opaque]
 pub(crate) open spec fn mq_sound(s: Part1MqState) -> bool {
     s.contexts.len() == 19
         && (forall|i: int| 0 <= i < 19 ==> s.contexts[i].0 < 47)
@@ -211,6 +212,7 @@ pub(crate) proof fn mq_initial_sound(
         }),
 {
     reveal(part1_mq_initial);
+    reveal(mq_sound);
     pow2_small_values();
     let b0: u32 = if input.len() == 0 { 0xff0000u32 } else { (input[0] as u32) << 16 };
     assert(b0 <= 0xff0000u32 && (b0 as nat) % 65536 == 0) by {
@@ -346,6 +348,7 @@ proof fn mq_renormalize_sound(s: Part1MqState, rem: nat)
         }),
     decreases rem,
 {
+    reveal(mq_sound);
     if s.a >= 0x8000 {
     } else {
         assert(rem > 0) by {
@@ -384,6 +387,7 @@ pub(crate) proof fn mq_decode_sound(s: Part1MqState, index: usize)
                 && t.work_units <= s.work_units + 16
         }),
 {
+    reveal(mq_sound);
     pow2_small_values();
     let ctx = s.contexts[index as int];
     mq_probs_valid(ctx.0);
@@ -531,12 +535,18 @@ proof fn small_limbs_value(limbs: Seq<u64>)
     vstd::arithmetic::power2::lemma2_to64();
     assert(pow2(0) == 1);
     reveal_with_fuel(part1_magnitude_prefix_value, 7);
-    assert(part1_magnitude_prefix_value(limbs, 1) == (limbs[0] as nat) * pow2(0));
-    assert(part1_magnitude_prefix_value(limbs, 2) == part1_magnitude_prefix_value(limbs, 1));
-    assert(part1_magnitude_prefix_value(limbs, 3) == part1_magnitude_prefix_value(limbs, 2));
-    assert(part1_magnitude_prefix_value(limbs, 4) == part1_magnitude_prefix_value(limbs, 3));
-    assert(part1_magnitude_prefix_value(limbs, 5) == part1_magnitude_prefix_value(limbs, 4));
-    assert(part1_magnitude_prefix_value(limbs, 6) == part1_magnitude_prefix_value(limbs, 5));
+    assert((limbs[0] as nat) * pow2(0) == limbs[0] as nat);
+    assert((limbs[1] as nat) * pow2(64) == 0) by(nonlinear_arith) requires limbs[1] == 0;
+    assert((limbs[2] as nat) * pow2(128) == 0) by(nonlinear_arith) requires limbs[2] == 0;
+    assert((limbs[3] as nat) * pow2(192) == 0) by(nonlinear_arith) requires limbs[3] == 0;
+    assert((limbs[4] as nat) * pow2(256) == 0) by(nonlinear_arith) requires limbs[4] == 0;
+    assert((limbs[5] as nat) * pow2(320) == 0) by(nonlinear_arith) requires limbs[5] == 0;
+    assert(part1_magnitude_prefix_value(limbs, 1) == limbs[0] as nat);
+    assert(part1_magnitude_prefix_value(limbs, 2) == limbs[0] as nat);
+    assert(part1_magnitude_prefix_value(limbs, 3) == limbs[0] as nat);
+    assert(part1_magnitude_prefix_value(limbs, 4) == limbs[0] as nat);
+    assert(part1_magnitude_prefix_value(limbs, 5) == limbs[0] as nat);
+    assert(part1_magnitude_prefix_value(limbs, 6) == limbs[0] as nat);
 }
 
 #[verifier::spinoff_prover]
@@ -711,12 +721,16 @@ proof fn legacy_sign_mark_stat_total(
         }),
 {
     reveal(part1_legacy_sign_mark);
+    assert((f.plane.width as nat) * (f.plane.height as nat) > 0) by(nonlinear_arith)
+        requires f.plane.width > 0, f.plane.height > 0;
     contexts_in_range(summary, crate::tier1::SubbandOrientation::Ll, f.plane.coefficients[0]);
     let sign = part1_legacy_sign_context(summary);
     mq_decode_sound(f.symbols->Mq_0, sign.context as usize);
     magnitude_bit_small(f.state.bitplane);
     assert((y as nat) * (f.plane.width as nat) + (x as nat) < (f.plane.width as nat) * (f.plane.height as nat)) by(nonlinear_arith)
         requires x < f.plane.width, y < f.plane.height;
+    let sym = part1_legacy_symbol(f.symbols, sign.context as usize);
+    assert(sym.0.is_ok() && (sym.1 is Mq) && mq_sound(sym.1->Mq_0));
     let r = part1_legacy_sign_mark_stat(f, x, y, summary);
     let idx = (y as nat * f.plane.width as nat + x as nat) as int;
     assert forall|i: int| 0 <= i < r.1.plane.coefficients.len() implies
@@ -786,6 +800,8 @@ proof fn legacy_sig_cell_total(
                 ..decoded
             };
             let counted = part1_legacy_stat(visited, 1, 1).1;
+            assert(bit.0.is_ok() && (bit.1 is Mq) && mq_sound(bit.1->Mq_0));
+            assert(legacy_frame_valid(counted, cap, stat_bound + 1));
             if bit.0.get_Ok_0() {
                 legacy_sign_mark_stat_total(counted, x, y, summary, cap, stat_bound + 1);
             }
@@ -831,12 +847,16 @@ proof fn legacy_mag_cell_total(
         requires x < f.plane.width, y < f.plane.height;
     let idx = (y as nat * f.plane.width as nat + x as nat) as int;
     if f.state.significant_before[idx] {
+        assert(f.plane.coefficients[idx].significant);
+        assert(legacy_coeff_small(f.plane.coefficients[idx], cap));
         ht_neighbors_total(f.plane, x, y, causal);
         let summary = ht_neighbors(f.plane, x, y, causal).get_Ok_0();
         let coeff = f.plane.coefficients[idx];
         contexts_in_range(summary, crate::tier1::SubbandOrientation::Ll, coeff);
         let ctx = part1_legacy_refinement_context(coeff, summary) as usize;
         mq_decode_sound(f.symbols->Mq_0, ctx);
+        let bit = part1_legacy_symbol(f.symbols, ctx);
+        assert(bit.0.is_ok() && (bit.1 is Mq) && mq_sound(bit.1->Mq_0));
         small_limbs_value(coeff.limbs);
         magnitude_bit_small(f.state.bitplane);
         let bit_val = pow2(f.state.bitplane as nat);
@@ -901,8 +921,10 @@ proof fn legacy_cleanup_cell_total(
         let ctx = part1_legacy_zero_context(summary, orientation) as usize;
         mq_decode_sound(f.symbols->Mq_0, ctx);
         let bit = part1_legacy_symbol(f.symbols, ctx);
+        assert(bit.0.is_ok() && (bit.1 is Mq) && mq_sound(bit.1->Mq_0));
         let decoded = Part1LegacyFrame { symbols: bit.1, ..f };
         let counted = part1_legacy_stat(decoded, 1, 1).1;
+        assert(legacy_frame_valid(counted, cap, stat_bound + 1));
         if bit.0.get_Ok_0() {
             legacy_sign_mark_stat_total(counted, x, y, summary, cap, stat_bound + 1);
         }
@@ -1011,6 +1033,60 @@ proof fn legacy_rows_total(
 }
 
 #[verifier::spinoff_prover]
+proof fn legacy_cleanup_interrupt_total(
+    s0: Part1LegacyFrame,
+    x: u16,
+    stripe: u16,
+    orientation: crate::tier1::SubbandOrientation,
+    causal: bool,
+    cap: nat,
+    stat_bound: nat,
+)
+    requires
+        legacy_frame_valid(s0, cap, stat_bound),
+        x < s0.plane.width,
+        stripe as nat + 4 <= s0.plane.height as nat,
+        forall|dy: u16| dy < 4 ==>
+            #[trigger] part1_legacy_cleanup_candidate(s0.plane, s0.state, x, (stripe + dy) as u16, causal) == Ok::<bool, crate::DecodeError>(true),
+        cap + 4 * 0x8000_0000nat <= 0x0100_0000_0000_0000nat,
+        stat_bound + 12 <= u32::MAX,
+        s0.symbols->Mq_0.work_units + 144 <= s0.symbols->Mq_0.maximum_work_units,
+    ensures
+        ({
+            let r = part1_legacy_cleanup_interrupt(s0, x, stripe, orientation, causal);
+            r.0.is_ok()
+                && legacy_frame_valid(r.1, cap + 4 * 0x8000_0000nat, stat_bound + 12)
+                && r.1.plane.width == s0.plane.width && r.1.plane.height == s0.plane.height
+                && r.1.state == s0.state
+                && r.1.symbols->Mq_0.maximum_work_units == s0.symbols->Mq_0.maximum_work_units
+                && r.1.symbols->Mq_0.work_units <= s0.symbols->Mq_0.work_units + 144
+        }),
+{
+    reveal(part1_legacy_cleanup_interrupt);
+    reveal(part1_legacy_cleanup_candidate);
+    mq_decode_sound(s0.symbols->Mq_0, 18);
+    let hbit = part1_legacy_symbol(s0.symbols, 18);
+    assert(hbit.0.is_ok() && (hbit.1 is Mq) && mq_sound(hbit.1->Mq_0));
+    mq_decode_sound(hbit.1->Mq_0, 18);
+    let lbit = part1_legacy_symbol(hbit.1, 18);
+    assert(lbit.0.is_ok() && (lbit.1 is Mq) && mq_sound(lbit.1->Mq_0));
+    let s2 = part1_legacy_stat(Part1LegacyFrame { symbols: lbit.1, ..s0 }, 1, 2).1;
+    let run: nat = if hbit.0.get_Ok_0() { if lbit.0.get_Ok_0() { 3nat } else { 2nat } }
+        else if lbit.0.get_Ok_0() { 1nat } else { 0nat };
+    let y = (stripe as nat + run) as u16;
+    ht_neighbors_total(s2.plane, x, y, causal);
+    let summary = ht_neighbors(s2.plane, x, y, causal).get_Ok_0();
+    assert((y as nat) * (s2.plane.width as nat) + (x as nat) < (s2.plane.width as nat) * (s2.plane.height as nat)) by(nonlinear_arith)
+        requires x < s2.plane.width, y < s2.plane.height;
+    assert(!s2.plane.coefficients[(y as nat * s2.plane.width as nat + x as nat) as int].significant) by {
+        assert(part1_legacy_cleanup_candidate(s0.plane, s0.state, x, (stripe + (run as u16)) as u16, causal) == Ok::<bool, crate::DecodeError>(true));
+    }
+    legacy_sign_mark_stat_total(s2, x, y, summary, cap, stat_bound + 2);
+    let marked = part1_legacy_sign_mark_stat(s2, x, y, summary);
+    legacy_cleanup_rows_total(marked.1, x, stripe, run + 1, 4, orientation, causal, cap + 0x8000_0000nat, stat_bound + 4);
+}
+
+#[verifier::spinoff_prover]
 proof fn legacy_cleanup_column_total(
     f: Part1LegacyFrame,
     x: u16,
@@ -1043,7 +1119,6 @@ proof fn legacy_cleanup_column_total(
     reveal(part1_legacy_cleanup_column);
     reveal(part1_legacy_cleanup_run);
     reveal(part1_legacy_cleanup_candidate);
-    reveal(part1_legacy_cleanup_interrupt);
     if rows == 4 {
         assert forall|dy: u16| dy < 4 implies
             #[trigger] part1_legacy_cleanup_candidate(f.plane, f.state, x, (stripe + dy) as u16, causal).is_ok() by {
@@ -1051,6 +1126,10 @@ proof fn legacy_cleanup_column_total(
             assert(((stripe + dy) as nat) * (f.plane.width as nat) + (x as nat) < (f.plane.width as nat) * (f.plane.height as nat)) by(nonlinear_arith)
                 requires x < f.plane.width, stripe + dy < f.plane.height;
         }
+        assert(part1_legacy_cleanup_candidate(f.plane, f.state, x, (stripe + 0u16) as u16, causal).is_ok());
+        assert(part1_legacy_cleanup_candidate(f.plane, f.state, x, (stripe + 1u16) as u16, causal).is_ok());
+        assert(part1_legacy_cleanup_candidate(f.plane, f.state, x, (stripe + 2u16) as u16, causal).is_ok());
+        assert(part1_legacy_cleanup_candidate(f.plane, f.state, x, (stripe + 3u16) as u16, causal).is_ok());
     }
     let run_res = part1_legacy_cleanup_run(f.plane, f.state, x, stripe, rows, causal);
     assert(run_res.is_ok());
@@ -1062,25 +1141,14 @@ proof fn legacy_cleanup_column_total(
         assert(c1.0.is_ok());
         mq_decode_sound(c1.1.symbols->Mq_0, 17);
         let inter = part1_legacy_symbol(c1.1.symbols, 17);
+        assert(inter.0.is_ok() && (inter.1 is Mq) && mq_sound(inter.1->Mq_0));
         let c2 = part1_legacy_stat(Part1LegacyFrame { symbols: inter.1, ..c1.1 }, 1, 1);
         if inter.0.get_Ok_0() {
-            let s0 = c2.1;
-            mq_decode_sound(s0.symbols->Mq_0, 18);
-            let hbit = part1_legacy_symbol(s0.symbols, 18);
-            mq_decode_sound(hbit.1->Mq_0, 18);
-            let lbit = part1_legacy_symbol(hbit.1, 18);
-            let s2 = part1_legacy_stat(Part1LegacyFrame { symbols: lbit.1, ..s0 }, 1, 2).1;
-            let run: nat = if hbit.0.get_Ok_0() { if lbit.0.get_Ok_0() { 3nat } else { 2nat } }
-                else if lbit.0.get_Ok_0() { 1nat } else { 0nat };
-            let y = (stripe as nat + run) as u16;
-            ht_neighbors_total(s2.plane, x, y, causal);
-            let summary = ht_neighbors(s2.plane, x, y, causal).get_Ok_0();
-            assert(!s2.plane.coefficients[(y as nat * s2.plane.width as nat + x as nat) as int].significant) by {
-                assert(part1_legacy_cleanup_candidate(f.plane, f.state, x, y, causal) == Ok::<bool, crate::DecodeError>(true));
+            assert forall|dy: u16| dy < 4 implies
+                #[trigger] part1_legacy_cleanup_candidate(c2.1.plane, c2.1.state, x, (stripe + dy) as u16, causal) == Ok::<bool, crate::DecodeError>(true) by {
+                if dy == 0 { assert((stripe + 0u16) as u16 == stripe); }
             }
-            legacy_sign_mark_stat_total(s2, x, y, summary, cap, stat_bound + 4);
-            let marked = part1_legacy_sign_mark_stat(s2, x, y, summary);
-            legacy_cleanup_rows_total(marked.1, x, stripe, run + 1, 4, orientation, causal, cap + 0x8000_0000nat, stat_bound + 6);
+            legacy_cleanup_interrupt_total(c2.1, x, stripe, orientation, causal, cap, stat_bound + 4);
         }
     }
 }
@@ -1205,6 +1273,18 @@ proof fn legacy_stripes_total(
             requires tot == cur + rem;
         assert(((width - 0) as nat) * rows == cur) by(nonlinear_arith)
             requires cur == (width as nat) * rows;
+        assert(4 * ((width - 0) as nat) * rows == 4 * cur) by(nonlinear_arith)
+            requires cur == (width as nat) * rows;
+        assert(40 * ((width - 0) as nat) * rows == 40 * cur) by(nonlinear_arith)
+            requires cur == (width as nat) * rows;
+        assert(4 * ((height - next_stripe) as nat) * (width as nat) == 4 * rem) by(nonlinear_arith)
+            requires rem == ((height - next_stripe) as nat) * (width as nat);
+        assert(40 * ((height - next_stripe) as nat) * (width as nat) == 40 * rem) by(nonlinear_arith)
+            requires rem == ((height - next_stripe) as nat) * (width as nat);
+        assert(4 * ((height - stripe) as nat) * (width as nat) == 4 * tot) by(nonlinear_arith)
+            requires tot == ((height - stripe) as nat) * (width as nat);
+        assert(40 * ((height - stripe) as nat) * (width as nat) == 40 * tot) by(nonlinear_arith)
+            requires tot == ((height - stripe) as nat) * (width as nat);
         legacy_columns_total(f, 0, stripe as u16, rows, width, orientation, causal, kind, cap, stat_bound);
         let step = part1_legacy_columns(f, 0, stripe as u16, rows, width, orientation, causal, kind);
         legacy_stripes_total(step.1, next_stripe, width, height, orientation, causal, kind,
@@ -1283,6 +1363,7 @@ proof fn legacy_segment_step_total(
                 && r.1.decoder.next_pass == s.decoder.next_pass + 1
                 && r.1.decoder.decoded_segments == s.decoder.decoded_segments
                 && r.1.decoder.decoded_bytes == s.decoder.decoded_bytes
+                && r.1.decoder.style == s.decoder.style
                 && r.1.symbols->Mq_0.maximum_work_units == s.symbols->Mq_0.maximum_work_units
                 && r.1.symbols->Mq_0.work_units <= s.symbols->Mq_0.work_units + 40 * samples
         }),
@@ -1291,7 +1372,12 @@ proof fn legacy_segment_step_total(
     reveal(part1_legacy_decode_pass);
     let d = s.decoder;
     let samples = (d.plane.width as nat) * (d.plane.height as nat);
-    assert(((d.plane.height - 0) as nat) * (d.plane.width as nat) == samples) by(nonlinear_arith);
+    assert(((d.plane.height - 0) as nat) * (d.plane.width as nat) == samples) by(nonlinear_arith)
+        requires samples == (d.plane.width as nat) * (d.plane.height as nat);
+    assert(4 * ((d.plane.height - 0) as nat) * (d.plane.width as nat) == 4 * samples) by(nonlinear_arith)
+        requires samples == (d.plane.width as nat) * (d.plane.height as nat);
+    assert(40 * ((d.plane.height - 0) as nat) * (d.plane.width as nat) == 40 * samples) by(nonlinear_arith)
+        requires samples == (d.plane.width as nat) * (d.plane.height as nat);
     let plan = part1_legacy_plan(d.style, d.next_pass);
     assert(plan.coding_mode is Mq);
     assert(d.bitplane < 292);
@@ -1414,6 +1500,7 @@ pub(crate) proof fn private_legacy_segment_total_no_ff(
     let mq0 = part1_mq_initial(input, input_limit, work_limit).get_Ok_0();
     let ready = part1_legacy_segment_setup(s, mq0);
     assert(mq_sound(ready.1)) by {
+        reveal(mq_sound);
         assert(forall|i: int| 0 <= i < 19 ==> ready.1.contexts[i].0 < 47);
     }
     let run0 = Part1LegacySegmentRun {
