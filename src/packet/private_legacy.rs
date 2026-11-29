@@ -627,10 +627,10 @@ proof fn record_extra_contribution_proof(
         ),
         before_view.contributions.len() >= 1,
         before_view.contributions[0].1 == first_body,
-        after_view == crate::specs::PrivateLegacyBlockSpec {
+        after_view == (crate::specs::PrivateLegacyBlockSpec {
             contributions: before_view.contributions.push((c_spec, body)),
             ..before_view
-        },
+        }),
         !c_spec.included_for_first_time,
         c_spec.zero_bitplanes == 0,
         c_spec.new_passes > 0,
