@@ -490,6 +490,9 @@ impl<'data> PrivateLegacyBlock<'data> {
                 self.last_byte = body[body.len() - 1];
                 #[cfg(verus_keep_ghost)]
                 proof! {
+                    reveal_with_fuel(crate::specs::private_legacy_concat_body, 2);
+                    reveal_with_fuel(crate::specs::private_legacy_total_passes, 2);
+                    reveal_with_fuel(crate::specs::private_legacy_total_work, 2);
                     let after_view = private_legacy_block_view(self);
                     assert(after_view.contributions =~= before_view.contributions.push((c_spec, body@)));
                     assert(after_view.contributions.drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
@@ -631,12 +634,7 @@ proof fn record_extra_contribution_proof(
             contributions: before_view.contributions.push((c_spec, body)),
             ..before_view
         }),
-        !c_spec.included_for_first_time,
-        c_spec.zero_bitplanes == 0,
-        c_spec.new_passes > 0,
-        c_spec.data_length == body.len() as u64,
-        c_spec.segment_lengths == Seq::new(1, |_i: int| c_spec.data_length),
-        c_spec.segment_passes == Seq::new(1, |_i: int| c_spec.new_passes as u32),
+        crate::specs::private_legacy_contrib_shape_ok(c_spec, body, before_view.contributions[0].0.zero_bitplanes),
         next_passes as nat == crate::specs::private_legacy_total_passes(before_view.contributions) + c_spec.new_passes as nat,
         next_passes <= crate::limits::resource_code_block_pass_limit(limits),
         next_passes as nat <= 3 * ((before_view.significant_bitplanes - before_view.contributions[0].0.zero_bitplanes) as nat) - 2,
