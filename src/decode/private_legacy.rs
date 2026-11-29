@@ -40,21 +40,14 @@ fn style_eligible(style: Tier1CodingStyle) -> bool {
         && !style.predictable_termination
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(result =>
-    ensures result ==> match discard { None => true, Some(levels) => levels == 0 },
-))]
 pub(super) fn eligible(
     size: &ImageSize,
     tile: u16,
     parts: &[TilePartPayload<'_>],
     profile: &codestream::CodestreamProfile,
-    discard: Option<u8>,
+    #[allow(unused_variables)] discard: Option<u8>,
 ) -> bool {
-    if discard.unwrap_or(0) != 0
-        || parts.is_empty()
-        || size.components == 0
-        || profile.part15_requires_all_ht_blocks()
-    {
+    if parts.is_empty() || size.components == 0 || profile.part15_requires_all_ht_blocks() {
         return false;
     }
     let Ok(bounds) = size.tile_bounds(tile) else {
@@ -164,7 +157,7 @@ spec fn private_legacy_plan_placement_bijection(
                         grid, clip, [across, down], geometry, style,
                         (allow_multiple_ht_sets, ht_magnitude_bound, true),
                         (precinct_index, subband_index, decoder_index),
-                        old(placements)@, planned_code_blocks, true, limits,
+                        old(placements)@, planned_code_blocks, selected, limits,
                     ) == Ok::<crate::specs::Part2PlannedCodeBlocks, crate::DecodeError>(
                         crate::specs::Part2PlannedCodeBlocks {
                             decoders: added_decoders,
@@ -190,15 +183,21 @@ fn plan_private_legacy_subband_blocks<'data>(
     subband_index: usize,
     decoder_index: usize,
     planned_code_blocks: u64,
+    selected: bool,
     blocks: &mut Vec<PrivateLegacyBlock<'data>>,
     placements: &mut Vec<ProgressionCodeBlockPlacement>,
     limits: &ResourceLimits,
 ) -> Option<(usize, u64, usize)> {
     let band_blocks = u64::from(across).checked_mul(u64::from(down))?;
-    let next_total = planned_code_blocks.checked_add(band_blocks)?;
-    if next_total > limits.maximum_code_blocks() || next_total > limits.maximum_work_units() {
-        return None;
-    }
+    let next_total = if selected {
+        let next = planned_code_blocks.checked_add(band_blocks)?;
+        if next > limits.maximum_code_blocks() || next > limits.maximum_work_units() {
+            return None;
+        }
+        next
+    } else {
+        planned_code_blocks
+    };
     let band_count = usize::try_from(band_blocks).ok()?;
     if crate::allocation::reserve_additional(blocks, band_count).is_err() {
         return None;
@@ -234,7 +233,7 @@ fn plan_private_legacy_subband_blocks<'data>(
             policy == (allow_multiple_ht_sets, ht_magnitude_bound, true),
             band_blocks == (across as u64) * (down as u64),
             band_count == band_blocks as usize,
-            next_total == planned_code_blocks + band_blocks,
+            next_total == if selected { planned_code_blocks + band_blocks } else { planned_code_blocks },
             blocks.len() >= blocks_start,
             placements.len() >= placements_start,
             forall|k: int| 0 <= k < blocks_start ==> blocks@[k] == old(blocks)@[k],
@@ -256,7 +255,7 @@ fn plan_private_legacy_subband_blocks<'data>(
                 crate::specs::part2_planned_codeblocks(
                     grid, clip, [across, down], geometry, style, policy,
                     (precinct_index, subband_index, decoder_index),
-                    old(placements)@, planned_code_blocks, true, limits,
+                    old(placements)@, planned_code_blocks, selected, limits,
                 ) == crate::specs::part2_planned_codeblock_rows(
                     grid, clip, [across, down], geometry, style, policy,
                     (precinct_index, subband_index), by as nat,
@@ -473,6 +472,7 @@ proof fn planned_precinct_subband_none(
     style: Tier1CodingStyle,
     policy: (bool, u8, bool),
     precinct_index: usize,
+    selected: bool,
     limits: &ResourceLimits,
     builder: crate::specs::Part2PrecinctPlanBuilder,
 )
@@ -485,7 +485,7 @@ proof fn planned_precinct_subband_none(
     ensures
         crate::specs::part2_planned_precinct_subband(
             band, block_size, subbands, first_subband, offset,
-            style, policy, precinct_index, true, limits, builder,
+            style, policy, precinct_index, selected, limits, builder,
         ) == Ok::<crate::specs::Part2PrecinctPlanBuilder, crate::DecodeError>(builder),
 {
     hide(crate::specs::part2_planned_subband_lattice);
@@ -502,6 +502,7 @@ proof fn planned_precinct_subband_some(
     style: Tier1CodingStyle,
     policy: (bool, u8, bool),
     precinct_index: usize,
+    selected: bool,
     limits: &ResourceLimits,
     builder: crate::specs::Part2PrecinctPlanBuilder,
     lattice: crate::specs::Part2PlannedSubbandLattice,
@@ -517,12 +518,12 @@ proof fn planned_precinct_subband_some(
             lattice.grid, lattice.clip, lattice.blocks,
             subbands[(first_subband + offset) as int],
             style, policy, (precinct_index, (first_subband + offset) as usize, builder.decoder_index),
-            builder.placements, builder.planned_code_blocks, true, limits,
+            builder.placements, builder.planned_code_blocks, selected, limits,
         ) == Ok::<crate::specs::Part2PlannedCodeBlocks, crate::DecodeError>(planned),
     ensures
         crate::specs::part2_planned_precinct_subband(
             band, block_size, subbands, first_subband, offset,
-            style, policy, precinct_index, true, limits, builder,
+            style, policy, precinct_index, selected, limits, builder,
         ) == Ok::<crate::specs::Part2PrecinctPlanBuilder, crate::DecodeError>(
             crate::specs::Part2PrecinctPlanBuilder {
                 executions: builder.executions.push(crate::specs::Part2PacketSubbandExecution {
@@ -722,7 +723,7 @@ proof fn executions_push_lemma(
                     && crate::specs::part2_planned_precinct_rows(
                         band, block_size, subbands@, (first_subband, subband_count), style,
                         (allow_multiple_ht_sets, ht_magnitude_bound, true),
-                        (component, resolution, precinct, precinct_index), true, limits, offset as nat,
+                        (component, resolution, precinct, precinct_index), selected, limits, offset as nat,
                         crate::specs::Part2PrecinctPlanBuilder {
                             executions: private_legacy_executions_of(old(specs)@, b_old, block_base, limits),
                             placements: old(placements)@,
@@ -732,7 +733,7 @@ proof fn executions_push_lemma(
                     ) == crate::specs::part2_planned_precinct_rows(
                         band, block_size, subbands@, (first_subband, subband_count), style,
                         (allow_multiple_ht_sets, ht_magnitude_bound, true),
-                        (component, resolution, precinct, precinct_index), true, limits, (offset + 1) as nat,
+                        (component, resolution, precinct, precinct_index), selected, limits, (offset + 1) as nat,
                         crate::specs::Part2PrecinctPlanBuilder {
                             executions: private_legacy_executions_of(final(specs)@, b_new, block_base, limits),
                             placements: final(placements)@,
@@ -762,6 +763,7 @@ fn plan_private_legacy_precinct_subband<'data>(
     #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] placements_start: usize,
     cur_decoder: usize,
     cur_total: u64,
+    selected: bool,
     specs: &mut Vec<PrivateLegacySubbandSpec>,
     blocks: &mut Vec<PrivateLegacyBlock<'data>>,
     placements: &mut Vec<ProgressionCodeBlockPlacement>,
@@ -789,11 +791,11 @@ fn plan_private_legacy_precinct_subband<'data>(
         proof! {
             planned_precinct_subband_none(
                 band, block_size, subbands@, first_subband, offset,
-                style, policy, precinct_index, limits, prev_builder,
+                style, policy, precinct_index, selected, limits, prev_builder,
             );
             planned_precinct_rows_step(
                 band, block_size, subbands@, (first_subband, subband_count), style, policy,
-                (component, resolution, precinct, precinct_index), true, limits, offset as nat,
+                (component, resolution, precinct, precinct_index), selected, limits, offset as nat,
                 prev_builder, prev_builder,
             );
         }
@@ -815,6 +817,7 @@ fn plan_private_legacy_precinct_subband<'data>(
         subband_index,
         cur_decoder,
         cur_total,
+        selected,
         blocks,
         placements,
         limits,
@@ -853,11 +856,11 @@ fn plan_private_legacy_precinct_subband<'data>(
         };
         planned_precinct_subband_some(
             band, block_size, subbands@, first_subband, offset,
-            style, policy, precinct_index, limits, prev_builder, lattice_view, planned_cb,
+            style, policy, precinct_index, selected, limits, prev_builder, lattice_view, planned_cb,
         );
         planned_precinct_rows_step(
             band, block_size, subbands@, (first_subband, subband_count), style, policy,
-            (component, resolution, precinct, precinct_index), true, limits, offset as nat,
+            (component, resolution, precinct, precinct_index), selected, limits, offset as nat,
             prev_builder, next_builder,
         );
     }
@@ -897,7 +900,7 @@ fn plan_private_legacy_precinct_subband<'data>(
                         band, block_size, subbands@, (first_subband, subband_count), style,
                         (allow_multiple_ht_sets, ht_magnitude_bound, true),
                         (component, resolution, precinct, precinct_index),
-                        old(placements)@, planned_code_blocks, true, limits,
+                        old(placements)@, planned_code_blocks, selected, limits,
                     ) == Ok::<crate::specs::Part2PlannedPrecinct, crate::DecodeError>(
                         crate::specs::Part2PlannedPrecinct {
                             precinct: private_legacy_precinct_logical(&precinct_state, b_after, limits),
@@ -923,6 +926,7 @@ fn plan_private_legacy_precinct<'data>(
     precinct: u32,
     precinct_index: usize,
     planned_code_blocks: u64,
+    selected: bool,
     blocks: &mut Vec<PrivateLegacyBlock<'data>>,
     placements: &mut Vec<ProgressionCodeBlockPlacement>,
     limits: &ResourceLimits,
@@ -968,6 +972,7 @@ fn plan_private_legacy_precinct<'data>(
             placements_start,
             cur_decoder,
             cur_total,
+            selected,
             &mut specs,
             blocks,
             placements,
@@ -1015,6 +1020,7 @@ fn plan_private_legacy_precinct<'data>(
             placements_start,
             cur_decoder,
             cur_total,
+            selected,
             &mut specs,
             blocks,
             placements,
@@ -1062,6 +1068,7 @@ fn plan_private_legacy_precinct<'data>(
             placements_start,
             cur_decoder,
             cur_total,
+            selected,
             &mut specs,
             blocks,
             placements,
@@ -1112,7 +1119,7 @@ fn plan_private_legacy_precinct<'data>(
     proof! {
         planned_precinct_rows_done(
             band, block_size, subbands@, (first_subband, subband_count), style, policy,
-            (component, resolution, precinct, precinct_index), true, limits,
+            (component, resolution, precinct, precinct_index), selected, limits,
             crate::specs::Part2PrecinctPlanBuilder {
                 executions: final_executions,
                 placements: placements@,
@@ -1128,7 +1135,6 @@ fn plan_private_legacy_precinct<'data>(
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     requires
-        resolution <= meta.output_resolution,
         old(blocks).len() >= comp_blocks_start,
         old(placements).len() == old(blocks).len() - comp_blocks_start,
         private_legacy_blocks_valid(private_legacy_blocks_view(old(blocks)@), limits),
@@ -1220,7 +1226,6 @@ fn plan_private_legacy_resolution_precincts<'data>(
     let mut precinct = 0_u32;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant precinct <= data.precincts_in_resolution,
-            resolution <= meta.output_resolution,
             blocks_entry == old(blocks).len(),
             precincts_entry == old(precincts).len(),
             blocks_entry >= comp_blocks_start,
@@ -1284,6 +1289,7 @@ fn plan_private_legacy_resolution_precincts<'data>(
             precinct,
             precinct_index,
             cur_total,
+            resolution <= meta.output_resolution,
             blocks,
             placements,
             limits,
@@ -1377,7 +1383,7 @@ fn plan_private_legacy_resolution_precincts<'data>(
                         codestream::quantization_owner_view(&first.component_quantizations),
                         &first.roi_shifts,
                         component,
-                        (tile, 0),
+                        (tile, discard_levels),
                         (allow_multiple_ht_sets, ht_magnitude_bound, false, true),
                         private_legacy_precincts_logical(old(precincts)@, private_legacy_blocks_view(old(blocks)@), limits),
                         planned_code_blocks,
@@ -1398,6 +1404,7 @@ fn plan_private_legacy_component<'data>(
     first: &TilePartPayload<'data>,
     component: u16,
     tile: u16,
+    discard_levels: u8,
     allow_multiple_ht_sets: bool,
     ht_magnitude_bound: u8,
     planned_code_blocks: u64,
@@ -1411,14 +1418,11 @@ fn plan_private_legacy_component<'data>(
         &first.component_quantizations,
         &first.roi_shifts,
         component,
-        (tile, 0),
+        (tile, discard_levels),
         false,
     ) else {
         return None;
     };
-    if meta.output_resolution < meta.component_coding_style.decomposition_levels {
-        return None;
-    }
     let mut placements: Vec<ProgressionCodeBlockPlacement> = Vec::new();
     let mut cur_total = planned_code_blocks;
     #[cfg(verus_keep_ghost)]
@@ -1435,7 +1439,6 @@ fn plan_private_legacy_component<'data>(
     let mut resolution = 0_u8;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant resolution <= meta.component_coding_style.decomposition_levels + 1,
-            meta.output_resolution >= meta.component_coding_style.decomposition_levels,
             blocks_start == old(blocks).len(),
             precincts_start == old(precincts).len(),
             policy == (allow_multiple_ht_sets, ht_magnitude_bound, false, true),
@@ -1460,7 +1463,7 @@ fn plan_private_legacy_component<'data>(
                 codestream::quantization_owner_view(&first.component_quantizations),
                 &first.roi_shifts,
                 component,
-                (tile, 0),
+                (tile, discard_levels),
                 policy,
                 private_legacy_precincts_logical(old(precincts)@, private_legacy_blocks_view(old(blocks)@), limits),
                 planned_code_blocks,
@@ -1544,7 +1547,7 @@ fn plan_private_legacy_component<'data>(
                     &first.component_coding_styles,
                     codestream::quantization_owner_view(&first.component_quantizations),
                     &first.roi_shifts,
-                    (tile, 0),
+                    (tile, discard_levels),
                     (allow_multiple_ht_sets, ht_magnitude_bound, false, true),
                     limits,
                 ) == Ok::<crate::specs::Part2ProgressionTilePlan, crate::DecodeError>(
@@ -1564,6 +1567,7 @@ fn plan_private_legacy_tile<'data>(
     size: &ImageSize,
     tile: u16,
     first: &TilePartPayload<'data>,
+    discard_levels: u8,
     allow_multiple_ht_sets: bool,
     ht_magnitude_bound: u8,
     limits: &ResourceLimits,
@@ -1577,7 +1581,7 @@ fn plan_private_legacy_tile<'data>(
         first.coding_style.layers,
         limits,
         Some(tile),
-        0,
+        discard_levels,
     ) else {
         return None;
     };
@@ -1622,7 +1626,7 @@ fn plan_private_legacy_tile<'data>(
                 &first.component_coding_styles,
                 codestream::quantization_owner_view(&first.component_quantizations),
                 &first.roi_shifts,
-                (tile, 0),
+                (tile, discard_levels),
                 policy,
                 limits,
             ) == crate::specs::part2_tile_plan_components(
@@ -1631,7 +1635,7 @@ fn plan_private_legacy_tile<'data>(
                 &first.component_coding_styles,
                 codestream::quantization_owner_view(&first.component_quantizations),
                 &first.roi_shifts,
-                (tile, 0),
+                (tile, discard_levels),
                 policy,
                 limits,
                 crate::packet::packet_grid_view(&grid),
@@ -1660,6 +1664,7 @@ fn plan_private_legacy_tile<'data>(
             first,
             component,
             tile,
+            discard_levels,
             allow_multiple_ht_sets,
             ht_magnitude_bound,
             planned_code_blocks,
@@ -1688,7 +1693,7 @@ fn plan_private_legacy_tile<'data>(
                 &first.component_coding_styles,
                 codestream::quantization_owner_view(&first.component_quantizations),
                 &first.roi_shifts,
-                (tile, 0),
+                (tile, discard_levels),
                 policy,
                 limits,
                 crate::packet::packet_grid_view(&grid),
@@ -1700,7 +1705,7 @@ fn plan_private_legacy_tile<'data>(
                 &first.component_coding_styles,
                 codestream::quantization_owner_view(&first.component_quantizations),
                 &first.roi_shifts,
-                (tile, 0),
+                (tile, discard_levels),
                 policy,
                 limits,
                 crate::packet::packet_grid_view(&grid),
@@ -2293,7 +2298,6 @@ fn reconstruct_private_legacy_tile_components(
             codestream::image_size_component_count(size),
             discard,
         ) == Ok(super::tile_decode_metadata_view(metadata)),
-        match discard { None => true, Some(levels) => levels == 0 },
     ensures match result {
         Ok(decoded) => super::decoded_layout_tile_outcome(Ok(decoded))
             == crate::specs::part2_decode_tile_parts_at(
@@ -2331,6 +2335,7 @@ pub(super) fn try_decode<'data>(
         None => None,
         Some(_) => Some(metadata.resolution_counts.as_slice()),
     };
+    let discard_levels = discard.unwrap_or(0);
     let selected = maximum_resolution_counts.is_some();
     let allow_multiple_ht_sets = profile.part15_allows_multiple_ht_sets();
     let ht_magnitude_bound = profile.part15_magnitude_bound();
@@ -2338,6 +2343,7 @@ pub(super) fn try_decode<'data>(
         size,
         tile,
         first,
+        discard_levels,
         allow_multiple_ht_sets,
         ht_magnitude_bound,
         limits,
@@ -2576,24 +2582,29 @@ mod tests {
 
         assert!(eligible(size, 0, parts, profile, None));
         assert!(eligible(size, 0, parts, profile, Some(0)));
-        assert!(!eligible(size, 0, parts, profile, Some(1)));
+        assert!(eligible(size, 0, parts, profile, Some(1)));
 
-        let metadata =
-            crate::decode::execution::prepare_tile_decode_metadata(parts, size.components, Some(0))
-                .unwrap();
-        let decoded_tile = try_decode(
-            size,
-            0,
-            parts,
-            profile,
-            Some(0),
-            &metadata,
-            limits,
-            Vec::new(),
-            (0, 0, 0),
-            0,
-        );
-        assert!(decoded_tile.is_ok());
+        for discard in [Some(0_u8), Some(1_u8)] {
+            let metadata = crate::decode::execution::prepare_tile_decode_metadata(
+                parts,
+                size.components,
+                discard,
+            )
+            .unwrap();
+            let decoded_tile = try_decode(
+                size,
+                0,
+                parts,
+                profile,
+                discard,
+                &metadata,
+                limits,
+                Vec::new(),
+                (0, 0, 0),
+                0,
+            );
+            assert!(decoded_tile.is_ok());
+        }
 
         let full = crate::decode_codestream(&bytes, &options).unwrap();
         let selected_zero = crate::decode_codestream_selected(
@@ -2611,5 +2622,21 @@ mod tests {
         )
         .unwrap();
         assert_eq!(full, pdf_compat.image);
+
+        let reduced_sel = crate::decode_codestream_selected(
+            &bytes,
+            &options,
+            &crate::DecodeSelection::full_image().with_discard_levels(1),
+        )
+        .unwrap();
+        let reduced_pdf = crate::decode_pdf_compatible(
+            &bytes,
+            &options,
+            &crate::DecodeSelection::full_image().with_discard_levels(1),
+        )
+        .unwrap();
+        assert_eq!(reduced_sel.width(), 16);
+        assert_eq!(reduced_sel.height(), 16);
+        assert_eq!(reduced_sel, reduced_pdf.image);
     }
 }
