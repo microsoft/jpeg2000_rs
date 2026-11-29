@@ -377,7 +377,7 @@ fn slice_no_invalid_ff_pair(bytes: &[u8]) -> bool {
         invariant
             i <= bytes.len(),
             forall|k: int| 0 <= k < i && k + 1 < bytes.len() ==>
-                !(bytes@[k] == 0xffu8 && 0x80u8 <= bytes@[k + 1] && bytes@[k + 1] <= 0x8fu8),
+                !(#[trigger] bytes@[k] == 0xffu8 && 0x80u8 <= bytes@[k + 1] && bytes@[k + 1] <= 0x8fu8),
         decreases bytes.len() - i,
     ))]
     while i + 1 < bytes.len() {
@@ -591,7 +591,7 @@ impl<'data> PrivateLegacyBlock<'data> {
                     assert(crate::specs::private_legacy_no_invalid_ff_pair(old_concat));
                     assert(crate::specs::private_legacy_no_invalid_ff_pair(new_concat)) by {
                         assert forall|i: int| 0 <= i < new_concat.len() - 1 implies
-                            !(new_concat[i] == 0xffu8 && 0x80u8 <= new_concat[i + 1] && new_concat[i + 1] <= 0x8fu8) by {
+                            !(#[trigger] new_concat[i] == 0xffu8 && 0x80u8 <= new_concat[i + 1] && new_concat[i + 1] <= 0x8fu8) by {
                             if i + 1 < old_concat.len() {
                                 assert(new_concat[i] == old_concat[i]);
                                 assert(new_concat[i + 1] == old_concat[i + 1]);
@@ -1167,6 +1167,195 @@ pub(crate) fn new_private_legacy_precinct(
     })
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+#[verifier::spinoff_prover]
+proof fn execute_private_legacy_body_step_proof(
+    b_init: Seq<crate::specs::PrivateLegacyBlockSpec>,
+    b_before: Seq<crate::specs::PrivateLegacyBlockSpec>,
+    b_after: Seq<crate::specs::PrivateLegacyBlockSpec>,
+    c_view: Seq<Option<crate::specs::Part1CodeBlockContribution>>,
+    data: Seq<u8>,
+    error_offset: usize,
+    decode_tier1: bool,
+    block_base: usize,
+    n_slots: usize,
+    ci: usize,
+    body_start: usize,
+    offset_before: usize,
+    offset: usize,
+    seg_before: u32,
+    segments: u32,
+    pass_before: u32,
+    passes: u32,
+    limits: &ResourceLimits,
+)
+    requires
+        block_base + n_slots <= b_init.len(),
+        ci < n_slots,
+        c_view.len() == n_slots,
+        b_before.len() == b_init.len(),
+        b_after.len() == b_init.len(),
+        private_legacy_blocks_extends(b_init, b_before),
+        private_legacy_blocks_valid(b_before, limits),
+        forall|k: int| 0 <= k < b_after.len() && k != block_base as int + ci as int ==>
+            b_after[k] == b_before[k],
+        c_view[ci as int].is_none() ==> (
+            b_after[block_base as int + ci as int] == b_before[block_base as int + ci as int]
+                && offset == offset_before && segments == seg_before && passes == pass_before
+        ),
+        c_view[ci as int].is_some() ==> ({
+            let c_spec = c_view[ci as int].unwrap();
+            offset_before + c_spec.data_length as nat == offset
+                && offset <= data.len()
+                && if decode_tier1 {
+                    let b_idx = block_base as int + ci as int;
+                    let body_slice = data.subrange(offset_before as int, offset as int);
+                    b_after[b_idx] == crate::specs::PrivateLegacyBlockSpec {
+                        contributions: b_before[b_idx].contributions.push((c_spec, body_slice)),
+                        ..b_before[b_idx]
+                    }
+                        && crate::specs::private_legacy_block_valid(
+                            b_after[b_idx],
+                            crate::limits::resource_code_block_pass_limit(limits),
+                            crate::limits::resource_code_block_byte_limit(limits),
+                            crate::limits::resource_input_byte_limit(limits),
+                            crate::limits::resource_work_limit(limits),
+                        )
+                        && segments == seg_before + 1
+                        && passes == pass_before + c_spec.new_passes as u32
+                } else {
+                    b_after[block_base as int + ci as int] == b_before[block_base as int + ci as int]
+                        && segments == seg_before && passes == pass_before
+                }
+        }),
+        forall|end_blocks: Seq<crate::specs::PrivateLegacyBlockSpec>|
+            private_legacy_blocks_extends(b_before, end_blocks)
+                && private_legacy_blocks_all_segments_ok(end_blocks, limits) ==> {
+            let d_init = private_legacy_slot_decoders(b_init, block_base as int, n_slots as nat, limits);
+            let d_before = private_legacy_slot_decoders(b_before, block_base as int, n_slots as nat, limits);
+            crate::specs::part1_packet_body_execute_at(
+                crate::specs::Part1PacketBodyExecution { decoders: d_init, index: 0, offset: body_start, segments: 0, passes: 0 },
+                c_view, data, error_offset, 0, decode_tier1,
+                crate::limits::resource_code_block_pass_limit(limits),
+                crate::limits::resource_code_block_byte_limit(limits),
+                crate::limits::resource_input_byte_limit(limits),
+                crate::limits::resource_work_limit(limits),
+            ) == crate::specs::part1_packet_body_execute_at(
+                crate::specs::Part1PacketBodyExecution { decoders: d_before, index: ci, offset: offset_before, segments: seg_before, passes: pass_before },
+                c_view, data, error_offset, 0, decode_tier1,
+                crate::limits::resource_code_block_pass_limit(limits),
+                crate::limits::resource_code_block_byte_limit(limits),
+                crate::limits::resource_input_byte_limit(limits),
+                crate::limits::resource_work_limit(limits),
+            )
+        },
+    ensures
+        private_legacy_blocks_extends(b_init, b_after),
+        private_legacy_blocks_valid(b_after, limits),
+        forall|end_blocks: Seq<crate::specs::PrivateLegacyBlockSpec>|
+            private_legacy_blocks_extends(b_after, end_blocks)
+                && private_legacy_blocks_all_segments_ok(end_blocks, limits) ==> {
+            let d_init = private_legacy_slot_decoders(b_init, block_base as int, n_slots as nat, limits);
+            let d_after = private_legacy_slot_decoders(b_after, block_base as int, n_slots as nat, limits);
+            crate::specs::part1_packet_body_execute_at(
+                crate::specs::Part1PacketBodyExecution { decoders: d_init, index: 0, offset: body_start, segments: 0, passes: 0 },
+                c_view, data, error_offset, 0, decode_tier1,
+                crate::limits::resource_code_block_pass_limit(limits),
+                crate::limits::resource_code_block_byte_limit(limits),
+                crate::limits::resource_input_byte_limit(limits),
+                crate::limits::resource_work_limit(limits),
+            ) == crate::specs::part1_packet_body_execute_at(
+                crate::specs::Part1PacketBodyExecution { decoders: d_after, index: (ci + 1) as usize, offset, segments, passes },
+                c_view, data, error_offset, 0, decode_tier1,
+                crate::limits::resource_code_block_pass_limit(limits),
+                crate::limits::resource_code_block_byte_limit(limits),
+                crate::limits::resource_input_byte_limit(limits),
+                crate::limits::resource_work_limit(limits),
+            )
+        },
+{
+    let pass_limit = crate::limits::resource_code_block_pass_limit(limits);
+    let byte_limit = crate::limits::resource_code_block_byte_limit(limits);
+    let input_limit = crate::limits::resource_input_byte_limit(limits);
+    let work_limit = crate::limits::resource_work_limit(limits);
+    reveal(crate::specs::part1_packet_body_execute_at);
+    assert(private_legacy_blocks_valid(b_after, limits)) by {
+        assert forall|k: int| 0 <= k < b_after.len() implies
+            crate::specs::private_legacy_block_valid(#[trigger] b_after[k], pass_limit, byte_limit, input_limit, work_limit) by {
+            if k != block_base as int + ci as int {
+                assert(b_after[k] == b_before[k]);
+            }
+        }
+    }
+    assert(private_legacy_blocks_extends(b_before, b_after)) by {
+        assert forall|k: int| 0 <= k < b_before.len() implies
+            crate::specs::private_legacy_block_extends(#[trigger] b_before[k], b_after[k]) by {
+            if k != block_base as int + ci as int || c_view[ci as int].is_none() || !decode_tier1 {
+                assert(b_after[k] == b_before[k]);
+                assert(b_after[k].contributions.take(b_before[k].contributions.len() as int) =~= b_before[k].contributions);
+            } else {
+                assert(b_after[k].contributions.take(b_before[k].contributions.len() as int) =~= b_before[k].contributions);
+            }
+        }
+    }
+    private_legacy_blocks_extends_trans(b_init, b_before, b_after);
+    assert forall|end_blocks: Seq<crate::specs::PrivateLegacyBlockSpec>|
+        private_legacy_blocks_extends(b_after, end_blocks)
+            && private_legacy_blocks_all_segments_ok(end_blocks, limits) implies {
+        let d_init = private_legacy_slot_decoders(b_init, block_base as int, n_slots as nat, limits);
+        let d_after = private_legacy_slot_decoders(b_after, block_base as int, n_slots as nat, limits);
+        crate::specs::part1_packet_body_execute_at(
+            crate::specs::Part1PacketBodyExecution { decoders: d_init, index: 0, offset: body_start, segments: 0, passes: 0 },
+            c_view, data, error_offset, 0, decode_tier1, pass_limit, byte_limit, input_limit, work_limit,
+        ) == crate::specs::part1_packet_body_execute_at(
+            crate::specs::Part1PacketBodyExecution { decoders: d_after, index: (ci + 1) as usize, offset, segments, passes },
+            c_view, data, error_offset, 0, decode_tier1, pass_limit, byte_limit, input_limit, work_limit,
+        )
+    } by {
+        private_legacy_blocks_extends_trans(b_before, b_after, end_blocks);
+        let d_before = private_legacy_slot_decoders(b_before, block_base as int, n_slots as nat, limits);
+        let d_after = private_legacy_slot_decoders(b_after, block_base as int, n_slots as nat, limits);
+        if let Some(c_spec) = c_view[ci as int] {
+            if decode_tier1 {
+                reveal(crate::specs::part1_legacy_code_block_staged);
+                reveal(private_legacy_slot_decoders);
+                let b_idx = block_base as int + ci as int;
+                crate::specs::private_legacy_block_extend_segment_ok(
+                    b_after[b_idx], end_blocks[b_idx], pass_limit, byte_limit, input_limit, work_limit,
+                );
+                crate::specs::private_legacy_block_characterize(
+                    b_after[b_idx], pass_limit, byte_limit, input_limit, work_limit,
+                );
+                crate::specs::private_legacy_block_logical_at_prefix(
+                    b_after[b_idx], b_before[b_idx], b_before[b_idx].contributions.len(),
+                    pass_limit, byte_limit, input_limit, work_limit,
+                );
+                let body_slice = data.subrange(offset_before as int, offset as int);
+                let tx = crate::specs::part1_legacy_code_block_transaction(
+                    d_before[ci as int], c_spec, body_slice,
+                    pass_limit, byte_limit, input_limit, work_limit,
+                );
+                assert(crate::specs::part1_code_block_body_transaction(
+                    d_before[ci as int], c_spec, body_slice,
+                    pass_limit, byte_limit, input_limit, work_limit,
+                ) == tx);
+                assert(d_after[ci as int] == tx.1);
+                assert(d_after =~= d_before.update(ci as int, tx.1));
+            } else {
+                assert(b_after =~= b_before);
+                assert(d_after =~= d_before);
+            }
+        } else {
+            assert(b_after =~= b_before);
+            assert(d_after =~= d_before);
+        }
+    }
+}
+
+} // verus!
+
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     requires
@@ -1316,82 +1505,13 @@ fn execute_private_legacy_body_contributions<'data>(
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            reveal(crate::specs::part1_packet_body_execute_at);
             let b_after = private_legacy_blocks_view(blocks@);
-            assert(private_legacy_blocks_valid(b_after, limits)) by {
-                assert forall|k: int| 0 <= k < b_after.len() implies
-                    crate::specs::private_legacy_block_valid(#[trigger] b_after[k], pass_limit, byte_limit, input_limit, work_limit) by {
-                    if k != block_base as int + ci as int {
-                        assert(b_after[k] == b_before[k]);
-                    }
-                }
-            }
-            assert(private_legacy_blocks_extends(b_before, b_after)) by {
-                assert forall|k: int| 0 <= k < b_before.len() implies
-                    crate::specs::private_legacy_block_extends(#[trigger] b_before[k], b_after[k]) by {
-                    if k != block_base as int + ci as int {
-                        assert(b_after[k] == b_before[k]);
-                        assert(b_after[k].contributions.take(b_before[k].contributions.len() as int) =~= b_before[k].contributions);
-                    }
-                }
-            }
-            private_legacy_blocks_extends_trans(b_init, b_before, b_after);
-            assert forall|end_blocks: Seq<crate::specs::PrivateLegacyBlockSpec>|
-                private_legacy_blocks_extends(b_after, end_blocks)
-                    && private_legacy_blocks_all_segments_ok(end_blocks, limits) implies {
-                let d_after = private_legacy_slot_decoders(b_after, block_base as int, n_slots as nat, limits);
-                crate::specs::part1_packet_body_execute_at(
-                    crate::specs::Part1PacketBodyExecution { decoders: d_init, index: 0, offset: body_start, segments: 0, passes: 0 },
-                    c_view, data@, error_offset, 0, decode_tier1, pass_limit, byte_limit, input_limit, work_limit,
-                ) == crate::specs::part1_packet_body_execute_at(
-                    crate::specs::Part1PacketBodyExecution { decoders: d_after, index: (ci + 1) as usize, offset, segments, passes },
-                    c_view, data@, error_offset, 0, decode_tier1, pass_limit, byte_limit, input_limit, work_limit,
-                )
-            } by {
-                private_legacy_blocks_extends_trans(b_before, b_after, end_blocks);
-                let d_before = private_legacy_slot_decoders(b_before, block_base as int, n_slots as nat, limits);
-                let d_after = private_legacy_slot_decoders(b_after, block_base as int, n_slots as nat, limits);
-                if let Some(contrib) = contributions@[ci as int] {
-                    let c_spec = super::code_block_contribution_view(&contrib);
-                    assert(c_view[ci as int] == Some(c_spec));
-                    if decode_tier1 {
-                        reveal(crate::specs::part1_legacy_code_block_staged);
-                        reveal(private_legacy_slot_decoders);
-                        let b_idx = block_base as int + ci as int;
-                        crate::specs::private_legacy_block_extend_segment_ok(
-                            b_after[b_idx], end_blocks[b_idx], pass_limit, byte_limit, input_limit, work_limit,
-                        );
-                        crate::specs::private_legacy_block_characterize(
-                            b_after[b_idx], pass_limit, byte_limit, input_limit, work_limit,
-                        );
-                        crate::specs::private_legacy_block_logical_at_prefix(
-                            b_after[b_idx], b_before[b_idx], b_before[b_idx].contributions.len(),
-                            pass_limit, byte_limit, input_limit, work_limit,
-                        );
-                        let body_slice = data@.subrange(offset_before as int, offset as int);
-                        let tx = crate::specs::part1_legacy_code_block_transaction(
-                            d_before[ci as int],
-                            c_spec,
-                            body_slice,
-                            pass_limit, byte_limit, input_limit, work_limit,
-                        );
-                        assert(crate::specs::part1_code_block_body_transaction(
-                            d_before[ci as int],
-                            c_spec,
-                            body_slice,
-                            pass_limit, byte_limit, input_limit, work_limit,
-                        ) == tx);
-                        assert(d_after[ci as int] == tx.1);
-                        assert(d_after =~= d_before.update(ci as int, tx.1));
-                    } else {
-                        assert(b_after =~= b_before);
-                        assert(d_after =~= d_before);
-                    }
-                } else {
-                    assert(d_after =~= d_before);
-                    assert(c_view[ci as int].is_none());
-                }
-            }
+            execute_private_legacy_body_step_proof(
+                b_init, b_before, b_after,
+                c_view, data@, error_offset, decode_tier1,
+                block_base, n_slots, ci, body_start,
+                offset_before, offset, seg_before, segments, pass_before, passes, limits,
+            );
         }
         ci += 1;
     }

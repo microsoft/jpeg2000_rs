@@ -703,12 +703,15 @@ pub(crate) proof fn private_legacy_block_prefix_valid(
         private_legacy_total_work_mono(samples, b.contributions, n);
         assert(bn.contributions[0] == b.contributions[0]);
         assert(private_legacy_total_passes(bn.contributions) >= bn.contributions[0].0.new_passes as nat) by {
+            reveal_with_fuel(private_legacy_total_passes, 2);
+            reveal_with_fuel(private_legacy_concat_body, 2);
             private_legacy_concat_body_prefix(bn.contributions, 1);
             assert(bn.contributions.take(1).drop_last() =~= Seq::<(Part1CodeBlockContribution, Seq<u8>)>::empty());
             assert(private_legacy_total_passes(bn.contributions.take(1)) == bn.contributions[0].0.new_passes as nat);
             assert(private_legacy_concat_body(bn.contributions.take(1)) =~= bn.contributions[0].1);
         }
         assert(private_legacy_concat_body(bn.contributions).len() >= bn.contributions[0].1.len()) by {
+            reveal_with_fuel(private_legacy_concat_body, 2);
             private_legacy_concat_body_prefix(bn.contributions, 1);
             assert(bn.contributions.take(1).drop_last() =~= Seq::<(Part1CodeBlockContribution, Seq<u8>)>::empty());
             assert(private_legacy_concat_body(bn.contributions.take(1)) =~= bn.contributions[0].1);
@@ -931,6 +934,53 @@ proof fn private_legacy_rows_plane_len(
 }
 
 #[verifier::spinoff_prover]
+proof fn private_legacy_cleanup_column_plane_len(
+    f: Part1LegacyFrame,
+    x: u16,
+    stripe: u16,
+    rows: u16,
+    ori: crate::tier1::SubbandOrientation,
+    causal: bool,
+)
+    ensures
+        part1_legacy_cleanup_column(f, x, stripe, rows, ori, causal).1.plane.coefficients.len() == f.plane.coefficients.len(),
+{
+    reveal(part1_legacy_cleanup_column);
+    reveal(part1_legacy_cleanup_run);
+    reveal(part1_legacy_cleanup_interrupt);
+    reveal(part1_legacy_sign_mark);
+    private_legacy_rows_plane_len(f, x, stripe, 0, rows as nat, ori, causal, 2);
+    if part1_legacy_cleanup_run(f.plane, f.state, x, stripe, rows, causal) == Ok::<bool, crate::DecodeError>(true) {
+        let c1 = part1_legacy_stat_then(part1_legacy_stat(f, 0, 4), 4, 1);
+        if c1.0.is_ok() {
+            let inter = part1_legacy_symbol(c1.1.symbols, 17);
+            let c2 = part1_legacy_stat(Part1LegacyFrame { symbols: inter.1, ..c1.1 }, 1, 1);
+            if inter.0 == Ok::<bool, crate::DecodeError>(true) && c2.0.is_ok() {
+                let s0 = c2.1;
+                let hbit = part1_legacy_symbol(s0.symbols, 18);
+                let s1 = Part1LegacyFrame { symbols: hbit.1, ..s0 };
+                let lbit = part1_legacy_symbol(s1.symbols, 18);
+                let s2 = part1_legacy_stat(Part1LegacyFrame { symbols: lbit.1, ..s1 }, 1, 2);
+                if hbit.0.is_ok() && lbit.0.is_ok() && s2.0.is_ok() {
+                    let run: nat = if hbit.0.get_Ok_0() { if lbit.0.get_Ok_0() { 3nat } else { 2nat } }
+                        else if lbit.0.get_Ok_0() { 1nat } else { 0nat };
+                    if stripe as nat + run <= u16::MAX {
+                        let y = (stripe as nat + run) as u16;
+                        if let Ok(summary) = ht_neighbors(s2.1.plane, x, y, causal) {
+                            let marked = part1_legacy_sign_mark_stat(s2.1, x, y, summary);
+                            assert(marked.1.plane.coefficients.len() == f.plane.coefficients.len());
+                            if marked.0.is_ok() {
+                                private_legacy_cleanup_rows_plane_len(marked.1, x, stripe, run + 1, 4, ori, causal);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[verifier::spinoff_prover]
 proof fn private_legacy_columns_plane_len(
     f: Part1LegacyFrame,
     x: nat,
@@ -947,41 +997,8 @@ proof fn private_legacy_columns_plane_len(
 {
     if x < width {
         let step = if kind == 2 {
-            reveal(part1_legacy_cleanup_column);
-            reveal(part1_legacy_cleanup_run);
-            reveal(part1_legacy_cleanup_interrupt);
-            reveal(part1_legacy_sign_mark);
-            private_legacy_rows_plane_len(f, x as u16, stripe, 0, rows, ori, causal, 2);
-            let col = part1_legacy_cleanup_column(f, x as u16, stripe, rows as u16, ori, causal);
-            if part1_legacy_cleanup_run(f.plane, f.state, x as u16, stripe, rows as u16, causal) == Ok::<bool, crate::DecodeError>(true) {
-                let c1 = part1_legacy_stat_then(part1_legacy_stat(f, 0, 4), 4, 1);
-                if c1.0.is_ok() {
-                    let inter = part1_legacy_symbol(c1.1.symbols, 17);
-                    let c2 = part1_legacy_stat(Part1LegacyFrame { symbols: inter.1, ..c1.1 }, 1, 1);
-                    if inter.0 == Ok::<bool, crate::DecodeError>(true) && c2.0.is_ok() {
-                        let s0 = c2.1;
-                        let hbit = part1_legacy_symbol(s0.symbols, 18);
-                        let s1 = Part1LegacyFrame { symbols: hbit.1, ..s0 };
-                        let lbit = part1_legacy_symbol(s1.symbols, 18);
-                        let s2 = part1_legacy_stat(Part1LegacyFrame { symbols: lbit.1, ..s1 }, 1, 2);
-                        if hbit.0.is_ok() && lbit.0.is_ok() && s2.0.is_ok() {
-                            let run: nat = if hbit.0.get_Ok_0() { if lbit.0.get_Ok_0() { 3nat } else { 2nat } }
-                                else if lbit.0.get_Ok_0() { 1nat } else { 0nat };
-                            if stripe as nat + run <= u16::MAX {
-                                let y = (stripe as nat + run) as u16;
-                                if let Ok(summary) = ht_neighbors(s2.1.plane, x as u16, y, causal) {
-                                    let marked = part1_legacy_sign_mark_stat(s2.1, x as u16, y, summary);
-                                    if marked.0.is_ok() {
-                                        private_legacy_cleanup_rows_plane_len(marked.1, x as u16, stripe, run + 1, 4, ori, causal);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            assert(col.1.plane.coefficients.len() == f.plane.coefficients.len());
-            col
+            private_legacy_cleanup_column_plane_len(f, x as u16, stripe, rows as u16, ori, causal);
+            part1_legacy_cleanup_column(f, x as u16, stripe, rows as u16, ori, causal)
         } else {
             private_legacy_rows_plane_len(f, x as u16, stripe, 0, rows, ori, causal, kind);
             part1_legacy_rows(f, x as u16, stripe, 0, rows, ori, causal, kind)
@@ -1072,6 +1089,228 @@ proof fn private_legacy_segment_fields(
 }
 
 #[verifier::spinoff_prover]
+proof fn private_legacy_block_characterize_single(
+    b: PrivateLegacyBlockSpec,
+    pass_limit: u32,
+    byte_limit: u64,
+    input_limit: u64,
+    work_limit: u64,
+)
+    requires
+        b.contributions.len() == 1,
+        private_legacy_block_valid(b, pass_limit, byte_limit, input_limit, work_limit),
+        private_legacy_block_segment_ok(b, pass_limit, byte_limit, input_limit, work_limit),
+    ensures
+        ({
+            let cs = b.contributions;
+            let z0 = cs[0].0.zero_bitplanes;
+            let init_z = private_legacy_block_zero_state(b, z0);
+            let body = private_legacy_concat_body(cs);
+            let passes = private_legacy_total_passes(cs) as u32;
+            let samples = (b.width as nat) * (b.height as nat);
+            let work = private_legacy_total_work(samples, cs) as u64;
+            let prev = private_legacy_block_logical_at(b, 0, pass_limit, byte_limit, input_limit, work_limit);
+            let (c, c_body) = cs.last();
+            let tx = part1_legacy_code_block_transaction(prev, c, c_body, pass_limit, byte_limit, input_limit, work_limit);
+            let seg = part1_legacy_segment(init_z, body, passes, pass_limit, byte_limit, input_limit, work_limit);
+            let snap = Tier1LegacyFrame { input: body, passes, ..part1_legacy_snapshot(init_z) };
+            tx.0 == Ok::<crate::packet::CodeBlockBodyDecode, crate::DecodeError>(
+                crate::packet::CodeBlockBodyDecode {
+                    segments: 1,
+                    passes: c.new_passes as u32,
+                    bytes: c.data_length,
+                },
+            )
+                && tx.1.plane == seg.1.plane
+                && tx.1.plane.coefficients.len() == samples
+                && tx.1.next_pass == passes
+                && tx.1.decoded_bytes == body.len() as u64
+                && tx.1.zero_bitplanes == Some(z0)
+                && tx.1.maximum_passes == init_z.maximum_passes
+                && tx.1.legacy_decode_work == work
+                && tx.1.style == b.style
+                && (passes < init_z.maximum_passes ==> tx.1.legacy_segment == Some(snap))
+        }),
+{
+    let cs = b.contributions;
+    let z0 = cs[0].0.zero_bitplanes;
+    let init_z = private_legacy_block_zero_state(b, z0);
+    let body = private_legacy_concat_body(cs);
+    let passes = private_legacy_total_passes(cs) as u32;
+    let samples = (b.width as nat) * (b.height as nat);
+    let work = private_legacy_total_work(samples, cs) as u64;
+    let (c, c_body) = cs.last();
+    let prev = private_legacy_block_logical_at(b, 0, pass_limit, byte_limit, input_limit, work_limit);
+
+    reveal_with_fuel(private_legacy_concat_body, 2);
+    reveal_with_fuel(private_legacy_total_passes, 2);
+    reveal_with_fuel(private_legacy_total_work, 2);
+    reveal(part1_legacy_code_block_staged);
+    reveal(part1_legacy_code_block_body);
+    reveal(part1_legacy_code_block_segment);
+    reveal_with_fuel(part1_legacy_code_block_run, 2);
+    reveal(part1_legacy_contribution);
+    reveal(part1_legacy_contribution_admission);
+    reveal(part1_legacy_contribution_work);
+    reveal(part1_legacy_replay);
+    reveal(part1_legacy_replay_commit);
+
+    assert(c_body.subrange(0, c_body.len() as int) =~= c_body);
+    assert(cs.drop_last() =~= Seq::<(Part1CodeBlockContribution, Seq<u8>)>::empty());
+    assert(body =~= c_body);
+    assert(passes == c.new_passes as u32);
+    assert(work == (samples * (passes as nat) + body.len()) as u64);
+    assert(prev == private_legacy_block_initial(b));
+    assert(part1_code_block_body_prepare(prev, c, c_body) == (Ok::<(), crate::DecodeError>(()), init_z)) by {
+        assert((((b.significant_bitplanes - 1) - z0) as nat) * 3 + 1
+            == 3 * ((b.significant_bitplanes - z0) as nat) - 2);
+    }
+    assert(part1_legacy_contribution_work(samples, passes, body.len() as u64, 0, work_limit) == Ok::<u64, crate::DecodeError>(work));
+    let s1 = Tier1DecoderState { legacy_decode_work: work, ..init_z };
+    private_legacy_segment_work_indep(init_z, work, body, passes, pass_limit, byte_limit, input_limit, work_limit);
+    let seg0 = part1_legacy_segment(init_z, body, passes, pass_limit, byte_limit, input_limit, work_limit);
+    let seg1 = part1_legacy_segment(s1, body, passes, pass_limit, byte_limit, input_limit, work_limit);
+    assert(seg1.0 == seg0.0 && seg1.1.plane == seg0.1.plane);
+    assert(seg1.0.is_ok());
+    private_legacy_segment_fields(s1, body, passes, pass_limit, byte_limit, input_limit, work_limit);
+
+    if passes == init_z.maximum_passes || part1_legacy_plan(init_z.style, (passes - 1) as u32).terminates_segment {
+        assert(passes == init_z.maximum_passes);
+        assert(part1_legacy_contribution(init_z, c_body, c.new_passes, pass_limit, byte_limit, input_limit, work_limit)
+            == (Ok::<(), crate::DecodeError>(()), seg1.1));
+    } else {
+        let snap = part1_legacy_snapshot(s1);
+        let seg_frame = part1_legacy_append(snap, c_body, passes);
+        assert(seg_frame.input =~= body);
+        assert(seg_frame == Tier1LegacyFrame { input: body, passes, ..part1_legacy_snapshot(init_z) });
+        assert(part1_legacy_restore(s1, seg_frame) == s1);
+        let rep = part1_legacy_replay(s1, c_body, passes, pass_limit, byte_limit, input_limit, work_limit);
+        assert(rep.0 == Ok::<(), crate::DecodeError>(()));
+        assert(rep.1 == Tier1DecoderState { legacy_segment: Some(seg_frame), ..seg1.1 });
+    }
+}
+
+#[verifier::spinoff_prover]
+proof fn private_legacy_block_characterize_step(
+    b: PrivateLegacyBlockSpec,
+    prev: Tier1DecoderState,
+    pass_limit: u32,
+    byte_limit: u64,
+    input_limit: u64,
+    work_limit: u64,
+)
+    requires
+        b.contributions.len() >= 2,
+        private_legacy_block_valid(b, pass_limit, byte_limit, input_limit, work_limit),
+        private_legacy_block_segment_ok(b, pass_limit, byte_limit, input_limit, work_limit),
+        ({
+            let cs = b.contributions;
+            let prev_cs = cs.drop_last();
+            let z0 = cs[0].0.zero_bitplanes;
+            let init_z = private_legacy_block_zero_state(b, z0);
+            let samples = (b.width as nat) * (b.height as nat);
+            let prev_passes = private_legacy_total_passes(prev_cs) as u32;
+            let prev_body = private_legacy_concat_body(prev_cs);
+            let prev_work = private_legacy_total_work(samples, prev_cs) as u64;
+            let prev_snap = Tier1LegacyFrame { input: prev_body, passes: prev_passes, ..part1_legacy_snapshot(init_z) };
+            prev == private_legacy_block_logical_at(b, (cs.len() - 1) as nat, pass_limit, byte_limit, input_limit, work_limit)
+                && prev.next_pass == prev_passes
+                && prev.decoded_bytes == prev_body.len() as u64
+                && prev.zero_bitplanes == Some(z0)
+                && prev.maximum_passes == init_z.maximum_passes
+                && prev.legacy_decode_work == prev_work
+                && prev.style == b.style
+                && prev.plane.coefficients.len() == samples
+                && prev.legacy_segment == Some(prev_snap)
+        }),
+    ensures
+        ({
+            let cs = b.contributions;
+            let z0 = cs[0].0.zero_bitplanes;
+            let init_z = private_legacy_block_zero_state(b, z0);
+            let body = private_legacy_concat_body(cs);
+            let passes = private_legacy_total_passes(cs) as u32;
+            let samples = (b.width as nat) * (b.height as nat);
+            let work = private_legacy_total_work(samples, cs) as u64;
+            let (c, c_body) = cs.last();
+            let tx = part1_legacy_code_block_transaction(prev, c, c_body, pass_limit, byte_limit, input_limit, work_limit);
+            let seg = part1_legacy_segment(init_z, body, passes, pass_limit, byte_limit, input_limit, work_limit);
+            let snap = Tier1LegacyFrame { input: body, passes, ..part1_legacy_snapshot(init_z) };
+            tx.0 == Ok::<crate::packet::CodeBlockBodyDecode, crate::DecodeError>(
+                crate::packet::CodeBlockBodyDecode {
+                    segments: 1,
+                    passes: c.new_passes as u32,
+                    bytes: c.data_length,
+                },
+            )
+                && tx.1.plane == seg.1.plane
+                && tx.1.plane.coefficients.len() == samples
+                && tx.1.next_pass == passes
+                && tx.1.decoded_bytes == body.len() as u64
+                && tx.1.zero_bitplanes == Some(z0)
+                && tx.1.maximum_passes == init_z.maximum_passes
+                && tx.1.legacy_decode_work == work
+                && tx.1.style == b.style
+                && (passes < init_z.maximum_passes ==> tx.1.legacy_segment == Some(snap))
+        }),
+{
+    let cs = b.contributions;
+    let prev_cs = cs.drop_last();
+    let z0 = cs[0].0.zero_bitplanes;
+    let init_z = private_legacy_block_zero_state(b, z0);
+    let body = private_legacy_concat_body(cs);
+    let passes = private_legacy_total_passes(cs) as u32;
+    let samples = (b.width as nat) * (b.height as nat);
+    let work = private_legacy_total_work(samples, cs) as u64;
+    let (c, c_body) = cs.last();
+    let prev_passes = private_legacy_total_passes(prev_cs) as u32;
+    let prev_body = private_legacy_concat_body(prev_cs);
+    let prev_work = private_legacy_total_work(samples, prev_cs) as u64;
+    let prev_snap = Tier1LegacyFrame { input: prev_body, passes: prev_passes, ..part1_legacy_snapshot(init_z) };
+
+    reveal(part1_legacy_code_block_staged);
+    reveal(part1_legacy_code_block_body);
+    reveal(part1_legacy_code_block_segment);
+    reveal_with_fuel(part1_legacy_code_block_run, 2);
+    reveal(part1_legacy_contribution);
+    reveal(part1_legacy_contribution_admission);
+    reveal(part1_legacy_contribution_work);
+    reveal(part1_legacy_replay);
+    reveal(part1_legacy_replay_commit);
+
+    assert(c_body.subrange(0, c_body.len() as int) =~= c_body);
+    assert(part1_code_block_body_prepare(prev, c, c_body) == (Ok::<(), crate::DecodeError>(()), prev));
+    assert(prev_body.len() + c_body.len() == body.len());
+    assert(prev_passes + c.new_passes as u32 == passes);
+    assert(part1_legacy_contribution_work(samples, passes, body.len() as u64, prev_work, work_limit) == Ok::<u64, crate::DecodeError>(work));
+    let s_adm = Tier1DecoderState { legacy_decode_work: work, ..prev };
+    let seg_frame = part1_legacy_append(prev_snap, c_body, passes);
+    assert(seg_frame.input =~= body);
+    assert(seg_frame == Tier1LegacyFrame { input: body, passes, ..part1_legacy_snapshot(init_z) });
+    let s1 = Tier1DecoderState { legacy_decode_work: work, ..init_z };
+    assert(part1_legacy_restore(Tier1DecoderState { legacy_segment: None, ..s_adm }, seg_frame) == s1);
+    private_legacy_segment_work_indep(init_z, work, body, passes, pass_limit, byte_limit, input_limit, work_limit);
+    let seg0 = part1_legacy_segment(init_z, body, passes, pass_limit, byte_limit, input_limit, work_limit);
+    let seg1 = part1_legacy_segment(s1, body, passes, pass_limit, byte_limit, input_limit, work_limit);
+    assert(seg1.0 == seg0.0 && seg1.1.plane == seg0.1.plane);
+    assert(seg1.0.is_ok());
+    private_legacy_segment_fields(s1, body, passes, pass_limit, byte_limit, input_limit, work_limit);
+    let rep = part1_legacy_replay(s_adm, c_body, passes, pass_limit, byte_limit, input_limit, work_limit);
+    assert(rep.0 == Ok::<(), crate::DecodeError>(()));
+    assert(rep.1.plane == seg1.1.plane);
+    assert(rep.1.next_pass == passes);
+    assert(rep.1.decoded_bytes == body.len() as u64);
+    assert(rep.1.zero_bitplanes == Some(z0));
+    assert(rep.1.maximum_passes == init_z.maximum_passes);
+    assert(rep.1.legacy_decode_work == work);
+    assert(rep.1.style == b.style);
+    if passes < init_z.maximum_passes {
+        assert(!part1_legacy_plan(b.style, (passes - 1) as u32).terminates_segment);
+        assert(rep.1.legacy_segment == Some(seg_frame));
+    }
+}
+
+#[verifier::spinoff_prover]
 pub(crate) proof fn private_legacy_block_characterize(
     b: PrivateLegacyBlockSpec,
     pass_limit: u32,
@@ -1117,60 +1356,8 @@ pub(crate) proof fn private_legacy_block_characterize(
     decreases b.contributions.len(),
 {
     let cs = b.contributions;
-    let z0 = cs[0].0.zero_bitplanes;
-    let init_z = private_legacy_block_zero_state(b, z0);
-    let body = private_legacy_concat_body(cs);
-    let passes = private_legacy_total_passes(cs) as u32;
-    let samples = (b.width as nat) * (b.height as nat);
-    let work = private_legacy_total_work(samples, cs) as u64;
-    let (c, c_body) = cs.last();
-    let prev = private_legacy_block_logical_at(b, (cs.len() - 1) as nat, pass_limit, byte_limit, input_limit, work_limit);
-
-    reveal(part1_legacy_code_block_staged);
-    reveal(part1_legacy_code_block_body);
-    reveal(part1_legacy_code_block_segment);
-    reveal_with_fuel(part1_legacy_code_block_run, 2);
-    reveal(part1_legacy_contribution);
-    reveal(part1_legacy_contribution_admission);
-    reveal(part1_legacy_contribution_work);
-    reveal(part1_legacy_replay);
-    reveal(part1_legacy_replay_commit);
-
-    assert(c_body.subrange(0, c_body.len() as int) =~= c_body);
-
     if cs.len() == 1 {
-        assert(cs.drop_last() =~= Seq::<(Part1CodeBlockContribution, Seq<u8>)>::empty());
-        assert(body =~= c_body);
-        assert(passes == c.new_passes as u32);
-        assert(work == (samples * (passes as nat) + body.len()) as u64);
-        assert(prev == private_legacy_block_initial(b));
-        assert(part1_code_block_body_prepare(prev, c, c_body) == (Ok::<(), crate::DecodeError>(()), init_z)) by {
-            assert((((b.significant_bitplanes - 1) - z0) as nat) * 3 + 1
-                == 3 * ((b.significant_bitplanes - z0) as nat) - 2);
-        }
-        assert(part1_legacy_contribution_work(samples, passes, body.len() as u64, 0, work_limit) == Ok::<u64, crate::DecodeError>(work));
-        let s1 = Tier1DecoderState { legacy_decode_work: work, ..init_z };
-        private_legacy_segment_work_indep(init_z, work, body, passes, pass_limit, byte_limit, input_limit, work_limit);
-        let seg0 = part1_legacy_segment(init_z, body, passes, pass_limit, byte_limit, input_limit, work_limit);
-        let seg1 = part1_legacy_segment(s1, body, passes, pass_limit, byte_limit, input_limit, work_limit);
-        assert(seg1.0 == seg0.0 && seg1.1.plane == seg0.1.plane);
-        assert(seg1.0.is_ok());
-        private_legacy_segment_fields(s1, body, passes, pass_limit, byte_limit, input_limit, work_limit);
-
-        if passes == init_z.maximum_passes || part1_legacy_plan(init_z.style, (passes - 1) as u32).terminates_segment {
-            assert(passes == init_z.maximum_passes);
-            assert(part1_legacy_contribution(init_z, c_body, c.new_passes, pass_limit, byte_limit, input_limit, work_limit)
-                == (Ok::<(), crate::DecodeError>(()), seg1.1));
-        } else {
-            let snap = part1_legacy_snapshot(s1);
-            let seg_frame = part1_legacy_append(snap, c_body, passes);
-            assert(seg_frame.input =~= body);
-            assert(seg_frame == Tier1LegacyFrame { input: body, passes, ..part1_legacy_snapshot(init_z) });
-            assert(part1_legacy_restore(s1, seg_frame) == s1);
-            let rep = part1_legacy_replay(s1, c_body, passes, pass_limit, byte_limit, input_limit, work_limit);
-            assert(rep.0 == Ok::<(), crate::DecodeError>(()));
-            assert(rep.1 == Tier1DecoderState { legacy_segment: Some(seg_frame), ..seg1.1 });
-        }
+        private_legacy_block_characterize_single(b, pass_limit, byte_limit, input_limit, work_limit);
     } else {
         let prev_b = PrivateLegacyBlockSpec { contributions: cs.drop_last(), ..b };
         assert(cs.take((cs.len() - 1) as int) =~= cs.drop_last());
@@ -1178,47 +1365,9 @@ pub(crate) proof fn private_legacy_block_characterize(
         private_legacy_block_prefix_valid(b, (cs.len() - 1) as nat, pass_limit, byte_limit, input_limit, work_limit);
         private_legacy_block_extend_segment_ok(prev_b, b, pass_limit, byte_limit, input_limit, work_limit);
         private_legacy_block_characterize(prev_b, pass_limit, byte_limit, input_limit, work_limit);
-        // Relate private_legacy_block_logical_at(prev_b, n-1) to prev!
         private_legacy_block_logical_at_prefix(b, prev_b, (cs.len() - 1) as nat, pass_limit, byte_limit, input_limit, work_limit);
-        let prev_passes = private_legacy_total_passes(prev_b.contributions) as u32;
-        let prev_body = private_legacy_concat_body(prev_b.contributions);
-        let prev_work = private_legacy_total_work(samples, prev_b.contributions) as u64;
-        assert(prev_passes < init_z.maximum_passes);
-        assert(prev.next_pass == prev_passes);
-        assert(prev.decoded_bytes == prev_body.len() as u64);
-        assert(prev.zero_bitplanes == Some(z0));
-        assert(prev.legacy_decode_work == prev_work);
-        let prev_snap = Tier1LegacyFrame { input: prev_body, passes: prev_passes, ..part1_legacy_snapshot(init_z) };
-        assert(prev.legacy_segment == Some(prev_snap));
-        assert(part1_code_block_body_prepare(prev, c, c_body) == (Ok::<(), crate::DecodeError>(()), prev));
-        assert(prev_body.len() + c_body.len() == body.len());
-        assert(prev_passes + c.new_passes as u32 == passes);
-        assert(part1_legacy_contribution_work(samples, passes, body.len() as u64, prev_work, work_limit) == Ok::<u64, crate::DecodeError>(work));
-        let s_adm = Tier1DecoderState { legacy_decode_work: work, ..prev };
-        let seg_frame = part1_legacy_append(prev_snap, c_body, passes);
-        assert(seg_frame.input =~= body);
-        assert(seg_frame == Tier1LegacyFrame { input: body, passes, ..part1_legacy_snapshot(init_z) });
-        let s1 = Tier1DecoderState { legacy_decode_work: work, ..init_z };
-        assert(part1_legacy_restore(Tier1DecoderState { legacy_segment: None, ..s_adm }, seg_frame) == s1);
-        private_legacy_segment_work_indep(init_z, work, body, passes, pass_limit, byte_limit, input_limit, work_limit);
-        let seg0 = part1_legacy_segment(init_z, body, passes, pass_limit, byte_limit, input_limit, work_limit);
-        let seg1 = part1_legacy_segment(s1, body, passes, pass_limit, byte_limit, input_limit, work_limit);
-        assert(seg1.0 == seg0.0 && seg1.1.plane == seg0.1.plane);
-        assert(seg1.0.is_ok());
-        private_legacy_segment_fields(s1, body, passes, pass_limit, byte_limit, input_limit, work_limit);
-        let rep = part1_legacy_replay(s_adm, c_body, passes, pass_limit, byte_limit, input_limit, work_limit);
-        assert(rep.0 == Ok::<(), crate::DecodeError>(()));
-        assert(rep.1.plane == seg1.1.plane);
-        assert(rep.1.next_pass == passes);
-        assert(rep.1.decoded_bytes == body.len() as u64);
-        assert(rep.1.zero_bitplanes == Some(z0));
-        assert(rep.1.maximum_passes == init_z.maximum_passes);
-        assert(rep.1.legacy_decode_work == work);
-        assert(rep.1.style == b.style);
-        if passes < init_z.maximum_passes {
-            assert(!part1_legacy_plan(b.style, (passes - 1) as u32).terminates_segment);
-            assert(rep.1.legacy_segment == Some(seg_frame));
-        }
+        let prev = private_legacy_block_logical_at(b, (cs.len() - 1) as nat, pass_limit, byte_limit, input_limit, work_limit);
+        private_legacy_block_characterize_step(b, prev, pass_limit, byte_limit, input_limit, work_limit);
     }
 }
 

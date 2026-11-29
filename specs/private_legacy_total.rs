@@ -1,9 +1,63 @@
 //! Modular totality proofs for standard Part 1 MQ and legacy Tier-1 segments
 //! when compressed input has no invalid `(0xff, 0x80..=0x8f)` pair and work budget covers the worst case.
 use super::*;
-use vstd::arithmetic::power2::{lemma_pow2_pos, lemma_pow2_unfold, pow2};
+use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_multiples_basic};
+use vstd::arithmetic::power2::{lemma_pow2_adds, lemma_pow2_pos, lemma_pow2_unfold, pow2};
 
 verus! {
+
+#[verifier::spinoff_prover]
+proof fn mod_zero_add(a: nat, b: nat, d: nat)
+    requires
+        d > 0,
+        a % d == 0,
+        b % d == 0,
+    ensures
+        (a + b) % d == 0,
+{
+    lemma_fundamental_div_mod(a as int, d as int);
+    lemma_fundamental_div_mod(b as int, d as int);
+    let q = (a / d + b / d) as int;
+    assert((a + b) as int == q * (d as int)) by(nonlinear_arith)
+        requires a as int == (d as int) * (a / d) as int, b as int == (d as int) * (b / d) as int,
+            q == (a / d) as int + (b / d) as int;
+    lemma_mod_multiples_basic(q, d as int);
+}
+
+#[verifier::spinoff_prover]
+proof fn mod_zero_double(a: nat, d: nat)
+    requires
+        d > 0,
+        a % d == 0,
+    ensures
+        (a * 2) % (2 * d) == 0,
+{
+    lemma_fundamental_div_mod(a as int, d as int);
+    let q = (a / d) as int;
+    assert((a * 2) as int == q * ((2 * d) as int)) by(nonlinear_arith)
+        requires a as int == (d as int) * q;
+    lemma_mod_multiples_basic(q, (2 * d) as int);
+}
+
+#[verifier::spinoff_prover]
+proof fn mod_zero_sub_mul(a: nat, k: nat, m: nat, d: nat)
+    requires
+        d > 0,
+        a % d == 0,
+        m % d == 0,
+        k * m <= a,
+    ensures
+        ((a - k * m) as nat) % d == 0,
+{
+    lemma_fundamental_div_mod(a as int, d as int);
+    lemma_fundamental_div_mod(m as int, d as int);
+    let q = (a / d) as int - (k as int) * ((m / d) as int);
+    assert((a - k * m) as int == q * (d as int)) by(nonlinear_arith)
+        requires a as int == (d as int) * ((a / d) as int),
+            m as int == (d as int) * ((m / d) as int),
+            q == (a / d) as int - (k as int) * ((m / d) as int);
+    lemma_mod_multiples_basic(q, d as int);
+}
 
 pub(crate) open spec fn private_legacy_no_invalid_ff_pair(input: Seq<u8>) -> bool {
     forall|i: int| 0 <= i < input.len() - 1 ==> !(#[trigger] input[i] == 0xffu8 && 0x80u8 <= input[i + 1] && input[i + 1] <= 0x8fu8)
@@ -17,7 +71,7 @@ pub(crate) proof fn private_legacy_no_invalid_ff_pair_prefix(a: Seq<u8>, b: Seq<
 {
     let ab = a + b;
     assert forall|i: int| 0 <= i < a.len() - 1 implies
-        !(a[i] == 0xffu8 && 0x80u8 <= a[i + 1] && a[i + 1] <= 0x8fu8) by {
+        !(#[trigger] a[i] == 0xffu8 && 0x80u8 <= a[i + 1] && a[i + 1] <= 0x8fu8) by {
         assert(ab[i] == a[i]);
         assert(ab[i + 1] == a[i + 1]);
     }
@@ -136,8 +190,7 @@ proof fn mq_byte_in_sound_core(s: Part1MqState)
     assert(d == 256 || d == 512);
     assert((s.c as nat) % d == 0) by(nonlinear_arith)
         requires (s.c as nat) % 65536 == 0, d == 256 || d == 512;
-    assert(((s.c as nat) + (addend as nat)) % d == 0) by(nonlinear_arith)
-        requires (s.c as nat) % d == 0, (addend as nat) % d == 0, d > 0;
+    mod_zero_add(s.c as nat, addend as nat, d);
 }
 
 #[verifier::spinoff_prover]
@@ -262,8 +315,7 @@ proof fn mq_renorm_step_sound(s: Part1MqState)
     lemma_pow2_unfold((16 - (t.ct - 1)) as nat);
     lemma_pow2_pos((16 - t.ct) as nat);
     assert(d2 == 2 * d1);
-    assert(((t.c as nat) * 2) % d2 == 0) by(nonlinear_arith)
-        requires (t.c as nat) % d1 == 0, d2 == 2 * d1, d1 > 0;
+    mod_zero_double(t.c as nat, d1);
 }
 
 #[verifier::spinoff_prover]
@@ -305,8 +357,11 @@ proof fn mq_renormalize_sound(s: Part1MqState, rem: nat)
         let step = part1_mq_renorm_step(s);
         let t = step.1;
         lemma_pow2_unfold(rem);
+        assert(t.a as nat == 2 * (s.a as nat)) by {
+            assert(s.a < 0x8000);
+        }
         assert((t.a as nat) * pow2((rem - 1) as nat) == (s.a as nat) * pow2(rem)) by(nonlinear_arith)
-            requires t.a == (s.a * 2) as u32, pow2(rem) == 2 * pow2((rem - 1) as nat);
+            requires t.a as nat == 2 * (s.a as nat), pow2(rem) == 2 * pow2((rem - 1) as nat);
         mq_renormalize_sound(t, (rem - 1) as nat);
     }
 }
@@ -337,10 +392,11 @@ pub(crate) proof fn mq_decode_sound(s: Part1MqState, index: usize)
     let interval = Part1MqState { a: (t.a - p.0) as u32, ..t };
     assert(interval.a >= 0x8000 - 0x5601);
     assert(interval.a >= 1 && p.0 >= 1);
-    assert((t.c >> 16) == t.c / 65536) by(bit_vector);
+    let tc: u32 = t.c;
+    assert((tc >> 16) == tc / 65536) by(bit_vector);
     if (t.c >> 16) < p.0 as u32 {
         assert((t.c as nat) < (p.0 as nat) * 65536) by(nonlinear_arith)
-            requires (t.c / 65536) < p.0;
+            requires (tc / 65536) < p.0, tc == t.c;
         let ex_in = Part1MqState { a: p.0 as u32, ..interval };
         let lps = interval.a >= p.0 as u32;
         let next_st = if lps { p.2 } else { p.1 };
@@ -354,29 +410,22 @@ pub(crate) proof fn mq_decode_sound(s: Part1MqState, index: usize)
         assert((after_tr.a as nat) * pow2(16) >= 0x8000) by {
             lemma_pow2_unfold(16);
         }
-        // Notice part1_mq_exchange calls part1_mq_renormalize(after_tr, 16) but since a >= 1,
-        // after at most 15 steps a >= 0x8000! Wait: mq_renormalize_sound requires work_units + rem <= max.
-        // Prove renorm stops within 15 steps:
         mq_renormalize_sound(after_tr, 15);
-        // Relate rem=16 to rem=15 since renorm finishes within 15 steps:
         mq_renorm_extra_fuel(after_tr, 15, 16);
     } else {
         assert((p.0 as nat) * 65536 <= t.c as nat) by(nonlinear_arith)
-            requires (t.c / 65536) >= p.0;
+            requires (tc / 65536) >= p.0, tc == t.c;
         let new_c = (t.c - (p.0 as int) * 65536) as u32;
         assert((new_c as nat) < (interval.a as nat) * 65536) by(nonlinear_arith)
             requires (t.c as nat) < (t.a as nat) * 65536, interval.a == t.a - p.0,
                 (new_c as nat) == (t.c as nat) - (p.0 as nat) * 65536;
         let d = pow2((16 - t.ct) as nat);
-        assert(65536nat % d == 0) by {
-            pow2_divides_65536((16 - t.ct) as nat);
-        }
-        assert((new_c as nat) % d == 0) by(nonlinear_arith)
-            requires (t.c as nat) % d == 0, 65536nat % d == 0,
-                (new_c as nat) + (p.0 as nat) * 65536 == (t.c as nat), d > 0;
+        pow2_divides_65536((16 - t.ct) as nat);
+        mod_zero_sub_mul(t.c as nat, p.0 as nat, 65536nat, d);
         let code = Part1MqState { c: new_c, ..interval };
-        assert((interval.a & 0x8000 == 0) == (interval.a < 0x8000)) by(bit_vector)
-            requires interval.a <= 0xffff;
+        let ia: u32 = interval.a;
+        assert((ia & 0x8000 == 0) == (ia < 0x8000)) by(bit_vector)
+            requires ia <= 0xffff;
         if interval.a & 0x8000 == 0 {
             let lps = code.a < p.0 as u32;
             let next_st = if lps { p.2 } else { p.1 };
@@ -404,11 +453,11 @@ proof fn pow2_divides_65536(e: nat)
 {
     lemma_pow2_pos(e);
     vstd::arithmetic::power2::lemma2_to64();
-    vstd::arithmetic::power2::lemma_pow2_adds(e, (16 - e) as nat);
+    lemma_pow2_adds(e, (16 - e) as nat);
     let q = pow2((16 - e) as nat);
-    assert(pow2(e) * q == 65536nat);
-    assert(65536nat % pow2(e) == 0) by(nonlinear_arith)
-        requires pow2(e) > 0, pow2(e) * q == 65536nat;
+    assert(65536int == (q as int) * (pow2(e) as int)) by(nonlinear_arith)
+        requires pow2(e) * q == 65536nat;
+    lemma_mod_multiples_basic(q as int, pow2(e) as int);
 }
 
 #[verifier::spinoff_prover]
@@ -480,7 +529,14 @@ proof fn small_limbs_value(limbs: Seq<u64>)
         part1_magnitude_value(limbs) == limbs[0] as nat,
 {
     vstd::arithmetic::power2::lemma2_to64();
+    assert(pow2(0) == 1);
     reveal_with_fuel(part1_magnitude_prefix_value, 7);
+    assert(part1_magnitude_prefix_value(limbs, 1) == (limbs[0] as nat) * pow2(0));
+    assert(part1_magnitude_prefix_value(limbs, 2) == part1_magnitude_prefix_value(limbs, 1));
+    assert(part1_magnitude_prefix_value(limbs, 3) == part1_magnitude_prefix_value(limbs, 2));
+    assert(part1_magnitude_prefix_value(limbs, 4) == part1_magnitude_prefix_value(limbs, 3));
+    assert(part1_magnitude_prefix_value(limbs, 5) == part1_magnitude_prefix_value(limbs, 4));
+    assert(part1_magnitude_prefix_value(limbs, 6) == part1_magnitude_prefix_value(limbs, 5));
 }
 
 #[verifier::spinoff_prover]
@@ -548,6 +604,7 @@ proof fn ht_neighbor_step_total(
         plane.coefficients.len() == (plane.width as nat) * (plane.height as nat),
         x < plane.width && y < plane.height,
         -1 <= dx && dx <= 1 && -1 <= dy && dy <= 1,
+        kind == 0 || kind == 1 || kind == 2,
         kind == 0 ==> summary.horizontal_significant < 2 && -1 <= summary.horizontal_sign_balance && summary.horizontal_sign_balance <= 1,
         kind == 1 ==> summary.vertical_significant < 2 && -1 <= summary.vertical_sign_balance && summary.vertical_sign_balance <= 1,
         kind == 2 ==> summary.diagonal_significant < 4,
@@ -660,6 +717,20 @@ proof fn legacy_sign_mark_stat_total(
     magnitude_bit_small(f.state.bitplane);
     assert((y as nat) * (f.plane.width as nat) + (x as nat) < (f.plane.width as nat) * (f.plane.height as nat)) by(nonlinear_arith)
         requires x < f.plane.width, y < f.plane.height;
+    let r = part1_legacy_sign_mark_stat(f, x, y, summary);
+    let idx = (y as nat * f.plane.width as nat + x as nat) as int;
+    assert forall|i: int| 0 <= i < r.1.plane.coefficients.len() implies
+        legacy_coeff_small(#[trigger] r.1.plane.coefficients[i], cap + 0x8000_0000nat) by {
+        if i != idx {
+            assert(r.1.plane.coefficients[i] == f.plane.coefficients[i]);
+        }
+    }
+    assert forall|i: int| 0 <= i < r.1.plane.coefficients.len() implies
+        (r.1.state.significant_before[i] ==> r.1.plane.coefficients[i].significant) by {
+        if i != idx {
+            assert(r.1.plane.coefficients[i] == f.plane.coefficients[i]);
+        }
+    }
 }
 
 #[verifier::spinoff_prover]
@@ -716,8 +787,15 @@ proof fn legacy_sig_cell_total(
             };
             let counted = part1_legacy_stat(visited, 1, 1).1;
             if bit.0.get_Ok_0() {
-                legacy_sign_mark_stat_total(counted, x, y, summary, cap, stat_bound + 2);
+                legacy_sign_mark_stat_total(counted, x, y, summary, cap, stat_bound + 1);
             }
+        }
+    }
+    let r = part1_legacy_sig_cell(f, x, y, orientation, causal);
+    assert forall|i: int| 0 <= i < r.1.plane.coefficients.len() implies
+        legacy_coeff_small(#[trigger] r.1.plane.coefficients[i], cap + 0x8000_0000nat) by {
+        if r.1.plane == f.plane {
+            assert(legacy_coeff_small(f.plane.coefficients[i], cap));
         }
     }
 }
@@ -770,6 +848,19 @@ proof fn legacy_mag_cell_total(
         }
         tier1_value_limbs_small(part1_magnitude_value(coeff.limbs) + bit_val);
     }
+    let r = part1_legacy_mag_cell(f, x, y, causal);
+    assert forall|i: int| 0 <= i < r.1.plane.coefficients.len() implies
+        legacy_coeff_small(#[trigger] r.1.plane.coefficients[i], cap + 0x8000_0000nat) by {
+        if i != idx {
+            assert(r.1.plane.coefficients[i] == f.plane.coefficients[i]);
+        }
+    }
+    assert forall|i: int| 0 <= i < r.1.plane.coefficients.len() implies
+        (r.1.state.significant_before[i] ==> r.1.plane.coefficients[i].significant) by {
+        if i != idx {
+            assert(r.1.plane.coefficients[i] == f.plane.coefficients[i]);
+        }
+    }
 }
 
 #[verifier::spinoff_prover]
@@ -814,6 +905,13 @@ proof fn legacy_cleanup_cell_total(
         let counted = part1_legacy_stat(decoded, 1, 1).1;
         if bit.0.get_Ok_0() {
             legacy_sign_mark_stat_total(counted, x, y, summary, cap, stat_bound + 1);
+        }
+    }
+    let r = part1_legacy_cleanup_cell(f, x, y, orientation, causal);
+    assert forall|i: int| 0 <= i < r.1.plane.coefficients.len() implies
+        legacy_coeff_small(#[trigger] r.1.plane.coefficients[i], cap + 0x8000_0000nat) by {
+        if r.1.plane == f.plane {
+            assert(legacy_coeff_small(f.plane.coefficients[i], cap));
         }
     }
 }
@@ -948,7 +1046,7 @@ proof fn legacy_cleanup_column_total(
     reveal(part1_legacy_cleanup_interrupt);
     if rows == 4 {
         assert forall|dy: u16| dy < 4 implies
-            part1_legacy_cleanup_candidate(f.plane, f.state, x, (stripe + dy) as u16, causal).is_ok() by {
+            #[trigger] part1_legacy_cleanup_candidate(f.plane, f.state, x, (stripe + dy) as u16, causal).is_ok() by {
             ht_neighbors_total(f.plane, x, (stripe + dy) as u16, causal);
             assert(((stripe + dy) as nat) * (f.plane.width as nat) + (x as nat) < (f.plane.width as nat) * (f.plane.height as nat)) by(nonlinear_arith)
                 requires x < f.plane.width, stripe + dy < f.plane.height;
@@ -1031,6 +1129,12 @@ proof fn legacy_columns_total(
         let rem = (width - x - 1) as nat;
         assert(((width - x) as nat) * rows == rows + rem * rows) by(nonlinear_arith)
             requires width > x, rem == (width - x - 1) as nat;
+        assert(((width - x) as nat) * rows * 0x8000_0000nat == rows * 0x8000_0000nat + rem * rows * 0x8000_0000nat) by(nonlinear_arith)
+            requires ((width - x) as nat) * rows == rows + rem * rows;
+        assert(4 * ((width - x) as nat) * rows == 4 * rows + 4 * rem * rows) by(nonlinear_arith)
+            requires ((width - x) as nat) * rows == rows + rem * rows;
+        assert(40 * ((width - x) as nat) * rows == 40 * rows + 40 * rem * rows) by(nonlinear_arith)
+            requires ((width - x) as nat) * rows == rows + rem * rows;
         if kind == 2 {
             legacy_cleanup_column_total(f, x as u16, stripe, rows as u16, orientation, causal, cap, stat_bound);
         } else {
@@ -1085,12 +1189,26 @@ proof fn legacy_stripes_total(
     if stripe < height {
         let rows = if height - stripe < 4 { (height - stripe) as nat } else { 4nat };
         let next_stripe = stripe + rows;
-        assert(((height - stripe) as nat) * (width as nat) == (width as nat) * rows + ((height - next_stripe) as nat) * (width as nat)) by(nonlinear_arith)
-            requires stripe < height, next_stripe == stripe + rows, next_stripe <= height;
+        let tot = ((height - stripe) as nat) * (width as nat);
+        let cur = (width as nat) * rows;
+        let rem = ((height - next_stripe) as nat) * (width as nat);
+        assert(tot == cur + rem) by(nonlinear_arith)
+            requires stripe < height, next_stripe == stripe + rows, next_stripe <= height,
+                tot == ((height - stripe) as nat) * (width as nat),
+                cur == (width as nat) * rows,
+                rem == ((height - next_stripe) as nat) * (width as nat);
+        assert(tot * 0x8000_0000nat == cur * 0x8000_0000nat + rem * 0x8000_0000nat) by(nonlinear_arith)
+            requires tot == cur + rem;
+        assert(4 * tot == 4 * cur + 4 * rem) by(nonlinear_arith)
+            requires tot == cur + rem;
+        assert(40 * tot == 40 * cur + 40 * rem) by(nonlinear_arith)
+            requires tot == cur + rem;
+        assert(((width - 0) as nat) * rows == cur) by(nonlinear_arith)
+            requires cur == (width as nat) * rows;
         legacy_columns_total(f, 0, stripe as u16, rows, width, orientation, causal, kind, cap, stat_bound);
         let step = part1_legacy_columns(f, 0, stripe as u16, rows, width, orientation, causal, kind);
         legacy_stripes_total(step.1, next_stripe, width, height, orientation, causal, kind,
-            cap + (width as nat) * rows * 0x8000_0000nat, stat_bound + 4 * (width as nat) * rows);
+            cap + cur * 0x8000_0000nat, stat_bound + 4 * cur);
     }
 }
 
@@ -1173,15 +1291,26 @@ proof fn legacy_segment_step_total(
     reveal(part1_legacy_decode_pass);
     let d = s.decoder;
     let samples = (d.plane.width as nat) * (d.plane.height as nat);
-    assert((d.plane.height as nat) * (d.plane.width as nat) == samples) by(nonlinear_arith);
+    assert(((d.plane.height - 0) as nat) * (d.plane.width as nat) == samples) by(nonlinear_arith);
     let plan = part1_legacy_plan(d.style, d.next_pass);
     assert(plan.coding_mode is Mq);
+    assert(d.bitplane < 292);
     let ready = part1_legacy_ensure_bitplane(d);
     assert(ready.0.is_ok());
     let d1 = ready.1;
     let st = d1.bitplane_state.unwrap();
     let f0 = Part1LegacyFrame { plane: d1.plane, state: st, symbols: s.symbols, statistics: tier1_statistics_zero() };
-    assert(legacy_frame_valid(f0, cap, 0));
+    assert(legacy_frame_valid(f0, cap, 0)) by {
+        assert(st.width == d1.plane.width && st.height == d1.plane.height);
+        assert(st.significant_before.len() == d1.plane.coefficients.len());
+        assert(st.significance_visited.len() == d1.plane.coefficients.len());
+        assert forall|i: int| 0 <= i < d1.plane.coefficients.len() implies
+            (st.significant_before[i] ==> d1.plane.coefficients[i].significant) by {
+            if d.bitplane_state.is_none() {
+                assert(st.significant_before[i] == d1.plane.coefficients[i].significant);
+            }
+        }
+    }
     if plan.kind is Cleanup {
         legacy_stripes_total(f0, 0, d1.plane.width, d1.plane.height, d1.orientation, d1.style.vertical_causal_context, 2, cap, 0);
     } else if plan.kind is SignificancePropagation {
@@ -1191,6 +1320,9 @@ proof fn legacy_segment_step_total(
     }
     let dec = part1_legacy_decode_pass(d, s.symbols, plan.kind);
     assert(dec.0.is_ok());
+    if plan.kind is Cleanup && d.next_pass + 1 < d.maximum_passes {
+        assert(d.bitplane >= 1);
+    }
 }
 
 #[verifier::spinoff_prover]
@@ -1293,7 +1425,7 @@ pub(crate) proof fn private_legacy_segment_total_no_ff(
         assert(s.maximum_passes <= 91);
         assert(s.bitplane < 31);
         assert forall|i: int| 0 <= i < ready.0.plane.coefficients.len() implies
-            legacy_coeff_small(ready.0.plane.coefficients[i], 0) by {
+            legacy_coeff_small(#[trigger] ready.0.plane.coefficients[i], 0) by {
             assert(ready.0.plane.coefficients[i] == tier1_empty_coefficient());
         }
     }

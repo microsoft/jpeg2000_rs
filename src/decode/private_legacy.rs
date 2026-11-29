@@ -1778,6 +1778,7 @@ fn gather_private_legacy_body(block: &PrivateLegacyBlock<'_>, concat_buf: &mut V
     }
     #[cfg(verus_keep_ghost)]
     proof! {
+        reveal_with_fuel(crate::specs::private_legacy_concat_body, 2);
         let cs1 = cs.take(1);
         assert(cs1.len() == 1);
         assert(cs1.drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
@@ -1901,6 +1902,7 @@ fn place_private_legacy_block(
                 let body: &[u8] = if block.extra.is_empty() {
                     #[cfg(verus_keep_ghost)]
                     proof! {
+                        reveal_with_fuel(crate::specs::private_legacy_concat_body, 2);
                         let cs = b_view[block_idx as int].contributions;
                         assert(cs.drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
                         assert(crate::specs::private_legacy_concat_body(cs) =~= first_contrib.body@);
@@ -1979,6 +1981,7 @@ fn place_private_legacy_block(
         let body: &[u8] = if block.extra.is_empty() {
             #[cfg(verus_keep_ghost)]
             proof! {
+                reveal_with_fuel(crate::specs::private_legacy_concat_body, 2);
                 let cs = b_view[block_idx as int].contributions;
                 assert(cs.drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
                 assert(crate::specs::private_legacy_concat_body(cs) =~= first_contrib.body@);
