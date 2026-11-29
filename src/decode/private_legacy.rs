@@ -1768,11 +1768,8 @@ fn gather_private_legacy_body(block: &PrivateLegacyBlock<'_>, concat_buf: &mut V
         return false;
     };
     concat_buf.clear();
-    if concat_buf.capacity() < total_len {
-        let needed = total_len - concat_buf.len();
-        if crate::allocation::reserve_additional(concat_buf, needed).is_err() {
-            return false;
-        }
+    if crate::allocation::reserve_additional(concat_buf, total_len).is_err() {
+        return false;
     }
     concat_buf.extend_from_slice(first.body);
     #[cfg(verus_keep_ghost)]

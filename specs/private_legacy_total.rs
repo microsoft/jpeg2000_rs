@@ -39,13 +39,14 @@ pub(crate) open spec fn mq_sound(s: Part1MqState) -> bool {
 #[verifier::spinoff_prover]
 proof fn pow2_small_values()
     ensures
+        pow2(0) == 1,
         pow2(7) == 128,
         pow2(8) == 256,
         pow2(9) == 512,
         pow2(15) == 32768,
         pow2(16) == 65536,
 {
-    reveal_with_fuel(pow2, 17);
+    vstd::arithmetic::power2::lemma2_to64();
 }
 
 #[verifier::spinoff_prover]
@@ -297,7 +298,7 @@ proof fn mq_renormalize_sound(s: Part1MqState, rem: nat)
     } else {
         assert(rem > 0) by {
             if rem == 0 {
-                reveal_with_fuel(pow2, 1);
+                vstd::arithmetic::power2::lemma2_to64();
             }
         }
         mq_renorm_step_sound(s);
@@ -402,7 +403,7 @@ proof fn pow2_divides_65536(e: nat)
         pow2(e) > 0 && 65536nat % pow2(e) == 0,
 {
     lemma_pow2_pos(e);
-    reveal_with_fuel(pow2, 17);
+    vstd::arithmetic::power2::lemma2_to64();
 }
 
 #[verifier::spinoff_prover]
@@ -473,7 +474,7 @@ proof fn small_limbs_value(limbs: Seq<u64>)
     ensures
         part1_magnitude_value(limbs) == limbs[0] as nat,
 {
-    reveal_with_fuel(pow2, 2);
+    vstd::arithmetic::power2::lemma2_to64();
 }
 
 #[verifier::spinoff_prover]
@@ -486,8 +487,10 @@ proof fn tier1_value_limbs_small(v: nat)
             l.len() == 6 && l[0] == v as u64 && l[1] == 0 && l[2] == 0 && l[3] == 0 && l[4] == 0 && l[5] == 0
         }),
 {
-    assert(pow2(0) == 1) by { reveal_with_fuel(pow2, 1); }
-    assert(pow2(64) == 18446744073709551616nat) by(compute);
+    vstd::arithmetic::power2::lemma2_to64();
+    vstd::arithmetic::power2::lemma2_to64_rest();
+    assert(pow2(0) == 1);
+    assert(pow2(64) == 18446744073709551616nat);
     assert(pow2(128) >= pow2(64)) by { vstd::arithmetic::power2::lemma_pow2_strictly_increases(64, 128); }
     assert(pow2(192) >= pow2(64)) by { vstd::arithmetic::power2::lemma_pow2_strictly_increases(64, 192); }
     assert(pow2(256) >= pow2(64)) by { vstd::arithmetic::power2::lemma_pow2_strictly_increases(64, 256); }
@@ -506,11 +509,12 @@ proof fn magnitude_bit_small(bp: u16)
                 && pow2(bp as nat) > 0 && pow2(bp as nat) < 0x8000_0000nat
         }),
 {
+    vstd::arithmetic::power2::lemma2_to64();
     assert((1u64 << (bp as u64)) < 0x8000_0000u64) by(bit_vector)
         requires bp < 31;
     lemma_pow2_pos(bp as nat);
     vstd::arithmetic::power2::lemma_pow2_strictly_increases(bp as nat, 31);
-    assert(pow2(31) == 0x8000_0000nat) by(compute);
+    assert(pow2(31) == 0x8000_0000nat);
 }
 
 #[verifier::spinoff_prover]
@@ -690,7 +694,8 @@ proof fn legacy_mag_cell_total(
         let bit_val = pow2(f.state.bitplane as nat);
         assert(part1_magnitude_value(coeff.limbs) + bit_val < 18446744073709551616nat);
         assert(pow2(384) > 18446744073709551616nat) by {
-            assert(pow2(64) == 18446744073709551616nat) by(compute);
+            vstd::arithmetic::power2::lemma2_to64_rest();
+            assert(pow2(64) == 18446744073709551616nat);
             vstd::arithmetic::power2::lemma_pow2_strictly_increases(64, 384);
         }
         tier1_value_limbs_small(part1_magnitude_value(coeff.limbs) + bit_val);
