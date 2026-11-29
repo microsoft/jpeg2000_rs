@@ -63,6 +63,8 @@ mod cold_compact_legacy;
 pub(crate) use cold_compact_legacy::*;
 mod private_legacy;
 pub(crate) use private_legacy::*;
+mod private_legacy_total;
+pub(crate) use private_legacy_total::*;
 mod packet;
 pub use packet::*;
 mod packet_orchestration;

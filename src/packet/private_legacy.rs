@@ -24,6 +24,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 pub(crate) struct PrivateLegacyContribution<'data> {
     pub(crate) zero_bitplanes: u16,
+    #[cfg_attr(not(verus_keep_ghost), allow(dead_code))]
     pub(crate) new_passes: u8,
     #[cfg_attr(not(verus_keep_ghost), allow(dead_code))]
     pub(crate) data_length: u32,
@@ -40,11 +41,34 @@ pub(crate) struct PrivateLegacyBlock<'data> {
     pub(crate) style: Tier1CodingStyle,
     pub(crate) allow_multiple_ht_sets: bool,
     pub(crate) ht_magnitude_bound: u8,
-    pub(crate) contribution: Option<PrivateLegacyContribution<'data>>,
+    pub(crate) first: Option<PrivateLegacyContribution<'data>>,
+    pub(crate) extra: Vec<PrivateLegacyContribution<'data>>,
+    pub(crate) total_passes: u32,
+    pub(crate) total_bytes: u64,
+    pub(crate) legacy_work: u64,
+    pub(crate) last_byte: u8,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+pub(crate) open spec fn private_legacy_contrib_pair_view(
+    c: PrivateLegacyContribution<'_>,
+) -> (crate::specs::Part1CodeBlockContribution, Seq<u8>) {
+    (
+        crate::specs::Part1CodeBlockContribution {
+            first_inclusion: c.ghost_contribution@.first_inclusion,
+            zero_bitplanes: c.zero_bitplanes,
+            new_passes: c.new_passes,
+            data_length: c.data_length,
+            high_throughput: c.ghost_contribution@.high_throughput,
+            segment_count: c.ghost_contribution@.segment_count,
+            segment_passes: c.ghost_contribution@.segment_passes,
+            segment_lengths: c.ghost_contribution@.segment_lengths,
+        },
+        c.body@,
+    )
+}
 
 pub(crate) open spec fn private_legacy_block_view(block: &PrivateLegacyBlock<'_>) -> crate::specs::PrivateLegacyBlockSpec {
     crate::specs::PrivateLegacyBlockSpec {
@@ -55,23 +79,41 @@ pub(crate) open spec fn private_legacy_block_view(block: &PrivateLegacyBlock<'_>
         style: block.style,
         allow_multiple_ht_sets: block.allow_multiple_ht_sets,
         ht_magnitude_bound: block.ht_magnitude_bound,
-        contribution: match block.contribution {
-            None => None,
-            Some(c) => Some((
-                crate::specs::Part1CodeBlockContribution {
-                    first_inclusion: c.ghost_contribution@.first_inclusion,
-                    zero_bitplanes: c.zero_bitplanes,
-                    new_passes: c.new_passes,
-                    data_length: c.data_length,
-                    high_throughput: c.ghost_contribution@.high_throughput,
-                    segment_count: c.ghost_contribution@.segment_count,
-                    segment_passes: c.ghost_contribution@.segment_passes,
-                    segment_lengths: c.ghost_contribution@.segment_lengths,
+        contributions: match block.first {
+            None => Seq::empty(),
+            Some(first) => Seq::new(
+                1 + block.extra.len(),
+                |i: int| if i == 0 {
+                    private_legacy_contrib_pair_view(first)
+                } else {
+                    private_legacy_contrib_pair_view(block.extra@[i - 1])
                 },
-                c.body@,
-            )),
+            ),
         },
     }
+}
+
+pub(crate) open spec fn private_legacy_block_fields_ok(block: &PrivateLegacyBlock<'_>) -> bool {
+    match block.first {
+        None => block.extra.len() == 0
+            && block.total_passes == 0
+            && block.total_bytes == 0
+            && block.legacy_work == 0,
+        Some(_) => {
+            let v = private_legacy_block_view(block);
+            let samples = (block.width as nat) * (block.height as nat);
+            let body = crate::specs::private_legacy_concat_body(v.contributions);
+            block.total_passes as nat == crate::specs::private_legacy_total_passes(v.contributions)
+                && block.total_bytes as nat == body.len()
+                && block.legacy_work as nat == crate::specs::private_legacy_total_work(samples, v.contributions)
+                && body.len() > 0
+                && block.last_byte == body.last()
+        }
+    }
+}
+
+pub(crate) open spec fn private_legacy_blocks_fields_ok(blocks: Seq<PrivateLegacyBlock<'_>>) -> bool {
+    forall|i: int| 0 <= i < blocks.len() ==> private_legacy_block_fields_ok(&#[trigger] blocks[i])
 }
 
 pub(crate) open spec fn private_legacy_blocks_view(blocks: Seq<PrivateLegacyBlock<'_>>) -> Seq<crate::specs::PrivateLegacyBlockSpec> {
@@ -96,10 +138,36 @@ pub(crate) open spec fn private_legacy_blocks_extends(
     after: Seq<crate::specs::PrivateLegacyBlockSpec>,
 ) -> bool {
     before.len() == after.len()
-        && forall|i: int| 0 <= i < before.len() ==> {
-            private_legacy_block_same_config(#[trigger] before[i], after[i])
-                && (before[i].contribution.is_some() ==> after[i].contribution == before[i].contribution)
-        }
+        && forall|i: int| 0 <= i < before.len() ==> crate::specs::private_legacy_block_extends(#[trigger] before[i], after[i])
+}
+
+pub(crate) proof fn private_legacy_blocks_extends_refl(
+    a: Seq<crate::specs::PrivateLegacyBlockSpec>,
+)
+    ensures
+        private_legacy_blocks_extends(a, a),
+{
+    assert forall|i: int| 0 <= i < a.len() implies crate::specs::private_legacy_block_extends(#[trigger] a[i], a[i]) by {
+        assert(a[i].contributions.take(a[i].contributions.len() as int) =~= a[i].contributions);
+    }
+}
+
+pub(crate) proof fn private_legacy_blocks_extends_trans(
+    a: Seq<crate::specs::PrivateLegacyBlockSpec>,
+    b: Seq<crate::specs::PrivateLegacyBlockSpec>,
+    c: Seq<crate::specs::PrivateLegacyBlockSpec>,
+)
+    requires
+        private_legacy_blocks_extends(a, b),
+        private_legacy_blocks_extends(b, c),
+    ensures
+        private_legacy_blocks_extends(a, c),
+{
+    assert forall|i: int| 0 <= i < a.len() implies crate::specs::private_legacy_block_extends(#[trigger] a[i], c[i]) by {
+        assert(crate::specs::private_legacy_block_extends(a[i], b[i]));
+        assert(crate::specs::private_legacy_block_extends(b[i], c[i]));
+        assert(c[i].contributions.take(a[i].contributions.len() as int) =~= a[i].contributions);
+    }
 }
 
 pub(crate) open spec fn private_legacy_blocks_valid(
@@ -119,13 +187,14 @@ pub(crate) open spec fn private_legacy_blocks_all_segments_ok(
     blocks: Seq<crate::specs::PrivateLegacyBlockSpec>,
     limits: &ResourceLimits,
 ) -> bool {
-    forall|i: int| 0 <= i < blocks.len() ==> crate::specs::private_legacy_block_segment_ok(
-        #[trigger] blocks[i],
-        crate::limits::resource_code_block_pass_limit(limits),
-        crate::limits::resource_code_block_byte_limit(limits),
-        crate::limits::resource_input_byte_limit(limits),
-        crate::limits::resource_work_limit(limits),
-    )
+    private_legacy_blocks_valid(blocks, limits)
+        && forall|i: int| 0 <= i < blocks.len() ==> crate::specs::private_legacy_block_segment_ok(
+            #[trigger] blocks[i],
+            crate::limits::resource_code_block_pass_limit(limits),
+            crate::limits::resource_code_block_byte_limit(limits),
+            crate::limits::resource_input_byte_limit(limits),
+            crate::limits::resource_work_limit(limits),
+        )
 }
 
 #[verifier::opaque]
@@ -233,7 +302,8 @@ pub(crate) open spec fn private_legacy_precincts_layout_ok(
                 && v.style == style
                 && v.allow_multiple_ht_sets == allow_multiple_ht_sets
                 && v.ht_magnitude_bound == ht_magnitude_bound
-                && v.contribution.is_none()
+                && v.contributions.len() == 0
+                && private_legacy_block_fields_ok(&block)
                 && width > 0 && height > 0 && (width as nat) * (height as nat) <= 4096
                 && significant_bitplanes > 0
                 && significant_bitplanes <= 31
@@ -282,7 +352,12 @@ pub(crate) fn new_private_legacy_block<'data>(
         style,
         allow_multiple_ht_sets,
         ht_magnitude_bound,
-        contribution: None,
+        first: None,
+        extra: Vec::new(),
+        total_passes: 0,
+        total_bytes: 0,
+        legacy_work: 0,
+        last_byte: 0,
     };
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -293,21 +368,52 @@ pub(crate) fn new_private_legacy_block<'data>(
     Some(block)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures result == crate::specs::private_legacy_no_invalid_ff_pair(bytes@),
+))]
+fn slice_no_invalid_ff_pair(bytes: &[u8]) -> bool {
+    let mut i = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= bytes.len(),
+            forall|k: int| 0 <= k < i && k + 1 < bytes.len() ==>
+                !(bytes@[k] == 0xffu8 && 0x80u8 <= bytes@[k + 1] && bytes@[k + 1] <= 0x8fu8),
+        decreases bytes.len() - i,
+    ))]
+    while i + 1 < bytes.len() {
+        let cur = bytes[i];
+        let next = bytes[i + 1];
+        #[allow(
+            clippy::manual_range_contains,
+            reason = "Direct comparisons keep Verus loop invariants simple."
+        )]
+        if cur == 0xff && next >= 0x80 && next <= 0x8f {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 impl<'data> PrivateLegacyBlock<'data> {
+    #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
     #[cfg_attr(verus_keep_ghost, verus_spec(result =>
-        requires crate::specs::private_legacy_block_valid(
-            private_legacy_block_view(old(self)),
-            crate::limits::resource_code_block_pass_limit(limits),
-            crate::limits::resource_code_block_byte_limit(limits),
-            crate::limits::resource_input_byte_limit(limits),
-            crate::limits::resource_work_limit(limits),
-        ),
+        requires
+            private_legacy_block_fields_ok(old(self)),
+            crate::specs::private_legacy_block_valid(
+                private_legacy_block_view(old(self)),
+                crate::limits::resource_code_block_pass_limit(limits),
+                crate::limits::resource_code_block_byte_limit(limits),
+                crate::limits::resource_input_byte_limit(limits),
+                crate::limits::resource_work_limit(limits),
+            ),
         ensures result ==> {
             let before = private_legacy_block_view(old(self));
             let after = private_legacy_block_view(final(self));
-            before.contribution.is_none()
+            private_legacy_block_fields_ok(final(self))
                 && private_legacy_block_same_config(before, after)
-                && after.contribution == Some((super::code_block_contribution_view(&contribution), body@))
+                && after.contributions == before.contributions.push((super::code_block_contribution_view(&contribution), body@))
+                && crate::specs::private_legacy_block_extends(before, after)
                 && crate::specs::private_legacy_block_valid(
                     after,
                     crate::limits::resource_code_block_pass_limit(limits),
@@ -317,7 +423,7 @@ impl<'data> PrivateLegacyBlock<'data> {
                 )
         },
     ))]
-    fn record_single_contribution(
+    fn record_contribution(
         &mut self,
         contribution: CodeBlockContribution,
         body: &'data [u8],
@@ -326,53 +432,185 @@ impl<'data> PrivateLegacyBlock<'data> {
         let Ok(first_seg) = contribution.segment(0) else {
             return false;
         };
-        if self.contribution.is_some()
-            || contribution.high_throughput
-            || !contribution.first_inclusion
+        if contribution.high_throughput
             || contribution.new_passes == 0
             || contribution.segment_count() != 1
             || first_seg.passes != contribution.new_passes
             || first_seg.data_length != contribution.data_length
-            || body.is_empty()
             || (body.len() as u64) != u64::from(contribution.data_length)
             || (body.len() as u64) > u64::from(u32::MAX)
         {
             return false;
         }
-        if contribution.zero_bitplanes >= self.significant_bitplanes {
-            return false;
-        }
-        let eff = self.significant_bitplanes - contribution.zero_bitplanes;
-        let max_passes = 3 * u32::from(eff) - 2;
-        let passes = u32::from(contribution.new_passes);
-        if passes > max_passes || passes > limits.maximum_code_block_passes() {
-            return false;
-        }
         let body_len = body.len() as u64;
-        if body_len > limits.maximum_code_block_bytes() || body_len > limits.maximum_input_bytes() {
-            return false;
+        let samples = u64::from(self.width) * u64::from(self.height);
+        let new_passes = u32::from(contribution.new_passes);
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost before_view = private_legacy_block_view(self);
+            let ghost c_spec = super::code_block_contribution_view(&contribution);
         }
-        let count = u64::from(self.width) * u64::from(self.height);
-        let Some(base_work) = count.checked_mul(u64::from(passes)) else {
-            return false;
-        };
-        let Some(total_work) = base_work.checked_add(body_len) else {
-            return false;
-        };
-        if total_work > limits.maximum_work_units() {
-            return false;
+        match self.first {
+            None => {
+                if body.is_empty() || contribution.zero_bitplanes >= self.significant_bitplanes {
+                    return false;
+                }
+                let eff = self.significant_bitplanes - contribution.zero_bitplanes;
+                let max_passes = 3 * u32::from(eff) - 2;
+                if new_passes > max_passes || new_passes > limits.maximum_code_block_passes() {
+                    return false;
+                }
+                if body_len > limits.maximum_code_block_bytes()
+                    || body_len > limits.maximum_input_bytes()
+                {
+                    return false;
+                }
+                let Some(base_work) = samples.checked_mul(u64::from(new_passes)) else {
+                    return false;
+                };
+                let Some(total_work) = base_work.checked_add(body_len) else {
+                    return false;
+                };
+                if total_work > limits.maximum_work_units() {
+                    return false;
+                }
+                self.first = Some(PrivateLegacyContribution {
+                    zero_bitplanes: contribution.zero_bitplanes,
+                    new_passes: contribution.new_passes,
+                    data_length: contribution.data_length,
+                    body,
+                    #[cfg(verus_keep_ghost)]
+                    ghost_contribution: verus_exec_expr!(Ghost(c_spec)),
+                });
+                self.total_passes = new_passes;
+                self.total_bytes = body_len;
+                self.legacy_work = total_work;
+                self.last_byte = body[body.len() - 1];
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let after_view = private_legacy_block_view(self);
+                    assert(after_view.contributions =~= before_view.contributions.push((c_spec, body@)));
+                    assert(after_view.contributions.drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
+                    assert(crate::specs::private_legacy_concat_body(after_view.contributions) =~= body@);
+                    assert(crate::specs::private_legacy_total_passes(after_view.contributions) == new_passes as nat);
+                    assert(crate::specs::private_legacy_total_work(samples as nat, after_view.contributions) == total_work as nat);
+                    assert(after_view.contributions.take(0) =~= before_view.contributions);
+                }
+                true
+            }
+            Some(first) => {
+                if contribution.zero_bitplanes != first.zero_bitplanes {
+                    return false;
+                }
+                let eff = self.significant_bitplanes - first.zero_bitplanes;
+                let max_passes = 3 * u32::from(eff) - 2;
+                let Some(next_passes) = self.total_passes.checked_add(new_passes) else {
+                    return false;
+                };
+                if next_passes > max_passes || next_passes > limits.maximum_code_block_passes() {
+                    return false;
+                }
+                let Some(next_bytes) = self.total_bytes.checked_add(body_len) else {
+                    return false;
+                };
+                if next_bytes > u64::from(u32::MAX)
+                    || next_bytes > limits.maximum_code_block_bytes()
+                    || next_bytes > limits.maximum_input_bytes()
+                {
+                    return false;
+                }
+                let Some(step_base) = samples.checked_mul(u64::from(next_passes)) else {
+                    return false;
+                };
+                let Some(step_work) = step_base.checked_add(next_bytes) else {
+                    return false;
+                };
+                let Some(next_work) = self.legacy_work.checked_add(step_work) else {
+                    return false;
+                };
+                if next_work > limits.maximum_work_units() {
+                    return false;
+                }
+                if limits.maximum_work_units() > u64::MAX / 2 {
+                    return false;
+                }
+                let Some(totality_work) = step_base.checked_mul(40) else {
+                    return false;
+                };
+                if totality_work > limits.maximum_work_units() {
+                    return false;
+                }
+                if self.extra.is_empty() && !slice_no_invalid_ff_pair(first.body) {
+                    return false;
+                }
+                if !body.is_empty() {
+                    let b0 = body[0];
+                    #[allow(
+                        clippy::manual_range_contains,
+                        reason = "Direct comparisons keep Verus loop invariants simple."
+                    )]
+                    if self.last_byte == 0xff && b0 >= 0x80 && b0 <= 0x8f {
+                        return false;
+                    }
+                    if !slice_no_invalid_ff_pair(body) {
+                        return false;
+                    }
+                }
+                if crate::allocation::reserve_additional(&mut self.extra, 1).is_err() {
+                    return false;
+                }
+                self.extra.push(PrivateLegacyContribution {
+                    zero_bitplanes: contribution.zero_bitplanes,
+                    new_passes: contribution.new_passes,
+                    data_length: contribution.data_length,
+                    body,
+                    #[cfg(verus_keep_ghost)]
+                    ghost_contribution: verus_exec_expr!(Ghost(c_spec)),
+                });
+                self.total_passes = next_passes;
+                self.total_bytes = next_bytes;
+                self.legacy_work = next_work;
+                if !body.is_empty() {
+                    self.last_byte = body[body.len() - 1];
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let after_view = private_legacy_block_view(self);
+                    let old_cs = before_view.contributions;
+                    let new_cs = after_view.contributions;
+                    assert(new_cs =~= old_cs.push((c_spec, body@)));
+                    assert(new_cs.drop_last() =~= old_cs);
+                    assert(new_cs.take(old_cs.len() as int) =~= old_cs);
+                    let old_concat = crate::specs::private_legacy_concat_body(old_cs);
+                    let new_concat = crate::specs::private_legacy_concat_body(new_cs);
+                    assert(new_concat =~= old_concat + body@);
+                    if old_cs.len() == 1 {
+                        assert(old_cs.drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
+                        assert(old_concat =~= first.body@);
+                    }
+                    assert(crate::specs::private_legacy_no_invalid_ff_pair(old_concat));
+                    assert(crate::specs::private_legacy_no_invalid_ff_pair(new_concat)) by {
+                        assert forall|i: int| 0 <= i < new_concat.len() - 1 implies
+                            !(new_concat[i] == 0xffu8 && 0x80u8 <= new_concat[i + 1] && new_concat[i + 1] <= 0x8fu8) by {
+                            if i + 1 < old_concat.len() {
+                                assert(new_concat[i] == old_concat[i]);
+                                assert(new_concat[i + 1] == old_concat[i + 1]);
+                            } else if i + 1 == old_concat.len() {
+                                assert(new_concat[i] == old_concat.last());
+                                assert(new_concat[i + 1] == body@[0]);
+                            } else {
+                                let j = i - old_concat.len();
+                                assert(new_concat[i] == body@[j]);
+                                assert(new_concat[i + 1] == body@[j + 1]);
+                            }
+                        }
+                    }
+                    assert(40 * (samples as nat) * (next_passes as nat) == totality_work as nat) by(nonlinear_arith)
+                        requires step_base == samples * (next_passes as u64), totality_work == step_base * 40;
+                }
+                true
+            }
         }
-        self.contribution = Some(PrivateLegacyContribution {
-            zero_bitplanes: contribution.zero_bitplanes,
-            new_passes: contribution.new_passes,
-            data_length: contribution.data_length,
-            body,
-            #[cfg(verus_keep_ghost)]
-            ghost_contribution: verus_exec_expr!(Ghost(super::code_block_contribution_view(
-                &contribution
-            ))),
-        });
-        true
     }
 }
 
@@ -933,6 +1171,7 @@ pub(crate) fn new_private_legacy_precinct(
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     requires
         block_base + contributions.len() <= old(blocks).len(),
+        private_legacy_blocks_fields_ok(old(blocks)@),
         private_legacy_blocks_valid(private_legacy_blocks_view(old(blocks)@), limits),
     ensures
         final(blocks).len() == old(blocks).len(),
@@ -944,7 +1183,8 @@ pub(crate) fn new_private_legacy_precinct(
             Some((end_offset, segments, passes)) => {
                 let b0 = private_legacy_blocks_view(old(blocks)@);
                 let b1 = private_legacy_blocks_view(final(blocks)@);
-                private_legacy_blocks_extends(b0, b1)
+                private_legacy_blocks_fields_ok(final(blocks)@)
+                    && private_legacy_blocks_extends(b0, b1)
                     && private_legacy_blocks_valid(b1, limits)
                     && forall|end_blocks: Seq<crate::specs::PrivateLegacyBlockSpec>|
                         private_legacy_blocks_extends(b1, end_blocks)
@@ -1007,6 +1247,10 @@ fn execute_private_legacy_body_contributions<'data>(
         let ghost c_view = contributions@.map_values(|c: Option<CodeBlockContribution>| super::code_block_contribution_option_view(c));
         let ghost d_init = private_legacy_slot_decoders(b_init, block_base as int, contributions.len() as nat, limits);
     }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        private_legacy_blocks_extends_refl(b_init);
+    }
     let n_slots = contributions.len();
     let mut ci = 0_usize;
     let mut offset = body_start;
@@ -1027,6 +1271,7 @@ fn execute_private_legacy_body_contributions<'data>(
             forall|k: int| 0 <= k < blocks.len()
                 && !(block_base as int <= k && k < block_base as int + n_slots as int)
                 ==> blocks@[k] == old(blocks)@[k],
+            private_legacy_blocks_fields_ok(blocks@),
             private_legacy_blocks_extends(b_init, private_legacy_blocks_view(blocks@)),
             private_legacy_blocks_valid(private_legacy_blocks_view(blocks@), limits),
             forall|end_blocks: Seq<crate::specs::PrivateLegacyBlockSpec>|
@@ -1061,7 +1306,7 @@ fn execute_private_legacy_body_contributions<'data>(
                 proof! {
                     assert(b_before[block_idx as int] == private_legacy_block_view(&blocks@[block_idx as int]));
                 }
-                if !blocks[block_idx].record_single_contribution(contrib, body, limits) {
+                if !blocks[block_idx].record_contribution(contrib, body, limits) {
                     return None;
                 }
                 segments = segments.checked_add(1)?;
@@ -1081,8 +1326,16 @@ fn execute_private_legacy_body_contributions<'data>(
                     }
                 }
             }
-            assert(private_legacy_blocks_extends(b_before, b_after));
-            assert(private_legacy_blocks_extends(b_init, b_after));
+            assert(private_legacy_blocks_extends(b_before, b_after)) by {
+                assert forall|k: int| 0 <= k < b_before.len() implies
+                    crate::specs::private_legacy_block_extends(#[trigger] b_before[k], b_after[k]) by {
+                    if k != block_base as int + ci as int {
+                        assert(b_after[k] == b_before[k]);
+                        assert(b_after[k].contributions.take(b_before[k].contributions.len() as int) =~= b_before[k].contributions);
+                    }
+                }
+            }
+            private_legacy_blocks_extends_trans(b_init, b_before, b_after);
             assert forall|end_blocks: Seq<crate::specs::PrivateLegacyBlockSpec>|
                 private_legacy_blocks_extends(b_after, end_blocks)
                     && private_legacy_blocks_all_segments_ok(end_blocks, limits) implies {
@@ -1095,7 +1348,7 @@ fn execute_private_legacy_body_contributions<'data>(
                     c_view, data@, error_offset, 0, decode_tier1, pass_limit, byte_limit, input_limit, work_limit,
                 )
             } by {
-                assert(private_legacy_blocks_extends(b_before, end_blocks));
+                private_legacy_blocks_extends_trans(b_before, b_after, end_blocks);
                 let d_before = private_legacy_slot_decoders(b_before, block_base as int, n_slots as nat, limits);
                 let d_after = private_legacy_slot_decoders(b_after, block_base as int, n_slots as nat, limits);
                 if let Some(contrib) = contributions@[ci as int] {
@@ -1105,12 +1358,19 @@ fn execute_private_legacy_body_contributions<'data>(
                         reveal(crate::specs::part1_legacy_code_block_staged);
                         reveal(private_legacy_slot_decoders);
                         let b_idx = block_base as int + ci as int;
-                        assert(end_blocks[b_idx] == b_after[b_idx]);
-                        assert(crate::specs::private_legacy_block_segment_ok(b_after[b_idx], pass_limit, byte_limit, input_limit, work_limit));
-                        crate::specs::private_legacy_block_single_contribution(b_after[b_idx], pass_limit, byte_limit, input_limit, work_limit);
+                        crate::specs::private_legacy_block_extend_segment_ok(
+                            b_after[b_idx], end_blocks[b_idx], pass_limit, byte_limit, input_limit, work_limit,
+                        );
+                        crate::specs::private_legacy_block_characterize(
+                            b_after[b_idx], pass_limit, byte_limit, input_limit, work_limit,
+                        );
+                        crate::specs::private_legacy_block_logical_at_prefix(
+                            b_after[b_idx], b_before[b_idx], b_before[b_idx].contributions.len(),
+                            pass_limit, byte_limit, input_limit, work_limit,
+                        );
                         let body_slice = data@.subrange(offset_before as int, offset as int);
                         let tx = crate::specs::part1_legacy_code_block_transaction(
-                            crate::specs::private_legacy_block_initial(b_after[b_idx]),
+                            d_before[ci as int],
                             c_spec,
                             body_slice,
                             pass_limit, byte_limit, input_limit, work_limit,
@@ -1121,6 +1381,7 @@ fn execute_private_legacy_body_contributions<'data>(
                             body_slice,
                             pass_limit, byte_limit, input_limit, work_limit,
                         ) == tx);
+                        assert(d_after[ci as int] == tx.1);
                         assert(d_after =~= d_before.update(ci as int, tx.1));
                     } else {
                         assert(b_after =~= b_before);
@@ -1182,6 +1443,7 @@ fn reset_none_vec(buf: &mut Vec<Option<CodeBlockContribution>>, count: usize) ->
         contributions.len() == precinct.block_count,
         (precinct.block_count == 0) == (precinct.subbands.len() == 0),
         precinct.block_base + precinct.block_count <= old(blocks).len(),
+        private_legacy_blocks_fields_ok(old(blocks)@),
         private_legacy_blocks_valid(private_legacy_blocks_view(old(blocks)@), limits),
     ensures
         final(blocks).len() == old(blocks).len(),
@@ -1194,7 +1456,8 @@ fn reset_none_vec(buf: &mut Vec<Option<CodeBlockContribution>>, count: usize) ->
                 let b0 = private_legacy_blocks_view(old(blocks)@);
                 let b1 = private_legacy_blocks_view(final(blocks)@);
                 let c_view = contributions@.map_values(|v: Option<CodeBlockContribution>| super::code_block_contribution_option_view(v));
-                private_legacy_blocks_extends(b0, b1)
+                private_legacy_blocks_fields_ok(final(blocks)@)
+                    && private_legacy_blocks_extends(b0, b1)
                     && private_legacy_blocks_valid(b1, limits)
                     && forall|end_blocks: Seq<crate::specs::PrivateLegacyBlockSpec>|
                         private_legacy_blocks_extends(b1, end_blocks)
@@ -1297,6 +1560,7 @@ fn decode_private_legacy_precinct_body<'data>(
         old(precinct).contexts.len() == old(precinct).block_count,
         (old(precinct).block_count == 0) == (old(precinct).subbands.len() == 0),
         old(precinct).block_base + old(precinct).block_count <= old(blocks).len(),
+        private_legacy_blocks_fields_ok(old(blocks)@),
         private_legacy_blocks_valid(private_legacy_blocks_view(old(blocks)@), limits),
     ensures
         final(precinct).component == old(precinct).component,
@@ -1316,6 +1580,7 @@ fn decode_private_legacy_precinct_body<'data>(
                 let b1 = private_legacy_blocks_view(final(blocks)@);
                 final(precinct).states.len() == final(precinct).block_count
                     && (final(precinct).block_count == 0) == (final(precinct).subbands.len() == 0)
+                    && private_legacy_blocks_fields_ok(final(blocks)@)
                     && private_legacy_blocks_extends(b0, b1)
                     && private_legacy_blocks_valid(b1, limits)
                     && forall|end_blocks: Seq<crate::specs::PrivateLegacyBlockSpec>|
@@ -1546,6 +1811,7 @@ fn verify_private_legacy_precinct_indices(
         old(precinct).contexts.len() == old(precinct).block_count,
         (old(precinct).block_count == 0) == (old(precinct).subbands.len() == 0),
         old(precinct).block_base + old(precinct).block_count <= old(blocks).len(),
+        private_legacy_blocks_fields_ok(old(blocks)@),
         private_legacy_blocks_valid(private_legacy_blocks_view(old(blocks)@), params.limits),
     ensures
         final(precinct).component == old(precinct).component,
@@ -1565,6 +1831,7 @@ fn verify_private_legacy_precinct_indices(
                 let b1 = private_legacy_blocks_view(final(blocks)@);
                 final(precinct).states.len() == final(precinct).block_count
                     && (final(precinct).block_count == 0) == (final(precinct).subbands.len() == 0)
+                    && private_legacy_blocks_fields_ok(final(blocks)@)
                     && private_legacy_blocks_extends(b0, b1)
                     && private_legacy_blocks_valid(b1, params.limits)
                     && forall|end_blocks: Seq<crate::specs::PrivateLegacyBlockSpec>|
@@ -1637,6 +1904,7 @@ fn decode_private_legacy_tile_precinct_packet<'a, 'data>(
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     requires
         private_legacy_precincts_layout_ok(old(precincts)@, old(blocks).len() as nat),
+        private_legacy_blocks_fields_ok(old(blocks)@),
         private_legacy_blocks_valid(private_legacy_blocks_view(old(blocks)@), params.limits),
     ensures
         final(precincts).len() == old(precincts).len(),
@@ -1650,6 +1918,7 @@ fn decode_private_legacy_tile_precinct_packet<'a, 'data>(
             let b0 = private_legacy_blocks_view(old(blocks)@);
             let b1 = private_legacy_blocks_view(final(blocks)@);
             private_legacy_precincts_layout_ok(final(precincts)@, final(blocks).len() as nat)
+                && private_legacy_blocks_fields_ok(final(blocks)@)
                 && private_legacy_blocks_extends(b0, b1)
                 && private_legacy_blocks_valid(b1, params.limits)
                 && forall|end_blocks: Seq<crate::specs::PrivateLegacyBlockSpec>|
@@ -1695,6 +1964,10 @@ fn execute_private_legacy_packet<'a, 'data>(
         )]
         if let Some(seen) = p.seen.get(seen_index) {
             if !crate::refinement::progression_emit_allowed(*seen) {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    private_legacy_blocks_extends_refl(private_legacy_blocks_view(blocks@));
+                }
                 return true;
             }
         }
@@ -1718,6 +1991,10 @@ fn execute_private_legacy_packet<'a, 'data>(
         return false;
     };
     if !crate::refinement::progression_emit_allowed(*seen) {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            private_legacy_blocks_extends_refl(private_legacy_blocks_view(blocks@));
+        }
         return true;
     }
     if precinct_index >= precincts.len() {
@@ -1769,6 +2046,7 @@ fn execute_private_legacy_packet<'a, 'data>(
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     requires
         private_legacy_precincts_layout_ok(old(precincts)@, old(blocks).len() as nat),
+        private_legacy_blocks_fields_ok(old(blocks)@),
         private_legacy_blocks_valid(private_legacy_blocks_view(old(blocks)@), params.limits),
     ensures
         final(precincts).len() == old(precincts).len(),
@@ -1781,6 +2059,7 @@ fn execute_private_legacy_packet<'a, 'data>(
             let b0 = private_legacy_blocks_view(old(blocks)@);
             let b1 = private_legacy_blocks_view(final(blocks)@);
             private_legacy_precincts_layout_ok(final(precincts)@, final(blocks).len() as nat)
+                && private_legacy_blocks_fields_ok(final(blocks)@)
                 && private_legacy_blocks_extends(b0, b1)
                 && private_legacy_blocks_valid(b1, params.limits)
                 && forall|end_blocks: Seq<crate::specs::PrivateLegacyBlockSpec>|
@@ -1818,6 +2097,7 @@ fn run_private_legacy_tile_packets<'a, 'data>(
     #[cfg(verus_keep_ghost)]
     proof! {
         reveal(crate::specs::part1_tile_run);
+        private_legacy_blocks_extends_refl(b_init);
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -1832,6 +2112,7 @@ fn run_private_legacy_tile_packets<'a, 'data>(
                     && precincts@[i].block_count == old(precincts)@[i].block_count
             },
             private_legacy_precincts_layout_ok(precincts@, blocks.len() as nat),
+            private_legacy_blocks_fields_ok(blocks@),
             private_legacy_blocks_extends(b_init, private_legacy_blocks_view(blocks@)),
             private_legacy_blocks_valid(private_legacy_blocks_view(blocks@), params.limits),
             forall|end_blocks: Seq<crate::specs::PrivateLegacyBlockSpec>|
@@ -1898,7 +2179,20 @@ fn run_private_legacy_tile_packets<'a, 'data>(
         #[cfg(verus_keep_ghost)]
         proof! {
             let b_after = private_legacy_blocks_view(blocks@);
-            assert(private_legacy_blocks_extends(b_init, b_after));
+            private_legacy_blocks_extends_trans(b_init, b_before, b_after);
+            assert forall|end_blocks: Seq<crate::specs::PrivateLegacyBlockSpec>|
+                private_legacy_blocks_extends(b_after, end_blocks)
+                    && private_legacy_blocks_all_segments_ok(end_blocks, params.limits) implies {
+                let exec_init = crate::specs::Part1TilePacketExecution { progress: p_view_init, precincts: prec_init };
+                let exec_cur = crate::specs::Part1TilePacketExecution {
+                    progress: super::progression_tile_progress_view(p),
+                    precincts: private_legacy_precincts_logical(precincts@, b_after, params.limits),
+                };
+                crate::specs::part1_tile_run(params_view, exec_init)
+                    == crate::specs::part1_tile_run(params_view, exec_cur)
+            } by {
+                private_legacy_blocks_extends_trans(b_before, b_after, end_blocks);
+            }
         }
     }
 }
@@ -1907,6 +2201,7 @@ fn run_private_legacy_tile_packets<'a, 'data>(
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     requires
         private_legacy_precincts_layout_ok(old(precincts)@, old(blocks).len() as nat),
+        private_legacy_blocks_fields_ok(old(blocks)@),
         private_legacy_blocks_valid(private_legacy_blocks_view(old(blocks)@), limits),
     ensures
         final(precincts).len() == old(precincts).len(),
@@ -1919,6 +2214,7 @@ fn run_private_legacy_tile_packets<'a, 'data>(
             let b0 = private_legacy_blocks_view(old(blocks)@);
             let b1 = private_legacy_blocks_view(final(blocks)@);
             private_legacy_precincts_layout_ok(final(precincts)@, final(blocks).len() as nat)
+                && private_legacy_blocks_fields_ok(final(blocks)@)
                 && private_legacy_blocks_extends(b0, b1)
                 && private_legacy_blocks_valid(b1, limits)
                 && (private_legacy_blocks_all_segments_ok(b1, limits) ==> {
@@ -1991,7 +2287,7 @@ pub(crate) fn collect_private_legacy_packets<'data>(
         let prec0 = private_legacy_precincts_logical(old(precincts)@, b0, limits);
         prove_precinct_indices_ok(super::packet_grid_view(grid), prec0, 0);
         let b_final = private_legacy_blocks_view(blocks@);
-        assert(private_legacy_blocks_extends(b_final, b_final));
+        private_legacy_blocks_extends_refl(b_final);
     }
     true
 }
