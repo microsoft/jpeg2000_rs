@@ -233,7 +233,7 @@ fn plan_private_legacy_subband_blocks<'data>(
             policy == (allow_multiple_ht_sets, ht_magnitude_bound, true),
             band_blocks == (across as u64) * (down as u64),
             band_count == band_blocks as usize,
-            next_total == if selected { planned_code_blocks + band_blocks } else { planned_code_blocks },
+            next_total == if selected { planned_code_blocks + band_blocks } else { planned_code_blocks as int },
             blocks.len() >= blocks_start,
             placements.len() >= placements_start,
             forall|k: int| 0 <= k < blocks_start ==> blocks@[k] == old(blocks)@[k],
