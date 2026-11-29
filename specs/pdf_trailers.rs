@@ -627,6 +627,45 @@ pub(crate) proof fn part2_trailer_tile_normal(
         part2_trailer_tile_value(size, tile, parts, caps, discard, limits, prepared, initial, work, discarded));
 }
 
+#[verifier::spinoff_prover]
+pub(crate) proof fn part2_trailer_tile_matches_standard_ok(
+    size: &crate::codestream::ImageSize, tile: u16, parts: Seq<Part2OwnedTilePart>,
+    caps: Option<(u32, Seq<u16>)>, limits: &crate::ResourceLimits,
+    prepared: Seq<Part1AssemblyTile>, initial: (u64, u64, u64), work: u64, discarded: u8,
+    decoded: Part2DecodedLayoutTile,
+)
+    requires
+        part2_decode_tile_parts_owned(
+            size, tile, parts, caps, Some(0u8), limits, prepared, initial, work,
+        ) == Ok(decoded),
+    ensures
+        part2_trailer_tile_value(
+            size, tile, parts, caps, 0u8, limits, prepared, initial, work, discarded,
+        ) == Ok((decoded, discarded)),
+{
+    if let Ok(metadata) = part2_tile_decode_metadata_owned(
+        parts, crate::codestream::image_size_component_count(size), Some(0u8),
+    ) {
+        if let Ok(plan) = part2_progression_tile_plan_owned(
+            size, metadata.first.coding_style, &metadata.first.component_coding_styles,
+            metadata.first.component_quantizations, &metadata.first.roi_shifts, (tile, 0u8),
+            (part2_profile_multiple_sets(caps), part2_profile_magnitude_bound(caps), part2_profile_force_ht(caps), true),
+            limits,
+        ) {
+            let pkt_res = part1_progression_tile_decode_owned(
+                parts, plan.grid, plan.precincts, Some(metadata.resolution_counts), limits,
+            );
+            let tr_res = part2_trailer_packet_value(
+                parts, plan.grid, plan.precincts, Some(metadata.resolution_counts), limits, discarded,
+            );
+            if let Ok(pkt) = pkt_res.0 {
+                assert(tr_res.0 == Ok::<(crate::packet::TilePacketDecode, u8), crate::DecodeError>((pkt, discarded)));
+                assert(tr_res.1 == pkt_res.1);
+            }
+        }
+    }
+}
+
 pub type Part2TrailerReconstructed = (Part1DecodedImageModel, crate::TileTrailerRecoveryReport);
 pub type Part2TrailerTyped = (Part1DecodedTypedImage, crate::TileTrailerRecoveryReport);
 
