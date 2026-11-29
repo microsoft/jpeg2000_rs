@@ -6,7 +6,7 @@ use vstd::arithmetic::power2::{lemma_pow2_pos, lemma_pow2_unfold, pow2};
 verus! {
 
 pub(crate) open spec fn private_legacy_no_invalid_ff_pair(input: Seq<u8>) -> bool {
-    forall|i: int| 0 <= i < input.len() - 1 ==> !(input[i] == 0xffu8 && 0x80u8 <= input[i + 1] && input[i + 1] <= 0x8fu8)
+    forall|i: int| 0 <= i < input.len() - 1 ==> !(#[trigger] input[i] == 0xffu8 && 0x80u8 <= input[i + 1] && input[i + 1] <= 0x8fu8)
 }
 
 pub(crate) proof fn private_legacy_no_invalid_ff_pair_prefix(a: Seq<u8>, b: Seq<u8>)
@@ -404,6 +404,11 @@ proof fn pow2_divides_65536(e: nat)
 {
     lemma_pow2_pos(e);
     vstd::arithmetic::power2::lemma2_to64();
+    vstd::arithmetic::power2::lemma_pow2_adds(e, (16 - e) as nat);
+    let q = pow2((16 - e) as nat);
+    assert(pow2(e) * q == 65536nat);
+    assert(65536nat % pow2(e) == 0) by(nonlinear_arith)
+        requires pow2(e) > 0, pow2(e) * q == 65536nat;
 }
 
 #[verifier::spinoff_prover]
@@ -475,6 +480,7 @@ proof fn small_limbs_value(limbs: Seq<u64>)
         part1_magnitude_value(limbs) == limbs[0] as nat,
 {
     vstd::arithmetic::power2::lemma2_to64();
+    reveal_with_fuel(part1_magnitude_prefix_value, 7);
 }
 
 #[verifier::spinoff_prover]
@@ -495,6 +501,15 @@ proof fn tier1_value_limbs_small(v: nat)
     assert(pow2(192) >= pow2(64)) by { vstd::arithmetic::power2::lemma_pow2_strictly_increases(64, 192); }
     assert(pow2(256) >= pow2(64)) by { vstd::arithmetic::power2::lemma_pow2_strictly_increases(64, 256); }
     assert(pow2(320) >= pow2(64)) by { vstd::arithmetic::power2::lemma_pow2_strictly_increases(64, 320); }
+    let l = tier1_value_limbs(v);
+    assert(v / 1nat == v && v % 18446744073709551616nat == v);
+    assert(l[0] == v as u64);
+    assert(v / pow2(64) == 0) by(nonlinear_arith) requires v < pow2(64), pow2(64) > 0;
+    assert(v / pow2(128) == 0) by(nonlinear_arith) requires v < pow2(128), pow2(128) > 0;
+    assert(v / pow2(192) == 0) by(nonlinear_arith) requires v < pow2(192), pow2(192) > 0;
+    assert(v / pow2(256) == 0) by(nonlinear_arith) requires v < pow2(256), pow2(256) > 0;
+    assert(v / pow2(320) == 0) by(nonlinear_arith) requires v < pow2(320), pow2(320) > 0;
+    assert(l[1] == 0 && l[2] == 0 && l[3] == 0 && l[4] == 0 && l[5] == 0);
 }
 
 #[verifier::spinoff_prover]
@@ -518,6 +533,47 @@ proof fn magnitude_bit_small(bp: u16)
 }
 
 #[verifier::spinoff_prover]
+proof fn ht_neighbor_step_total(
+    plane: Tier1RawPlane,
+    x: u16,
+    y: u16,
+    dx: i8,
+    dy: i8,
+    kind: u8,
+    summary: crate::tier1::NeighborSummary,
+)
+    requires
+        plane.width > 0 && plane.height > 0,
+        (plane.width as nat) * (plane.height as nat) <= 4096,
+        plane.coefficients.len() == (plane.width as nat) * (plane.height as nat),
+        x < plane.width && y < plane.height,
+        -1 <= dx && dx <= 1 && -1 <= dy && dy <= 1,
+        kind == 0 ==> summary.horizontal_significant < 2 && -1 <= summary.horizontal_sign_balance && summary.horizontal_sign_balance <= 1,
+        kind == 1 ==> summary.vertical_significant < 2 && -1 <= summary.vertical_sign_balance && summary.vertical_sign_balance <= 1,
+        kind == 2 ==> summary.diagonal_significant < 4,
+    ensures
+        ({
+            let r = ht_accumulate_neighbor(plane, x, y, dx, dy, kind, summary);
+            let s = r.1;
+            r.0.is_ok()
+                && s.horizontal_significant <= summary.horizontal_significant + (if kind == 0 { 1u8 } else { 0u8 })
+                && s.vertical_significant <= summary.vertical_significant + (if kind == 1 { 1u8 } else { 0u8 })
+                && s.diagonal_significant <= summary.diagonal_significant + (if kind == 2 { 1u8 } else { 0u8 })
+                && (kind != 0 ==> s.horizontal_sign_balance == summary.horizontal_sign_balance)
+                && (kind == 0 ==> summary.horizontal_sign_balance - 1 <= s.horizontal_sign_balance && s.horizontal_sign_balance <= summary.horizontal_sign_balance + 1)
+                && (kind != 1 ==> s.vertical_sign_balance == summary.vertical_sign_balance)
+                && (kind == 1 ==> summary.vertical_sign_balance - 1 <= s.vertical_sign_balance && s.vertical_sign_balance <= summary.vertical_sign_balance + 1)
+        }),
+{
+    let nx = x as int + dx as int;
+    let ny = y as int + dy as int;
+    if 0 <= nx && 0 <= ny && nx < plane.width && ny < plane.height {
+        assert((ny as nat) * (plane.width as nat) + (nx as nat) < (plane.width as nat) * (plane.height as nat)) by(nonlinear_arith)
+            requires 0 <= nx < plane.width, 0 <= ny < plane.height;
+    }
+}
+
+#[verifier::spinoff_prover]
 proof fn ht_neighbors_total(plane: Tier1RawPlane, x: u16, y: u16, causal: bool)
     requires
         plane.width > 0 && plane.height > 0,
@@ -535,12 +591,26 @@ proof fn ht_neighbors_total(plane: Tier1RawPlane, x: u16, y: u16, causal: bool)
                 && -2 <= s.vertical_sign_balance && s.vertical_sign_balance <= 2
         }),
 {
+    hide(ht_accumulate_neighbor);
     assert((y as nat) * (plane.width as nat) + (x as nat) < (plane.width as nat) * (plane.height as nat)) by(nonlinear_arith)
         requires x < plane.width, y < plane.height;
-    assert forall|nx: u16, ny: u16| nx < plane.width && ny < plane.height implies
-        tier1_raw_plane_index(plane, nx, ny).is_ok() by {
-        assert((ny as nat) * (plane.width as nat) + (nx as nat) < (plane.width as nat) * (plane.height as nat)) by(nonlinear_arith)
-            requires nx < plane.width, ny < plane.height;
+    let s0 = ht_neighbor_zero();
+    ht_neighbor_step_total(plane, x, y, (-1int) as i8, 0, 0, s0);
+    let r1 = ht_accumulate_neighbor(plane, x, y, (-1int) as i8, 0, 0, s0);
+    ht_neighbor_step_total(plane, x, y, 1, 0, 0, r1.1);
+    let r2 = ht_neighbor_then(r1, plane, x, y, 1, 0, 0);
+    ht_neighbor_step_total(plane, x, y, 0, (-1int) as i8, 1, r2.1);
+    let r3 = ht_neighbor_then(r2, plane, x, y, 0, (-1int) as i8, 1);
+    ht_neighbor_step_total(plane, x, y, (-1int) as i8, (-1int) as i8, 2, r3.1);
+    let r4 = ht_neighbor_then(r3, plane, x, y, (-1int) as i8, (-1int) as i8, 2);
+    ht_neighbor_step_total(plane, x, y, 1, (-1int) as i8, 2, r4.1);
+    let r5 = ht_neighbor_then(r4, plane, x, y, 1, (-1int) as i8, 2);
+    if !(causal && y % 4 == 3) {
+        ht_neighbor_step_total(plane, x, y, 0, 1, 1, r5.1);
+        let r6 = ht_neighbor_then(r5, plane, x, y, 0, 1, 1);
+        ht_neighbor_step_total(plane, x, y, (-1int) as i8, 1, 2, r6.1);
+        let r7 = ht_neighbor_then(r6, plane, x, y, (-1int) as i8, 1, 2);
+        ht_neighbor_step_total(plane, x, y, 1, 1, 2, r7.1);
     }
 }
 

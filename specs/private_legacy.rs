@@ -850,6 +850,7 @@ proof fn private_legacy_decode_pass_plane_len(
         part1_legacy_decode_pass(s, symbols, kind).1.plane.coefficients.len() == s.plane.coefficients.len(),
 {
     reveal(part1_legacy_decode_pass);
+    reveal(part1_legacy_segsym);
     let ready = part1_legacy_ensure_bitplane(s);
     if ready.0.is_ok() {
         if let Some(st) = ready.1.bitplane_state {
@@ -947,6 +948,7 @@ proof fn private_legacy_columns_plane_len(
     if x < width {
         let step = if kind == 2 {
             reveal(part1_legacy_cleanup_column);
+            reveal(part1_legacy_cleanup_run);
             reveal(part1_legacy_cleanup_interrupt);
             reveal(part1_legacy_sign_mark);
             private_legacy_rows_plane_len(f, x as u16, stripe, 0, rows, ori, causal, 2);
@@ -978,6 +980,7 @@ proof fn private_legacy_columns_plane_len(
                     }
                 }
             }
+            assert(col.1.plane.coefficients.len() == f.plane.coefficients.len());
             col
         } else {
             private_legacy_rows_plane_len(f, x as u16, stripe, 0, rows, ori, causal, kind);

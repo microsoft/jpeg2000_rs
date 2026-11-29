@@ -1778,8 +1778,11 @@ fn gather_private_legacy_body(block: &PrivateLegacyBlock<'_>, concat_buf: &mut V
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(cs.take(1).drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
-        assert(crate::specs::private_legacy_concat_body(cs.take(1)) =~= first.body@);
+        let cs1 = cs.take(1);
+        assert(cs1.len() == 1);
+        assert(cs1.drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
+        assert(cs1.last().1 == first.body@);
+        assert(crate::specs::private_legacy_concat_body(cs1) =~= first.body@);
         assert(concat_buf@ =~= first.body@);
     }
     let mut i = 0_usize;
