@@ -488,10 +488,10 @@ proof fn tier1_value_limbs_small(v: nat)
 {
     assert(pow2(0) == 1) by { reveal_with_fuel(pow2, 1); }
     assert(pow2(64) == 18446744073709551616nat) by(compute);
-    assert(pow2(128) >= pow2(64)) by { vstd::arithmetic::power2::lemma_pow2_monotonic(64, 128); }
-    assert(pow2(192) >= pow2(64)) by { vstd::arithmetic::power2::lemma_pow2_monotonic(64, 192); }
-    assert(pow2(256) >= pow2(64)) by { vstd::arithmetic::power2::lemma_pow2_monotonic(64, 256); }
-    assert(pow2(320) >= pow2(64)) by { vstd::arithmetic::power2::lemma_pow2_monotonic(64, 320); }
+    assert(pow2(128) >= pow2(64)) by { vstd::arithmetic::power2::lemma_pow2_strictly_increases(64, 128); }
+    assert(pow2(192) >= pow2(64)) by { vstd::arithmetic::power2::lemma_pow2_strictly_increases(64, 192); }
+    assert(pow2(256) >= pow2(64)) by { vstd::arithmetic::power2::lemma_pow2_strictly_increases(64, 256); }
+    assert(pow2(320) >= pow2(64)) by { vstd::arithmetic::power2::lemma_pow2_strictly_increases(64, 320); }
 }
 
 #[verifier::spinoff_prover]
