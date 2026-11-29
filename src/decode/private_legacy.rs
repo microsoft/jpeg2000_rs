@@ -306,7 +306,7 @@ fn plan_private_legacy_subband_blocks<'data>(
                     crate::specs::part2_planned_codeblocks(
                         grid, clip, [across, down], geometry, style, policy,
                         (precinct_index, subband_index, decoder_index),
-                        old(placements)@, planned_code_blocks, true, limits,
+                        old(placements)@, planned_code_blocks, selected, limits,
                     ) == match crate::specs::part2_planned_codeblock_columns(
                         grid, clip, across, geometry, style, policy,
                         (precinct_index, subband_index), by, bx as nat,
