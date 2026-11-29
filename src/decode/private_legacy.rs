@@ -2603,5 +2603,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(full, selected_zero);
+
+        let pdf_compat = crate::decode_pdf_compatible(
+            &bytes,
+            &options,
+            &crate::DecodeSelection::full_image().with_discard_levels(0),
+        )
+        .unwrap();
+        assert_eq!(full, pdf_compat.image);
     }
 }

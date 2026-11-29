@@ -222,6 +222,43 @@ fn decode_trailer_tile(
     proof_decl! { let ghost metadata_value = tile_decode_metadata_view(&metadata); }
     #[cfg(verus_keep_ghost)]
     proof! { reveal(tile_decode_metadata_view); }
+    let prepared =
+        if discard == 0 && super::private_legacy::eligible(size, tile, parts, profile, Some(0)) {
+            match super::private_legacy::try_decode(
+                size,
+                tile,
+                parts,
+                profile,
+                Some(0),
+                &metadata,
+                limits,
+                prepared,
+                initial,
+                work,
+            ) {
+                Ok(decoded) => {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        crate::specs::part2_trailer_tile_matches_standard_ok(
+                            size,
+                            tile,
+                            source,
+                            caps,
+                            limits,
+                            prior,
+                            initial,
+                            work,
+                            discarded,
+                            decoded_layout_tile_view(&decoded),
+                        );
+                    }
+                    return Ok((decoded, discarded));
+                }
+                Err(restored) => restored,
+            }
+        } else {
+            prepared
+        };
     let first = metadata.first;
     let plan_result = plan_progression_tile_at_selected(
         size,
