@@ -82,7 +82,7 @@ pub(crate) open spec fn private_legacy_block_view(block: &PrivateLegacyBlock<'_>
         contributions: match block.first {
             None => Seq::empty(),
             Some(first) => Seq::new(
-                1 + block.extra.len(),
+                (1 + block.extra.len()) as nat,
                 |i: int| if i == 0 {
                     private_legacy_contrib_pair_view(first)
                 } else {

@@ -367,11 +367,11 @@ pub(crate) proof fn mq_decode_sound(s: Part1MqState, index: usize)
             requires (t.c as nat) < (t.a as nat) * 65536, interval.a == t.a - p.0,
                 (new_c as nat) == (t.c as nat) - (p.0 as nat) * 65536;
         let d = pow2((16 - t.ct) as nat);
-        assert(65536 % d == 0) by {
+        assert(65536nat % d == 0) by {
             pow2_divides_65536((16 - t.ct) as nat);
         }
         assert((new_c as nat) % d == 0) by(nonlinear_arith)
-            requires (t.c as nat) % d == 0, 65536 % d == 0,
+            requires (t.c as nat) % d == 0, 65536nat % d == 0,
                 (new_c as nat) + (p.0 as nat) * 65536 == (t.c as nat), d > 0;
         let code = Part1MqState { c: new_c, ..interval };
         assert((interval.a & 0x8000 == 0) == (interval.a < 0x8000)) by(bit_vector)
@@ -399,7 +399,7 @@ proof fn pow2_divides_65536(e: nat)
     requires
         e <= 16,
     ensures
-        pow2(e) > 0 && 65536 % pow2(e) == 0,
+        pow2(e) > 0 && 65536nat % pow2(e) == 0,
 {
     lemma_pow2_pos(e);
     reveal_with_fuel(pow2, 17);
@@ -766,12 +766,13 @@ proof fn legacy_cleanup_rows_total(
     ensures
         ({
             let r = part1_legacy_cleanup_rows(f, x, stripe, row, rows, orientation, causal);
+            let rem = (rows - row) as nat;
             r.0.is_ok()
-                && legacy_frame_valid(r.1, cap + (rows - row) * 0x8000_0000nat, stat_bound + 3 * (rows - row))
+                && legacy_frame_valid(r.1, cap + rem * 0x8000_0000nat, stat_bound + 3 * rem)
                 && r.1.plane.width == f.plane.width && r.1.plane.height == f.plane.height
                 && r.1.state == f.state
                 && r.1.symbols->Mq_0.maximum_work_units == f.symbols->Mq_0.maximum_work_units
-                && r.1.symbols->Mq_0.work_units <= f.symbols->Mq_0.work_units + 32 * (rows - row)
+                && r.1.symbols->Mq_0.work_units <= f.symbols->Mq_0.work_units + 32 * rem
         }),
     decreases rows - row,
 {
@@ -807,8 +808,9 @@ proof fn legacy_rows_total(
     ensures
         ({
             let r = part1_legacy_rows(f, x, stripe, row, rows, orientation, causal, kind);
+            let rem = (rows - row) as nat;
             r.0.is_ok()
-                && legacy_frame_valid(r.1, cap + (rows - row) * 0x8000_0000nat, stat_bound + 4 * (rows - row))
+                && legacy_frame_valid(r.1, cap + rem * 0x8000_0000nat, stat_bound + 4 * rem)
                 && r.1.plane.width == f.plane.width && r.1.plane.height == f.plane.height
                 && r.1.state.bitplane == f.state.bitplane
                 && r.1.state.significant_before == f.state.significant_before
@@ -816,7 +818,7 @@ proof fn legacy_rows_total(
                 && r.1.state.magnitude_refinement_complete == f.state.magnitude_refinement_complete
                 && r.1.state.cleanup_complete == f.state.cleanup_complete
                 && r.1.symbols->Mq_0.maximum_work_units == f.symbols->Mq_0.maximum_work_units
-                && r.1.symbols->Mq_0.work_units <= f.symbols->Mq_0.work_units + 32 * (rows - row)
+                && r.1.symbols->Mq_0.work_units <= f.symbols->Mq_0.work_units + 32 * rem
         }),
     decreases rows - row,
 {
