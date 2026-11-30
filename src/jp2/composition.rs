@@ -635,6 +635,7 @@ pub(super) fn parse_layer_opacity(
 }
 
 #[allow(clippy::manual_is_multiple_of)]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures crate::specs::part2_instruction_storage_result(crate::specs::Part2InstructionStorageContext {
         input:super::box_reference_view(box_ref),composition,base:base_offset,limits:*limits,
