@@ -27,18 +27,25 @@ use crate::packet::{
     private_legacy_slot_decoders, private_legacy_slot_decoders_empty,
     private_legacy_specs_contiguous, private_legacy_specs_match_executions,
 };
-use crate::tier1::{Tier1BlockCoding, Tier1CodingStyle, decode_compact_legacy_scratch};
+use crate::tier1::{
+    HtCompactScratch, Tier1BlockCoding, Tier1CodingStyle, decode_compact_ht_cleanup_scratch,
+    decode_compact_legacy_scratch,
+};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-fn style_eligible(style: Tier1CodingStyle) -> bool {
-    matches!(style.block_coding, Tier1BlockCoding::Legacy)
-        && !style.force_high_throughput
-        && !style.selective_arithmetic_coding_bypass
-        && !style.reset_contexts
-        && !style.terminate_all_passes
-        && !style.segmentation_symbols
-        && !style.predictable_termination
+fn style_eligible(style: Tier1CodingStyle, require_ht: bool) -> bool {
+    if matches!(style.block_coding, Tier1BlockCoding::HighThroughput) {
+        style.force_high_throughput
+    } else {
+        !require_ht
+            && !style.force_high_throughput
+            && !style.selective_arithmetic_coding_bypass
+            && !style.reset_contexts
+            && !style.terminate_all_passes
+            && !style.segmentation_symbols
+            && !style.predictable_termination
+    }
 }
 
 pub(super) fn eligible(
@@ -48,7 +55,7 @@ pub(super) fn eligible(
     profile: &codestream::CodestreamProfile,
     #[allow(unused_variables)] discard: Option<u8>,
 ) -> bool {
-    if parts.is_empty() || size.components == 0 || profile.part15_requires_all_ht_blocks() {
+    if parts.is_empty() || size.components == 0 {
         return false;
     }
     let Ok(bounds) = size.tile_bounds(tile) else {
@@ -68,6 +75,7 @@ pub(super) fn eligible(
     if matches!(first.coding_style.transform, WaveletTransform::Arbitrary(_)) {
         return false;
     }
+    let require_ht = profile.part15_requires_all_ht_blocks();
     let mut component = 0_u16;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant component <= size.components,
@@ -83,7 +91,12 @@ pub(super) fn eligible(
         let Ok(t1) = cs.tier1_coding_style() else {
             return false;
         };
-        if !style_eligible(t1) {
+        if matches!(t1.block_coding, Tier1BlockCoding::HighThroughput)
+            && first.coding_style.layers != 1
+        {
+            return false;
+        }
+        if !style_eligible(t1, require_ht) {
             return false;
         }
         component += 1;
@@ -1182,7 +1195,7 @@ fn plan_private_legacy_precinct<'data>(
                         resolution,
                         super::component_plan_metadata_view(meta),
                         super::resolution_plan_metadata_view(data),
-                        (allow_multiple_ht_sets, ht_magnitude_bound, false, true),
+                        (allow_multiple_ht_sets, ht_magnitude_bound, require_all_ht_blocks, true),
                         limits,
                         0,
                         crate::specs::Part2ComponentPlanBuffers {
@@ -1208,6 +1221,7 @@ fn plan_private_legacy_resolution_precincts<'data>(
     data: &ResolutionPlanMetadata,
     allow_multiple_ht_sets: bool,
     ht_magnitude_bound: u8,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] require_all_ht_blocks: bool,
     mut cur_total: u64,
     #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] comp_blocks_start: usize,
     precincts: &mut Vec<PrivateLegacyPrecinct>,
@@ -1219,7 +1233,7 @@ fn plan_private_legacy_resolution_precincts<'data>(
     proof_decl! {
         let ghost blocks_entry = blocks.len();
         let ghost precincts_entry = precincts.len();
-        let ghost policy = (allow_multiple_ht_sets, ht_magnitude_bound, false, true);
+        let ghost policy = (allow_multiple_ht_sets, ht_magnitude_bound, require_all_ht_blocks, true);
         let ghost meta_view = super::component_plan_metadata_view(meta);
         let ghost data_view = super::resolution_plan_metadata_view(data);
         let ghost init_buffers = crate::specs::Part2ComponentPlanBuffers {
@@ -1240,7 +1254,7 @@ fn plan_private_legacy_resolution_precincts<'data>(
             blocks_entry == old(blocks).len(),
             precincts_entry == old(precincts).len(),
             blocks_entry >= comp_blocks_start,
-            policy == (allow_multiple_ht_sets, ht_magnitude_bound, false, true),
+            policy == (allow_multiple_ht_sets, ht_magnitude_bound, require_all_ht_blocks, true),
             meta_view == super::component_plan_metadata_view(meta),
             data_view == super::resolution_plan_metadata_view(data),
             blocks.len() >= blocks_entry,
@@ -1398,7 +1412,7 @@ fn plan_private_legacy_resolution_precincts<'data>(
                         &first.roi_shifts,
                         component,
                         (tile, discard_levels),
-                        (allow_multiple_ht_sets, ht_magnitude_bound, false, true),
+                        (allow_multiple_ht_sets, ht_magnitude_bound, require_all_ht_blocks, true),
                         private_legacy_precincts_logical(old(precincts)@, private_legacy_blocks_view(old(blocks)@), limits),
                         planned_code_blocks,
                         limits,
@@ -1421,6 +1435,7 @@ fn plan_private_legacy_component<'data>(
     discard_levels: u8,
     allow_multiple_ht_sets: bool,
     ht_magnitude_bound: u8,
+    require_all_ht_blocks: bool,
     planned_code_blocks: u64,
     precincts: &mut Vec<PrivateLegacyPrecinct>,
     blocks: &mut Vec<PrivateLegacyBlock<'data>>,
@@ -1433,7 +1448,7 @@ fn plan_private_legacy_component<'data>(
         &first.roi_shifts,
         component,
         (tile, discard_levels),
-        false,
+        require_all_ht_blocks,
     ) else {
         return None;
     };
@@ -1443,7 +1458,7 @@ fn plan_private_legacy_component<'data>(
     proof_decl! {
         let ghost blocks_start = blocks.len();
         let ghost precincts_start = precincts.len();
-        let ghost policy = (allow_multiple_ht_sets, ht_magnitude_bound, false, true);
+        let ghost policy = (allow_multiple_ht_sets, ht_magnitude_bound, require_all_ht_blocks, true);
         let ghost meta_view = super::component_plan_metadata_view(&meta);
     }
     #[cfg(verus_keep_ghost)]
@@ -1455,7 +1470,7 @@ fn plan_private_legacy_component<'data>(
         invariant resolution <= meta.component_coding_style.decomposition_levels + 1,
             blocks_start == old(blocks).len(),
             precincts_start == old(precincts).len(),
-            policy == (allow_multiple_ht_sets, ht_magnitude_bound, false, true),
+            policy == (allow_multiple_ht_sets, ht_magnitude_bound, require_all_ht_blocks, true),
             meta_view == super::component_plan_metadata_view(&meta),
             blocks.len() >= blocks_start,
             precincts.len() >= precincts_start,
@@ -1514,6 +1529,7 @@ fn plan_private_legacy_component<'data>(
             &data,
             allow_multiple_ht_sets,
             ht_magnitude_bound,
+            require_all_ht_blocks,
             cur_total,
             blocks.len() - placements.len(),
             precincts,
@@ -1564,7 +1580,7 @@ fn plan_private_legacy_component<'data>(
                     codestream::quantization_owner_view(&first.component_quantizations),
                     &first.roi_shifts,
                     (tile, discard_levels),
-                    (allow_multiple_ht_sets, ht_magnitude_bound, false, true),
+                    (allow_multiple_ht_sets, ht_magnitude_bound, require_all_ht_blocks, true),
                     limits,
                 ) == Ok::<crate::specs::Part2ProgressionTilePlan, crate::DecodeError>(
                     crate::specs::Part2ProgressionTilePlan {
@@ -1579,6 +1595,7 @@ fn plan_private_legacy_component<'data>(
         },
     },
 ))]
+#[allow(clippy::too_many_arguments)]
 fn plan_private_legacy_tile<'data>(
     size: &ImageSize,
     tile: u16,
@@ -1586,6 +1603,7 @@ fn plan_private_legacy_tile<'data>(
     discard_levels: u8,
     allow_multiple_ht_sets: bool,
     ht_magnitude_bound: u8,
+    require_all_ht_blocks: bool,
     limits: &ResourceLimits,
 ) -> Option<PrivateLegacyTilePlan<'data>> {
     if size.tile_bounds(tile).is_err() {
@@ -1615,7 +1633,7 @@ fn plan_private_legacy_tile<'data>(
     let mut planned_code_blocks = 0_u64;
     #[cfg(verus_keep_ghost)]
     proof_decl! {
-        let ghost policy = (allow_multiple_ht_sets, ht_magnitude_bound, false, true);
+        let ghost policy = (allow_multiple_ht_sets, ht_magnitude_bound, require_all_ht_blocks, true);
     }
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -1632,7 +1650,7 @@ fn plan_private_legacy_tile<'data>(
             codestream::image_size_component_count(size) == size.components,
             components.len() == component,
             component_block_starts.len() == component,
-            policy == (allow_multiple_ht_sets, ht_magnitude_bound, false, true),
+            policy == (allow_multiple_ht_sets, ht_magnitude_bound, require_all_ht_blocks, true),
             private_legacy_blocks_fields_ok(blocks@),
             private_legacy_blocks_valid(private_legacy_blocks_view(blocks@), limits),
             private_legacy_precincts_layout_ok(precincts@, blocks.len() as nat),
@@ -1684,6 +1702,7 @@ fn plan_private_legacy_tile<'data>(
             discard_levels,
             allow_multiple_ht_sets,
             ht_magnitude_bound,
+            require_all_ht_blocks,
             planned_code_blocks,
             &mut precincts,
             &mut blocks,
@@ -1862,6 +1881,7 @@ fn place_private_legacy_block(
     reversible: bool,
     mut scratch: Vec<u64>,
     concat_buf: &mut Vec<u8>,
+    ht_scratch: &mut HtCompactScratch,
     limits: &ResourceLimits,
 ) -> (bool, Vec<u64>) {
     #[cfg(verus_keep_ghost)]
@@ -1898,66 +1918,101 @@ fn place_private_legacy_block(
                 }
             }
             Some(first_contrib) => {
-                let eff_bp = block.significant_bitplanes - first_contrib.zero_bitplanes;
-                let body: &[u8] = if block.extra.is_empty() {
-                    #[cfg(verus_keep_ghost)]
-                    proof! {
-                        reveal_with_fuel(crate::specs::private_legacy_concat_body, 2);
-                        let cs = b_view[block_idx as int].contributions;
-                        assert(cs.drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
-                        assert(crate::specs::private_legacy_concat_body(cs) =~= first_contrib.body@);
-                    }
-                    first_contrib.body
-                } else {
-                    if !gather_private_legacy_body(block, concat_buf) {
+                let count = usize::from(block.width) * usize::from(block.height);
+                if matches!(block.style.block_coding, Tier1BlockCoding::HighThroughput) {
+                    if !decode_compact_ht_cleanup_scratch(
+                        block.width,
+                        block.height,
+                        block.significant_bitplanes,
+                        first_contrib.zero_bitplanes,
+                        block.ht_magnitude_bound,
+                        first_contrib.body,
+                        ht_scratch,
+                        limits,
+                    ) {
                         return (false, scratch);
                     }
-                    concat_buf.as_slice()
-                };
-                let (ok, next_scratch) = decode_compact_legacy_scratch(
-                    block.width,
-                    block.height,
-                    eff_bp,
-                    first_contrib.zero_bitplanes,
-                    block.allow_multiple_ht_sets,
-                    block.ht_magnitude_bound,
-                    block.orientation,
-                    block.style,
-                    body,
-                    block.total_passes,
-                    scratch,
-                    limits,
-                );
-                scratch = next_scratch;
-                if !ok {
-                    return (false, scratch);
-                }
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert(crate::specs::private_legacy_block_segment_ok(
-                        b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
-                    ));
-                    crate::specs::private_legacy_block_characterize(
-                        b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        assert(crate::specs::private_legacy_block_segment_ok(
+                            b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
+                        ));
+                        crate::specs::private_ht_block_characterize(
+                            b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
+                        );
+                        assert(ht_scratch.words@.subrange(0, count as int) =~= ht_scratch.words@);
+                    }
+                    if !fused::place_compact_words(
+                        block.width,
+                        block.height,
+                        &ht_scratch.words[..count],
+                        destination,
+                        geometry,
+                        placement.x,
+                        placement.y,
+                        reversible,
+                        limits,
+                    ) {
+                        return (false, scratch);
+                    }
+                } else {
+                    let eff_bp = block.significant_bitplanes - first_contrib.zero_bitplanes;
+                    let body: &[u8] = if block.extra.is_empty() {
+                        #[cfg(verus_keep_ghost)]
+                        proof! {
+                            reveal_with_fuel(crate::specs::private_legacy_concat_body, 2);
+                            let cs = b_view[block_idx as int].contributions;
+                            assert(cs.drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
+                            assert(crate::specs::private_legacy_concat_body(cs) =~= first_contrib.body@);
+                        }
+                        first_contrib.body
+                    } else {
+                        if !gather_private_legacy_body(block, concat_buf) {
+                            return (false, scratch);
+                        }
+                        concat_buf.as_slice()
+                    };
+                    let (ok, next_scratch) = decode_compact_legacy_scratch(
+                        block.width,
+                        block.height,
+                        eff_bp,
+                        first_contrib.zero_bitplanes,
+                        block.allow_multiple_ht_sets,
+                        block.ht_magnitude_bound,
+                        block.orientation,
+                        block.style,
+                        body,
+                        block.total_passes,
+                        scratch,
+                        limits,
                     );
-                }
-                let count = usize::from(block.width) * usize::from(block.height);
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert(scratch@.subrange(0, count as int) =~= scratch@);
-                }
-                if !fused::place_compact_words(
-                    block.width,
-                    block.height,
-                    &scratch[..count],
-                    destination,
-                    geometry,
-                    placement.x,
-                    placement.y,
-                    reversible,
-                    limits,
-                ) {
-                    return (false, scratch);
+                    scratch = next_scratch;
+                    if !ok {
+                        return (false, scratch);
+                    }
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        assert(crate::specs::private_legacy_block_segment_ok(
+                            b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
+                        ));
+                        crate::specs::private_legacy_block_characterize(
+                            b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
+                        );
+                        assert(scratch@.subrange(0, count as int) =~= scratch@);
+                    }
+                    if !fused::place_compact_words(
+                        block.width,
+                        block.height,
+                        &scratch[..count],
+                        destination,
+                        geometry,
+                        placement.x,
+                        placement.y,
+                        reversible,
+                        limits,
+                    ) {
+                        return (false, scratch);
+                    }
                 }
             }
         }
@@ -1977,39 +2032,54 @@ fn place_private_legacy_block(
             ));
         }
     } else if let Some(first_contrib) = block.first {
-        let eff_bp = block.significant_bitplanes - first_contrib.zero_bitplanes;
-        let body: &[u8] = if block.extra.is_empty() {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                reveal_with_fuel(crate::specs::private_legacy_concat_body, 2);
-                let cs = b_view[block_idx as int].contributions;
-                assert(cs.drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
-                assert(crate::specs::private_legacy_concat_body(cs) =~= first_contrib.body@);
-            }
-            first_contrib.body
-        } else {
-            if !gather_private_legacy_body(block, concat_buf) {
+        if matches!(block.style.block_coding, Tier1BlockCoding::HighThroughput) {
+            if !decode_compact_ht_cleanup_scratch(
+                block.width,
+                block.height,
+                block.significant_bitplanes,
+                first_contrib.zero_bitplanes,
+                block.ht_magnitude_bound,
+                first_contrib.body,
+                ht_scratch,
+                limits,
+            ) {
                 return (false, scratch);
             }
-            concat_buf.as_slice()
-        };
-        let (ok, next_scratch) = decode_compact_legacy_scratch(
-            block.width,
-            block.height,
-            eff_bp,
-            first_contrib.zero_bitplanes,
-            block.allow_multiple_ht_sets,
-            block.ht_magnitude_bound,
-            block.orientation,
-            block.style,
-            body,
-            block.total_passes,
-            scratch,
-            limits,
-        );
-        scratch = next_scratch;
-        if !ok {
-            return (false, scratch);
+        } else {
+            let eff_bp = block.significant_bitplanes - first_contrib.zero_bitplanes;
+            let body: &[u8] = if block.extra.is_empty() {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    reveal_with_fuel(crate::specs::private_legacy_concat_body, 2);
+                    let cs = b_view[block_idx as int].contributions;
+                    assert(cs.drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
+                    assert(crate::specs::private_legacy_concat_body(cs) =~= first_contrib.body@);
+                }
+                first_contrib.body
+            } else {
+                if !gather_private_legacy_body(block, concat_buf) {
+                    return (false, scratch);
+                }
+                concat_buf.as_slice()
+            };
+            let (ok, next_scratch) = decode_compact_legacy_scratch(
+                block.width,
+                block.height,
+                eff_bp,
+                first_contrib.zero_bitplanes,
+                block.allow_multiple_ht_sets,
+                block.ht_magnitude_bound,
+                block.orientation,
+                block.style,
+                body,
+                block.total_passes,
+                scratch,
+                limits,
+            );
+            scratch = next_scratch;
+            if !ok {
+                return (false, scratch);
+            }
         }
     }
     #[cfg(verus_keep_ghost)]
@@ -2067,6 +2137,7 @@ fn reconstruct_private_legacy_component(
     blocks: &[PrivateLegacyBlock<'_>],
     mut scratch: Vec<u64>,
     concat_buf: &mut Vec<u8>,
+    ht_scratch: &mut HtCompactScratch,
     limits: &ResourceLimits,
 ) -> (Option<PreparedTileComponent>, Vec<u64>) {
     let Ok(coding_style) = first.component_coding_styles.style(plan.component) else {
@@ -2165,6 +2236,7 @@ fn reconstruct_private_legacy_component(
             reversible,
             scratch,
             concat_buf,
+            ht_scratch,
             limits,
         );
         scratch = next_scratch;
@@ -2332,6 +2404,7 @@ fn reconstruct_private_legacy_tile_components(
     }
     let mut scratch: Vec<u64> = Vec::new();
     let mut concat_buf: Vec<u8> = Vec::new();
+    let mut ht_scratch = HtCompactScratch::new();
     let mut comp_idx = 0_usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant comp_idx <= plan.components.len(),
@@ -2382,6 +2455,7 @@ fn reconstruct_private_legacy_tile_components(
             &plan.blocks,
             scratch,
             &mut concat_buf,
+            &mut ht_scratch,
             limits,
         );
         scratch = next_scratch;
@@ -2451,7 +2525,7 @@ pub(super) fn try_decode<'data>(
         codestream::selection_geometry_known_fields(size);
     }
     let first = metadata.first;
-    if first.multiple_component_transform.is_some() || profile.part15_requires_all_ht_blocks() {
+    if first.multiple_component_transform.is_some() {
         return Err(prepared);
     }
     #[allow(clippy::manual_map)]
@@ -2463,6 +2537,7 @@ pub(super) fn try_decode<'data>(
     let selected = maximum_resolution_counts.is_some();
     let allow_multiple_ht_sets = profile.part15_allows_multiple_ht_sets();
     let ht_magnitude_bound = profile.part15_magnitude_bound();
+    let require_all_ht_blocks = profile.part15_requires_all_ht_blocks();
     let Some(mut plan) = plan_private_legacy_tile(
         size,
         tile,
@@ -2470,6 +2545,7 @@ pub(super) fn try_decode<'data>(
         discard_levels,
         allow_multiple_ht_sets,
         ht_magnitude_bound,
+        require_all_ht_blocks,
         limits,
     ) else {
         return Err(prepared);
@@ -2650,15 +2726,21 @@ mod tests {
     #[test]
     fn private_legacy_eligibility_gates_small_tiles_and_non_standard_styles() {
         let mut style = Tier1CodingStyle::default();
-        assert!(style_eligible(style));
+        assert!(style_eligible(style, false));
+        assert!(!style_eligible(style, true));
         style.selective_arithmetic_coding_bypass = true;
-        assert!(!style_eligible(style));
+        assert!(!style_eligible(style, false));
         style = Tier1CodingStyle::default();
         style.predictable_termination = true;
-        assert!(!style_eligible(style));
+        assert!(!style_eligible(style, false));
         style = Tier1CodingStyle::default();
         style.reset_contexts = true;
-        assert!(!style_eligible(style));
+        assert!(!style_eligible(style, false));
+        style = Tier1CodingStyle::default();
+        style.block_coding = Tier1BlockCoding::HighThroughput;
+        assert!(!style_eligible(style, true));
+        style.force_high_throughput = true;
+        assert!(style_eligible(style, true));
     }
 
     fn minimal_32x32_legacy_codestream() -> Vec<u8> {
@@ -2854,5 +2936,93 @@ mod tests {
         )
         .unwrap();
         assert_eq!(fast.prepared, baseline.prepared);
+    }
+
+    #[test]
+    fn private_legacy_decodes_ht_compact_bit_exact_and_supports_discard() {
+        // Real 256x256 5-level HT-only codestream (266 bytes, single-layer 5/3 lossless)
+        // so full-resolution (discard=None/Some(0)) and reduced-resolution (discard=Some(1), Some(2))
+        // paths are verified bit-exact without external fixture file I/O.
+        let bytes: &[u8] = &[
+            0xff, 0x4f, 0xff, 0x51, 0x00, 0x29, 0x40, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
+            0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+            0x07, 0x01, 0x01, 0xff, 0x50, 0x00, 0x08, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0xff,
+            0x52, 0x00, 0x0c, 0x00, 0x02, 0x00, 0x01, 0x00, 0x05, 0x04, 0x04, 0x40, 0x01, 0xff,
+            0x5c, 0x00, 0x13, 0x20, 0x48, 0x50, 0x50, 0x50, 0x50, 0x50, 0x50, 0x50, 0x50, 0x50,
+            0x50, 0x50, 0x50, 0x48, 0x48, 0x48, 0xff, 0x64, 0x00, 0x17, 0x00, 0x01, 0x4f, 0x70,
+            0x65, 0x6e, 0x4a, 0x50, 0x48, 0x20, 0x56, 0x65, 0x72, 0x20, 0x30, 0x2e, 0x33, 0x33,
+            0x2e, 0x30, 0x2e, 0xff, 0x90, 0x00, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x95, 0x00,
+            0x01, 0xff, 0x93, 0xc0, 0x2f, 0x4f, 0xff, 0x7b, 0xf7, 0xef, 0xf7, 0xf9, 0xfc, 0xfd,
+            0x5e, 0xaf, 0xcf, 0xe7, 0xb1, 0xd8, 0x7b, 0x9f, 0x9f, 0x7f, 0xbf, 0xd7, 0xeb, 0xf3,
+            0x79, 0x3c, 0xfe, 0x7e, 0xb7, 0x5a, 0xeb, 0x7b, 0x7d, 0xfd, 0x7c, 0x1e, 0x8f, 0xbf,
+            0xdf, 0xed, 0xf6, 0x7a, 0x9d, 0x4a, 0x9d, 0x67, 0xf1, 0x71, 0xef, 0x57, 0xbb, 0xb5,
+            0x5e, 0xa5, 0x53, 0xe7, 0x53, 0xa9, 0x2c, 0xfe, 0x03, 0xd7, 0xaf, 0xd6, 0x5f, 0xd7,
+            0xaf, 0xd6, 0x5f, 0xd7, 0xaf, 0xd6, 0x5c, 0x00, 0x00, 0xc6, 0x00, 0x00, 0x31, 0xb5,
+            0x01, 0xc0, 0x15, 0x10, 0x05, 0x48, 0x00, 0xe7, 0xd4, 0xf4, 0xf4, 0xf2, 0x77, 0x00,
+            0x02, 0xfe, 0xfd, 0x87, 0xef, 0xdf, 0xec, 0xb7, 0x00, 0xc0, 0x15, 0x70, 0x05, 0x60,
+            0x00, 0x00, 0xf9, 0xff, 0x02, 0x94, 0xa5, 0x29, 0x4b, 0xe9, 0x00, 0x00, 0x00, 0xff,
+            0x78, 0x63, 0xae, 0xba, 0xeb, 0xae, 0xba, 0x9a, 0x00, 0x00, 0x00, 0x00, 0xff, 0xd9,
+        ];
+
+        let options = crate::DecodeOptions::default();
+        let limits = options.limits();
+        let layout = codestream::parse_layout(bytes, limits).unwrap();
+        let size = &layout.info.image_size;
+        let profile = &layout.info.profile;
+        let parts = &layout.tile_parts;
+
+        for discard in [None, Some(0_u8), Some(1_u8), Some(2_u8)] {
+            assert!(eligible(size, 0, parts, profile, discard));
+            let metadata = crate::decode::execution::prepare_tile_decode_metadata(
+                parts,
+                size.components,
+                discard,
+            )
+            .unwrap();
+            let fast = try_decode(
+                size,
+                0,
+                parts,
+                profile,
+                discard,
+                &metadata,
+                limits,
+                Vec::new(),
+                (0, 0, 0),
+                0,
+            )
+            .expect("compact HT path must admit single-layer HT tile");
+
+            let plan = crate::decode::planning::plan_progression_tile_at_selected(
+                size,
+                0,
+                metadata.first.coding_style,
+                &metadata.first.component_coding_styles,
+                &metadata.first.component_quantizations,
+                &metadata.first.roi_shifts,
+                discard.unwrap_or(0),
+                profile.part15_allows_multiple_ht_sets(),
+                profile.part15_magnitude_bound(),
+                profile.part15_requires_all_ht_blocks(),
+                true,
+                limits,
+            )
+            .unwrap();
+            let max_res = discard.map(|_| metadata.resolution_counts.as_slice());
+            let baseline = crate::decode::execution::decode_planned_tile_components(
+                plan,
+                parts,
+                metadata.first,
+                size,
+                metadata.standard,
+                max_res,
+                limits,
+                Vec::new(),
+                0,
+            )
+            .unwrap();
+            assert_eq!(fast.prepared, baseline.prepared);
+        }
     }
 }

@@ -1,7 +1,10 @@
 use super::ht_cleanup_readers::ht_magsgn_from_input;
 #[cfg(verus_keep_ghost)]
 use super::ht_cleanup_readers::{magsgn_consumed, magsgn_field, magsgn_resident};
-use super::ht_metadata::decode_ht_cleanup_segment_metadata;
+use super::ht_metadata::{
+    decode_ht_cleanup_segment_metadata, decode_ht_cleanup_segment_metadata_into,
+};
+use super::ht_segments::parse_ht_block_segments;
 use super::state::{
     arithmetic_overflow, code_block_plane_from_dimensions, ht_statistics_zero, invalid_code_block,
 };
@@ -1242,6 +1245,685 @@ pub(super) fn ht_significant_bitplanes(maximum_passes: u32) -> Result<u16, Decod
         return Err(arithmetic_overflow());
     }
     Ok(significant as u16)
+}
+
+const HT_COMPACT_EMPTY: u64 = 63_u64 << 32;
+const HT_COMPACT_SIG: u64 = 1_u64 << 38;
+const HT_COMPACT_NEG: u64 = 1_u64 << 39;
+
+pub(crate) struct HtCompactScratch {
+    pub(crate) words: Vec<u64>,
+    quads: Vec<HtQuadMetadata>,
+    prev_patterns: Vec<u8>,
+    curr_patterns: Vec<u8>,
+    prev_exponents: Vec<u8>,
+    curr_exponents: Vec<u8>,
+}
+
+impl HtCompactScratch {
+    pub(crate) fn new() -> Self {
+        Self {
+            words: Vec::new(),
+            quads: Vec::new(),
+            prev_patterns: Vec::new(),
+            curr_patterns: Vec::new(),
+            prev_exponents: Vec::new(),
+            curr_exponents: Vec::new(),
+        }
+    }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    spec fn ht_compact_plane_view(
+        width: u16,
+        height: u16,
+        words: Seq<u64>,
+        reader: &HtForwardMagSgnReader<'_>,
+        prev_exp: Seq<u8>,
+        curr_exp: Seq<u8>,
+        statistics: Tier1PassStatistics,
+    ) -> crate::specs::HtPlaneState {
+        crate::specs::HtPlaneState {
+            output: crate::specs::compact_plane(width as usize, height as usize, words),
+            reader: ht_magsgn_view(reader),
+            previous: prev_exp,
+            current: curr_exp,
+            statistics,
+        }
+    }
+
+    #[verifier::spinoff_prover]
+    proof fn ht_compact_empty_coeff()
+        ensures
+            crate::specs::compact_coefficient(HT_COMPACT_EMPTY) == crate::specs::tier1_empty_coefficient(),
+    {
+        let w = HT_COMPACT_EMPTY;
+        assert(
+            (w & 0xffff_ffffu64) == 0u64
+                && ((w >> 32u64) & 63u64) == 63u64
+                && (w & (1u64 << 38u64)) == 0u64
+                && (w & (1u64 << 39u64)) == 0u64
+                && (w & (1u64 << 40u64)) == 0u64
+        ) by (bit_vector)
+            requires w == (63u64 << 32u64);
+        assert(crate::specs::compact_coefficient(w).limbs =~= crate::specs::tier1_empty_coefficient().limbs);
+    }
+
+    #[verifier::spinoff_prover]
+    proof fn ht_compact_marked_coeff(value: u32, negative: bool)
+        ensures ({
+            let w = (value as u64) | HT_COMPACT_EMPTY | HT_COMPACT_SIG | if negative { HT_COMPACT_NEG } else { 0u64 };
+            crate::specs::compact_coefficient(w) == crate::specs::tier1_new_coefficient(
+                crate::specs::tier1_value_limbs(value as nat),
+                negative,
+                true,
+                false,
+            )
+        }),
+    {
+        let v = value as u64;
+        let neg_bit: u64 = if negative { HT_COMPACT_NEG } else { 0u64 };
+        let w = v | HT_COMPACT_EMPTY | HT_COMPACT_SIG | neg_bit;
+        assert(
+            (w & 0xffff_ffffu64) == v
+                && ((w >> 32u64) & 63u64) == 63u64
+                && (w & (1u64 << 38u64)) != 0u64
+                && ((w & (1u64 << 39u64)) != 0u64) == negative
+                && (w & (1u64 << 40u64)) == 0u64
+        ) by (bit_vector)
+            requires
+                v <= 0xffff_ffffu64,
+                neg_bit == if negative { 1u64 << 39u64 } else { 0u64 },
+                w == (v | (63u64 << 32u64) | (1u64 << 38u64) | neg_bit);
+        vstd::arithmetic::power2::lemma2_to64();
+        vstd::arithmetic::power2::lemma2_to64_rest();
+        assert(vstd::arithmetic::power2::pow2(0) == 1);
+        assert(vstd::arithmetic::power2::pow2(64) == 18446744073709551616nat);
+        assert(vstd::arithmetic::power2::pow2(128) >= vstd::arithmetic::power2::pow2(64)) by {
+            vstd::arithmetic::power2::lemma_pow2_strictly_increases(64, 128);
+        }
+        assert(vstd::arithmetic::power2::pow2(192) >= vstd::arithmetic::power2::pow2(64)) by {
+            vstd::arithmetic::power2::lemma_pow2_strictly_increases(64, 192);
+        }
+        assert(vstd::arithmetic::power2::pow2(256) >= vstd::arithmetic::power2::pow2(64)) by {
+            vstd::arithmetic::power2::lemma_pow2_strictly_increases(64, 256);
+        }
+        assert(vstd::arithmetic::power2::pow2(320) >= vstd::arithmetic::power2::pow2(64)) by {
+            vstd::arithmetic::power2::lemma_pow2_strictly_increases(64, 320);
+        }
+        let vn = value as nat;
+        assert(vn / vstd::arithmetic::power2::pow2(64) == 0) by (nonlinear_arith)
+            requires vn < 18446744073709551616nat, vstd::arithmetic::power2::pow2(64) == 18446744073709551616nat;
+        assert(vn / vstd::arithmetic::power2::pow2(128) == 0) by (nonlinear_arith)
+            requires vn < vstd::arithmetic::power2::pow2(128), vstd::arithmetic::power2::pow2(128) > 0;
+        assert(vn / vstd::arithmetic::power2::pow2(192) == 0) by (nonlinear_arith)
+            requires vn < vstd::arithmetic::power2::pow2(192), vstd::arithmetic::power2::pow2(192) > 0;
+        assert(vn / vstd::arithmetic::power2::pow2(256) == 0) by (nonlinear_arith)
+            requires vn < vstd::arithmetic::power2::pow2(256), vstd::arithmetic::power2::pow2(256) > 0;
+        assert(vn / vstd::arithmetic::power2::pow2(320) == 0) by (nonlinear_arith)
+            requires vn < vstd::arithmetic::power2::pow2(320), vstd::arithmetic::power2::pow2(320) > 0;
+        assert(crate::specs::compact_coefficient(w).limbs =~= crate::specs::tier1_value_limbs(vn));
+    }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Compact HT sample step mirrors HtCleanupPlaneReconstruction::sample directly on u64 words."
+)]
+#[cfg_attr(
+    verus_keep_ghost,
+    verifier::spinoff_prover,
+    verus_spec(result =>
+        requires
+            sample < 4,
+            width > 0 && height > 0,
+            old(words).len() == (width as nat) * (height as nat),
+            old(words).len() <= 4096,
+            column + 1 < old(curr_exp).len(),
+        ensures
+            final(words).len() == old(words).len(),
+            final(curr_exp).len() == old(curr_exp).len(),
+            result ==> (
+                Ok::<(), DecodeError>(()),
+                ht_compact_plane_view(width, height, final(words)@, final(reader), prev_exp@, final(curr_exp)@, *final(statistics)),
+            ) == crate::specs::ht_plane_sample(
+                ht_compact_plane_view(width, height, old(words)@, old(reader), prev_exp@, old(curr_exp)@, *old(statistics)),
+                quad, width, height, column as nat, completed_u, decoded_bitplanes, sample,
+            ),
+    )
+)]
+#[inline(always)]
+fn ht_compact_sample(
+    words: &mut [u64],
+    reader: &mut HtForwardMagSgnReader<'_>,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] prev_exp: &[u8],
+    curr_exp: &mut [u8],
+    statistics: &mut Tier1PassStatistics,
+    quad: HtQuadMetadata,
+    width: u16,
+    height: u16,
+    column: usize,
+    completed_u: u8,
+    decoded_bitplanes: u16,
+    sample: u8,
+) -> bool {
+    let Some(next_column) = column.checked_add(1) else {
+        return false;
+    };
+    let Some(x) = quad.x.checked_add(u16::from(sample >> 1)) else {
+        return false;
+    };
+    let Some(y) = quad.y.checked_add(u16::from(sample & 1)) else {
+        return false;
+    };
+    if x < width && y < height {
+        if statistics.scanned(1).is_err() {
+            return false;
+        }
+        if quad.significance & (1_u8 << sample) != 0 {
+            let embedded_bit = quad.embedded_bit_mask & (1_u8 << sample) != 0;
+            let embedded_value = quad.embedded_magnitude & (1_u8 << sample) != 0;
+            let embedded_sub = if embedded_bit { 1_u8 } else { 0_u8 };
+            if completed_u == 0
+                || completed_u > MAX_HT_MAGSGN_BITS
+                || decoded_bitplanes == 0
+                || decoded_bitplanes > MAX_TIER1_BITPLANES
+                || completed_u - embedded_sub > 64
+            {
+                return false;
+            }
+            let magnitude_bits = completed_u - embedded_sub;
+            let Ok((raw_word, negative, raw_exponent)) =
+                read_ht_payload_word(reader, magnitude_bits)
+            else {
+                return false;
+            };
+            let Some((value, sign, exponent)) = try_center_ht_u64(
+                raw_word,
+                negative,
+                raw_exponent,
+                magnitude_bits,
+                embedded_value,
+                decoded_bitplanes,
+            ) else {
+                return false;
+            };
+            if value > u64::from(u32::MAX) {
+                return false;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert((y as nat) * (width as nat) + (x as nat) < (width as nat) * (height as nat)) by (nonlinear_arith)
+                    requires x < width, y < height;
+            }
+            let idx = usize::from(y) * usize::from(width) + usize::from(x);
+            if words[idx] & HT_COMPACT_SIG != 0 {
+                return false;
+            }
+            let packed = value
+                | HT_COMPACT_EMPTY
+                | HT_COMPACT_SIG
+                | if sign { HT_COMPACT_NEG } else { 0_u64 };
+            #[cfg(verus_keep_ghost)]
+            proof_decl! {
+                let ghost before_words = words@;
+            }
+            words[idx] = packed;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                ht_compact_marked_coeff(value as u32, sign);
+                let before_plane = crate::specs::compact_plane(width as usize, height as usize, before_words);
+                let after_plane = crate::specs::compact_plane(width as usize, height as usize, words@);
+                let marked = crate::specs::tier1_mark_coefficient(
+                    before_plane, x, y, crate::specs::tier1_value_limbs(value as nat), value as nat, sign,
+                );
+                assert(marked.0.is_ok());
+                assert(after_plane.coefficients =~= marked.1.coefficients);
+                assert(after_plane == marked.1);
+            }
+            if statistics.decoded_symbols(1).is_err() {
+                return false;
+            }
+            if statistics.became_significant().is_err() {
+                return false;
+            }
+            if sample == 1 {
+                if curr_exp[column] < exponent {
+                    curr_exp[column] = exponent;
+                }
+            } else if sample == 3 {
+                curr_exp[next_column] = exponent;
+            }
+        }
+    }
+    true
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Compact HT quad step mirrors HtCleanupPlaneReconstruction::quad directly on u64 words."
+)]
+#[cfg_attr(
+    verus_keep_ghost,
+    verifier::spinoff_prover,
+    verus_spec(result =>
+        requires
+            width > 0 && height > 0,
+            old(words).len() == (width as nat) * (height as nat),
+            old(words).len() <= 4096,
+            0 < quads_per_row <= 32768,
+            column < quads_per_row,
+            old(prev_exp).len() == quads_per_row + 1,
+            old(curr_exp).len() == quads_per_row + 1,
+        ensures
+            final(words).len() == old(words).len(),
+            final(prev_exp).len() == quads_per_row + 1,
+            final(curr_exp).len() == quads_per_row + 1,
+            result ==> (
+                Ok::<(), DecodeError>(()),
+                ht_compact_plane_view(width, height, final(words)@, final(reader), final(prev_exp)@, final(curr_exp)@, *final(statistics)),
+            ) == crate::specs::ht_plane_quad(
+                ht_compact_plane_view(width, height, old(words)@, old(reader), old(prev_exp)@, old(curr_exp)@, *old(statistics)),
+                quad, width, height, maximum_u, decoded_bitplanes, quads_per_row as nat, column as nat,
+            ),
+    )
+)]
+#[inline]
+fn ht_compact_quad(
+    words: &mut [u64],
+    reader: &mut HtForwardMagSgnReader<'_>,
+    prev_exp: &mut [u8],
+    curr_exp: &mut [u8],
+    statistics: &mut Tier1PassStatistics,
+    quad: HtQuadMetadata,
+    width: u16,
+    height: u16,
+    maximum_u: u8,
+    decoded_bitplanes: u16,
+    quads_per_row: usize,
+    column: usize,
+) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost start = ht_compact_plane_view(width, height, words@, reader, prev_exp@, curr_exp@, *statistics);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        vstd::arithmetic::div_mod::lemma_small_mod(column as nat, quads_per_row as nat);
+    }
+    if column == 0 {
+        let mut ei = 0_usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant ei <= curr_exp.len(),
+                curr_exp.len() == quads_per_row + 1,
+                forall|k: int| 0 <= k < ei ==> curr_exp@[k] == 0u8,
+            decreases curr_exp.len() - ei,
+        ))]
+        while ei < curr_exp.len() {
+            curr_exp[ei] = 0;
+            ei += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(curr_exp@ =~= Seq::new(start.current.len(), |_i: int| 0u8));
+        }
+    }
+    let next_column = column + 1;
+    let completed_u = if quad.initial_row {
+        if quad.u_base > maximum_u {
+            return false;
+        }
+        quad.u_base
+    } else {
+        let Ok(u) = complete_ht_kappa(
+            quad.u_base,
+            quad.significance,
+            prev_exp[column],
+            prev_exp[next_column],
+            maximum_u,
+        ) else {
+            return false;
+        };
+        u
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost samples_start = ht_compact_plane_view(width, height, words@, reader, prev_exp@, curr_exp@, *statistics);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(crate::specs::ht_plane_samples);
+    }
+    if quad.significance == 0
+        && quad.x < width - 1
+        && quad.y < height - 1
+        && statistics.coefficients_scanned <= u32::MAX - 4
+    {
+        if statistics.scanned(4).is_err() {
+            return false;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert((0u8 >> 1u8) == 0u8 && (0u8 & 1u8) == 0u8
+                && (1u8 >> 1u8) == 0u8 && (1u8 & 1u8) == 1u8
+                && (2u8 >> 1u8) == 1u8 && (2u8 & 1u8) == 0u8
+                && (3u8 >> 1u8) == 1u8 && (3u8 & 1u8) == 1u8
+                && (0u8 & (1u8 << 0u8)) == 0 && (0u8 & (1u8 << 1u8)) == 0
+                && (0u8 & (1u8 << 2u8)) == 0 && (0u8 & (1u8 << 3u8)) == 0) by (bit_vector);
+            reveal_with_fuel(crate::specs::ht_plane_samples, 5);
+            let s1 = crate::specs::ht_plane_samples(samples_start, quad, width, height, column as nat, completed_u, decoded_bitplanes, 1);
+            let s2 = crate::specs::ht_plane_samples(samples_start, quad, width, height, column as nat, completed_u, decoded_bitplanes, 2);
+            let s3 = crate::specs::ht_plane_samples(samples_start, quad, width, height, column as nat, completed_u, decoded_bitplanes, 3);
+            let s4 = crate::specs::ht_plane_samples(samples_start, quad, width, height, column as nat, completed_u, decoded_bitplanes, 4);
+            assert(s1.0.is_ok() && s2.0.is_ok() && s3.0.is_ok() && s4.0.is_ok());
+            assert(s4.1 == ht_compact_plane_view(width, height, words@, reader, prev_exp@, curr_exp@, *statistics));
+        }
+    } else {
+        let mut sample = 0_u8;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant sample <= 4,
+                words.len() == (width as nat) * (height as nat),
+                words.len() <= 4096,
+                column < quads_per_row,
+                next_column == column + 1,
+                prev_exp.len() == quads_per_row + 1,
+                curr_exp.len() == quads_per_row + 1,
+                prev_exp@ == samples_start.previous,
+                crate::specs::ht_plane_quad(start, quad, width, height, maximum_u, decoded_bitplanes, quads_per_row as nat, column as nat)
+                    == crate::specs::ht_plane_quad_finish(
+                        crate::specs::ht_plane_samples(samples_start, quad, width, height, column as nat, completed_u, decoded_bitplanes, 4),
+                        quads_per_row as nat, column as nat,
+                    ),
+                (Ok::<(), DecodeError>(()), ht_compact_plane_view(width, height, words@, reader, prev_exp@, curr_exp@, *statistics))
+                    == crate::specs::ht_plane_samples(samples_start, quad, width, height, column as nat, completed_u, decoded_bitplanes, sample as nat),
+            decreases 4 - sample,
+        ))]
+        while sample < 4 {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                reveal_with_fuel(crate::specs::ht_plane_samples, 2);
+            }
+            if !ht_compact_sample(
+                words,
+                reader,
+                prev_exp,
+                curr_exp,
+                statistics,
+                quad,
+                width,
+                height,
+                column,
+                completed_u,
+                decoded_bitplanes,
+                sample,
+            ) {
+                return false;
+            }
+            sample += 1;
+        }
+    }
+    if next_column == quads_per_row {
+        let mut ci = 0_usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant ci <= prev_exp.len(),
+                prev_exp.len() == quads_per_row + 1,
+                curr_exp.len() == quads_per_row + 1,
+                forall|k: int| 0 <= k < ci ==> prev_exp@[k] == curr_exp@[k],
+            decreases prev_exp.len() - ci,
+        ))]
+        while ci < prev_exp.len() {
+            prev_exp[ci] = curr_exp[ci];
+            ci += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(prev_exp@ =~= curr_exp@);
+        }
+    }
+    true
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Direct compact HT cleanup scratch entry mirrors decode_compact_legacy_scratch."
+)]
+#[cfg_attr(
+    verus_keep_ghost,
+    verifier::spinoff_prover,
+    verus_spec(result =>
+        requires
+            width > 0 && height > 0,
+            (width as nat) * (height as nat) <= 4096,
+            significant_bitplanes > 0 && significant_bitplanes <= 31,
+            zero_bitplanes < significant_bitplanes,
+            ht_magnitude_bound > 0 && ht_magnitude_bound <= MAX_HT_MAGSGN_BITS,
+        ensures
+            result ==> ({
+                let work = crate::limits::resource_work_limit(limits);
+                let byte_limit = crate::limits::resource_code_block_byte_limit(limits);
+                let max_passes = (3 * ((significant_bitplanes - zero_bitplanes) as nat) - 2) as u32;
+                let max_u = crate::specs::part15_cleanup_u_bound(zero_bitplanes as nat, 0, ht_magnitude_bound as nat) as u8;
+                let empty = crate::specs::tier1_empty_plane(width, height).get_Ok_0();
+                let seg = crate::specs::ht_parse_block_segments(body@, None, byte_limit);
+                let prep = crate::specs::ht_cleanup_prepare(empty, seg.get_Ok_0().cleanup, max_passes, max_u, 0, work);
+                final(scratch).words.len() == (width as nat) * (height as nat)
+                    && seg.is_ok()
+                    && seg.get_Ok_0().refinement.is_none()
+                    && prep.is_ok()
+                    && prep.get_Ok_0().0 == crate::specs::compact_plane(width as usize, height as usize, final(scratch).words@)
+                    && prep.get_Ok_0().1 == crate::specs::compact_plane(width as usize, height as usize, final(scratch).words@)
+                    && prep.get_Ok_0().3 == (significant_bitplanes - zero_bitplanes) as u16
+            }),
+    )
+)]
+pub(crate) fn decode_compact_ht_cleanup_scratch(
+    width: u16,
+    height: u16,
+    significant_bitplanes: u16,
+    zero_bitplanes: u16,
+    ht_magnitude_bound: u8,
+    body: &[u8],
+    scratch: &mut HtCompactScratch,
+    limits: &ResourceLimits,
+) -> bool {
+    let eff_bp = significant_bitplanes - zero_bitplanes;
+    let bound_raw = u32::from(zero_bitplanes) + 2_u32;
+    let cap_limit = u32::from(ht_magnitude_bound) + 1_u32;
+    let maximum_u_u32 = if bound_raw <= cap_limit {
+        bound_raw
+    } else {
+        cap_limit
+    };
+    if maximum_u_u32 == 0 || maximum_u_u32 > u32::from(MAX_HT_MAGSGN_BITS) {
+        return false;
+    }
+    let maximum_u = maximum_u_u32 as u8;
+    let Ok(segments) = parse_ht_block_segments(body, None, limits) else {
+        return false;
+    };
+    let cleanup = segments.cleanup();
+    if !decode_ht_cleanup_segment_metadata_into(
+        cleanup,
+        width,
+        height,
+        maximum_u,
+        &mut scratch.quads,
+        &mut scratch.prev_patterns,
+        &mut scratch.curr_patterns,
+        limits,
+    ) {
+        return false;
+    }
+    let Ok(mut reader) =
+        ht_magsgn_from_input(cleanup.mag_sgn().bytes(), limits.maximum_work_units())
+    else {
+        return false;
+    };
+    let count = usize::from(width) * usize::from(height);
+    #[allow(
+        clippy::manual_div_ceil,
+        reason = "Direct (w + 1) / 2 matches Verus spec arithmetic without div_ceil specs."
+    )]
+    let quads_per_row = (usize::from(width) + 1) / 2;
+    let exponent_count = quads_per_row + 1;
+    scratch.words.clear();
+    if crate::allocation::reserve_additional(&mut scratch.words, count).is_err() {
+        return false;
+    }
+    let mut wi = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant wi <= count,
+            count == (width as nat) * (height as nat),
+            scratch.words.len() == wi,
+            forall|k: int| 0 <= k < wi ==> scratch.words@[k] == HT_COMPACT_EMPTY,
+        decreases count - wi,
+    ))]
+    while wi < count {
+        scratch.words.push(HT_COMPACT_EMPTY);
+        wi += 1;
+    }
+    scratch.prev_exponents.clear();
+    if crate::allocation::reserve_additional(&mut scratch.prev_exponents, exponent_count).is_err() {
+        return false;
+    }
+    scratch.curr_exponents.clear();
+    if crate::allocation::reserve_additional(&mut scratch.curr_exponents, exponent_count).is_err() {
+        return false;
+    }
+    let mut ei = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant ei <= exponent_count,
+            scratch.prev_exponents.len() == ei,
+            scratch.curr_exponents.len() == ei,
+            forall|k: int| 0 <= k < ei ==> scratch.prev_exponents@[k] == 0u8 && scratch.curr_exponents@[k] == 0u8,
+        decreases exponent_count - ei,
+    ))]
+    while ei < exponent_count {
+        scratch.prev_exponents.push(0);
+        scratch.curr_exponents.push(0);
+        ei += 1;
+    }
+    let mut statistics = ht_statistics_zero();
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost start = ht_compact_plane_view(
+            width, height, scratch.words@, &reader,
+            scratch.prev_exponents@, scratch.curr_exponents@, statistics,
+        );
+        let ghost meta = crate::specs::ht_cleanup_segment_metadata(
+            ht_cleanup_segment_view(&cleanup), width, height, maximum_u,
+            crate::limits::resource_work_limit(limits),
+        ).get_Ok_0();
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        ht_compact_empty_coeff();
+        let empty = crate::specs::tier1_empty_plane(width, height).get_Ok_0();
+        assert(start.output.coefficients =~= empty.coefficients);
+        assert(start.output == empty);
+        assert(start.previous =~= Seq::new(quads_per_row as nat + 1, |_i: int| 0u8));
+        assert(start.current =~= Seq::new(quads_per_row as nat + 1, |_i: int| 0u8));
+        reveal(crate::specs::ht_plane_quads);
+    }
+    let mut quad_index = 0_usize;
+    let mut column = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            quad_index <= scratch.quads.len(),
+            0 < quads_per_row <= 32768,
+            quads_per_row == (width as nat + 1) / 2,
+            column == (quad_index as nat) % (quads_per_row as nat),
+            column < quads_per_row,
+            scratch.words.len() == (width as nat) * (height as nat),
+            scratch.words.len() <= 4096,
+            scratch.prev_exponents.len() == quads_per_row + 1,
+            scratch.curr_exponents.len() == quads_per_row + 1,
+            meta.width == width && meta.height == height && meta.quads == scratch.quads@,
+            start.output == crate::specs::tier1_empty_plane(width, height).get_Ok_0(),
+            start.previous == Seq::new(quads_per_row as nat + 1, |_i: int| 0u8),
+            start.current == Seq::new(quads_per_row as nat + 1, |_i: int| 0u8),
+            crate::specs::ht_cleanup_plane(
+                start.output, ht_cleanup_segment_view(&cleanup), meta,
+                maximum_u, eff_bp, crate::limits::resource_work_limit(limits),
+            ) == crate::specs::ht_plane_output(crate::specs::ht_plane_quads(
+                start, scratch.quads@, width, height, maximum_u, eff_bp,
+                quads_per_row as nat, scratch.quads@.len(),
+            )),
+            (Ok::<(), DecodeError>(()), ht_compact_plane_view(
+                width, height, scratch.words@, &reader,
+                scratch.prev_exponents@, scratch.curr_exponents@, statistics,
+            )) == crate::specs::ht_plane_quads(
+                start, scratch.quads@, width, height, maximum_u, eff_bp,
+                quads_per_row as nat, quad_index as nat,
+            ),
+        decreases scratch.quads.len() - quad_index,
+    ))]
+    while quad_index < scratch.quads.len() {
+        #[cfg(all(feature = "cooperative-deadlines", not(verus_keep_ghost)))]
+        if crate::deadline::checkpoint_periodic(quad_index).is_err() {
+            return false;
+        }
+        let quad = scratch.quads[quad_index];
+        if !ht_compact_quad(
+            &mut scratch.words,
+            &mut reader,
+            &mut scratch.prev_exponents,
+            &mut scratch.curr_exponents,
+            &mut statistics,
+            quad,
+            width,
+            height,
+            maximum_u,
+            eff_bp,
+            quads_per_row,
+            column,
+        ) {
+            return false;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            vstd::arithmetic::div_mod::lemma_small_mod(column as nat, quads_per_row as nat);
+            reveal(crate::specs::ht_plane_quads);
+            assert((Ok::<(), DecodeError>(()), ht_compact_plane_view(
+                width, height, scratch.words@, &reader,
+                scratch.prev_exponents@, scratch.curr_exponents@, statistics,
+            )) == crate::specs::ht_plane_quads(
+                start, scratch.quads@, width, height, maximum_u, eff_bp,
+                quads_per_row as nat, quad_index as nat + 1,
+            ));
+        }
+        quad_index += 1;
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost prev_column = column; }
+        column += 1;
+        if column == quads_per_row {
+            column = 0;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let q = quads_per_row as nat;
+            vstd::arithmetic::div_mod::lemma_add_mod_noop((quad_index - 1) as int, 1int, q as int);
+            if q == 1 {
+                assert((quad_index as int) % 1 == 0) by (nonlinear_arith);
+            } else {
+                vstd::arithmetic::div_mod::lemma_small_mod(1nat, q);
+                if prev_column + 1 < quads_per_row {
+                    vstd::arithmetic::div_mod::lemma_small_mod((prev_column + 1) as nat, q);
+                } else {
+                    vstd::arithmetic::div_mod::lemma_mod_self_0(q);
+                }
+            }
+        }
+    }
+    if reader.finish().is_err() {
+        return false;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(((3 * (eff_bp as nat) - 2) + 2) / 3 == eff_bp as nat);
+    }
+    true
 }
 
 #[cfg(test)]

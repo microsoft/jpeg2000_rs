@@ -732,3 +732,313 @@ pub(super) fn decode_ht_cleanup_segment_metadata(
         mel_events: readers.mel_events,
     })
 }
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "The reusable metadata row helper mirrors decode_ht_metadata_row without per-row allocation."
+)]
+#[cfg_attr(
+    verus_keep_ghost,
+    verifier::spinoff_prover,
+    verus_spec(result =>
+        requires 0 < quads_per_row <= 32768, quad_row < 32768,
+            old(previous_patterns).len() == quads_per_row,
+            old(current_patterns).len() == quads_per_row,
+        ensures
+            final(previous_patterns).len() == quads_per_row,
+            final(current_patterns).len() == quads_per_row,
+            result ==> crate::specs::ht_metadata_row(
+                ht_metadata_row_view(old(readers), old(quads), old(previous_patterns), *old(significant_samples)),
+                quad_row as nat, width, height, maximum_u,
+            ) == (Ok::<(), DecodeError>(()), ht_metadata_row_view(final(readers), final(quads), final(previous_patterns), *final(significant_samples))),
+    )
+)]
+fn decode_ht_metadata_row_into(
+    readers: &mut HtCleanupReaders<'_>,
+    quads: &mut Vec<HtQuadMetadata>,
+    previous_patterns: &mut [u8],
+    current_patterns: &mut [u8],
+    significant_samples: &mut u16,
+    quads_per_row: usize,
+    quad_row: usize,
+    width: u16,
+    height: u16,
+    maximum_u: u8,
+) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost start = ht_metadata_row_view(readers, quads, previous_patterns, *significant_samples);
+        let ghost start_pair = crate::specs::ht_metadata_row_initial(start);
+    }
+    let initial = quad_row == 0;
+    let mut zi = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant zi <= quads_per_row,
+            current_patterns.len() == quads_per_row,
+            forall|k: int| 0 <= k < zi ==> current_patterns@[k] == 0u8,
+        decreases quads_per_row - zi,
+    ))]
+    while zi < quads_per_row {
+        current_patterns[zi] = 0;
+        zi += 1;
+    }
+    let mut left_context = 0_u8;
+    let mut pair = 0_usize;
+    let Some(plus_one) = quads_per_row.checked_add(1) else {
+        return false;
+    };
+    let mut pair_passes = plus_one / 2;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(current_patterns@ =~= Seq::new(quads_per_row as nat, |i: int| 0u8));
+        reveal_with_fuel(crate::specs::ht_metadata_pairs, 1);
+    }
+    #[cfg_attr(
+        verus_keep_ghost,
+        verus_spec(
+            invariant 0 < quads_per_row <= 32768, quad_row < 32768,
+                pair <= quads_per_row + 1, pair % 2 == 0,
+                pair + pair_passes * 2 >= quads_per_row,
+                pair + pair_passes * 2 <= quads_per_row + 1,
+                pair / 2 <= (quads_per_row + 1) / 2,
+                current_patterns.len() == quads_per_row,
+                previous_patterns.len() == quads_per_row,
+                start == ht_metadata_row_view(old(readers), old(quads), old(previous_patterns), *old(significant_samples)),
+                start.previous == previous_patterns@, start.previous.len() == quads_per_row,
+                start_pair == crate::specs::ht_metadata_row_initial(start),
+                initial == (quad_row == 0),
+                quads.len() == start.quads.len() + if pair <= quads_per_row { pair as int } else { quads_per_row as int },
+                crate::specs::ht_metadata_pairs(start_pair, start.previous, quad_row as nat,
+                    width, height, maximum_u, (pair / 2) as nat)
+                    == (Ok(()), ht_metadata_pair_view(readers, quads, current_patterns@, *significant_samples, left_context)),
+            decreases pair_passes,
+        )
+    )]
+    while pair < quads_per_row {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost before = ht_metadata_pair_view(readers, quads, current_patterns@, *significant_samples, left_context);
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert((pair / 2) * 2 == pair);
+            crate::proofs::production_impl::production_ht_metadata_pairs_step(start_pair, start.previous, quad_row as nat,
+                width, height, maximum_u, (pair / 2) as nat);
+        }
+        let result = decode_ht_metadata_pair(
+            readers,
+            quads,
+            current_patterns,
+            significant_samples,
+            &mut left_context,
+            previous_patterns,
+            quads_per_row,
+            pair,
+            quad_row,
+            width,
+            height,
+            maximum_u,
+            initial,
+        );
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(crate::specs::ht_metadata_pair(before, start.previous, pair as nat, quad_row as nat,
+                width, height, maximum_u, initial)
+                == (result, ht_metadata_pair_view(readers, quads, current_patterns@, *significant_samples, left_context)));
+        }
+        if result.is_err() {
+            return false;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(result == Ok(()));
+            assert(crate::specs::ht_metadata_pairs(start_pair, start.previous, quad_row as nat,
+                width, height, maximum_u, (pair / 2 + 1) as nat)
+                == (Ok(()), ht_metadata_pair_view(readers, quads, current_patterns@, *significant_samples, left_context)));
+        }
+        let Some(next_pair) = pair.checked_add(2) else {
+            return false;
+        };
+        let Some(next_passes) = pair_passes.checked_sub(1) else {
+            return false;
+        };
+        pair = next_pair;
+        pair_passes = next_passes;
+    }
+    let mut ci = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant ci <= quads_per_row,
+            previous_patterns.len() == quads_per_row,
+            current_patterns.len() == quads_per_row,
+            forall|k: int| 0 <= k < ci ==> previous_patterns@[k] == current_patterns@[k],
+        decreases quads_per_row - ci,
+    ))]
+    while ci < quads_per_row {
+        previous_patterns[ci] = current_patterns[ci];
+        ci += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(previous_patterns@ =~= current_patterns@);
+    }
+    true
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Reusable scratch vectors avoid per-code-block and per-row heap allocations."
+)]
+#[cfg_attr(
+    verus_keep_ghost,
+    verifier::spinoff_prover,
+    verus_spec(result =>
+        ensures result ==> ({
+            let out = crate::specs::ht_cleanup_segment_metadata(
+                ht_cleanup_segment_view(&cleanup), width, height, maximum_u,
+                crate::limits::resource_work_limit(limits),
+            );
+            out.is_ok()
+                && out.get_Ok_0().width == width
+                && out.get_Ok_0().height == height
+                && out.get_Ok_0().quads == final(quads)@
+        }),
+    )
+)]
+pub(super) fn decode_ht_cleanup_segment_metadata_into(
+    cleanup: HtCleanupSegment<'_>,
+    width: u16,
+    height: u16,
+    maximum_u: u8,
+    quads: &mut Vec<HtQuadMetadata>,
+    previous_patterns: &mut Vec<u8>,
+    current_patterns: &mut Vec<u8>,
+    limits: &ResourceLimits,
+) -> bool {
+    if width == 0 || height == 0 || maximum_u == 0 || maximum_u > MAX_HT_MAGSGN_BITS {
+        return false;
+    }
+    let Some(samples) = u32::from(width).checked_mul(u32::from(height)) else {
+        return false;
+    };
+    if samples > 4_096 {
+        return false;
+    }
+    let Some(w1) = usize::from(width).checked_add(1) else {
+        return false;
+    };
+    let Some(h1) = usize::from(height).checked_add(1) else {
+        return false;
+    };
+    let quads_per_row = w1 / 2;
+    let quad_rows = h1 / 2;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::proofs::spec_properties::ht_quad_count_is_bounded_by_samples(width as nat, height as nat);
+        assert(quads_per_row as nat * quad_rows as nat <= 4096);
+    }
+    let Some(quad_count) = quads_per_row.checked_mul(quad_rows) else {
+        return false;
+    };
+    let Ok(mut readers) = ht_cleanup_readers_from_inputs(
+        cleanup.mel().bytes(),
+        cleanup.vlc().bytes(),
+        limits.maximum_work_units(),
+    ) else {
+        return false;
+    };
+    quads.clear();
+    if crate::allocation::reserve_additional(quads, quad_count).is_err() {
+        return false;
+    }
+    previous_patterns.clear();
+    if crate::allocation::reserve_additional(previous_patterns, quads_per_row).is_err() {
+        return false;
+    }
+    current_patterns.clear();
+    if crate::allocation::reserve_additional(current_patterns, quads_per_row).is_err() {
+        return false;
+    }
+    let mut pi = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant pi <= quads_per_row,
+            previous_patterns.len() == pi,
+            current_patterns.len() == pi,
+            forall|k: int| 0 <= k < pi ==> previous_patterns@[k] == 0u8,
+        decreases quads_per_row - pi,
+    ))]
+    while pi < quads_per_row {
+        previous_patterns.push(0);
+        current_patterns.push(0);
+        pi += 1;
+    }
+    let mut significant_samples = 0_u16;
+    let mut quad_row = 0_usize;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost start = ht_metadata_row_view(&readers, quads, previous_patterns, significant_samples);
+        let ghost segment = ht_cleanup_segment_view(&cleanup);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(previous_patterns@ =~= Seq::new(quads_per_row as nat, |i: int| 0u8));
+        assert(quads@ =~= Seq::<HtQuadMetadata>::empty());
+        reveal_with_fuel(crate::specs::ht_metadata_rows, 1);
+    }
+    #[cfg_attr(
+        verus_keep_ghost,
+        verus_spec(
+            invariant quad_row <= quad_rows, 0 < quads_per_row <= 32768, 0 < quad_rows <= 32768,
+                width > 0, height > 0, 0 < maximum_u <= 75,
+                width as nat * height as nat <= 4096,
+                previous_patterns.len() == quads_per_row,
+                current_patterns.len() == quads_per_row,
+                quads_per_row as nat == (width as nat + 1) / 2,
+                quad_rows as nat == (height as nat + 1) / 2,
+                segment == ht_cleanup_segment_view(&cleanup),
+                crate::specs::ht_cleanup_readers_initial(segment.mel.bytes,
+                    segment.vlc.bytes, crate::limits::resource_work_limit(limits)) == Ok(start.readers),
+                start.quads == Seq::<HtQuadMetadata>::empty(), start.significant == 0,
+                start.previous == Seq::new(quads_per_row as nat, |i: int| 0u8),
+                crate::specs::ht_metadata_rows(start, width, height, maximum_u, quad_row as nat)
+                    == (Ok(()), ht_metadata_row_view(&readers, quads, previous_patterns, significant_samples)),
+            decreases quad_rows - quad_row,
+        )
+    )]
+    while quad_row < quad_rows {
+        #[cfg(all(feature = "cooperative-deadlines", not(verus_keep_ghost)))]
+        if crate::deadline::checkpoint().is_err() {
+            return false;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            crate::proofs::production_impl::production_ht_metadata_rows_step(start, width, height, maximum_u, quad_row as nat);
+        }
+        if !decode_ht_metadata_row_into(
+            &mut readers,
+            quads,
+            previous_patterns,
+            current_patterns,
+            &mut significant_samples,
+            quads_per_row,
+            quad_row,
+            width,
+            height,
+            maximum_u,
+        ) {
+            return false;
+        }
+        let Some(next_row) = quad_row.checked_add(1) else {
+            return false;
+        };
+        quad_row = next_row;
+    }
+    if readers.finish().is_err() {
+        return false;
+    }
+    if u32::try_from(readers.mel.bits_read()).is_err()
+        || u32::try_from(readers.vlc.bits_read()).is_err()
+    {
+        return false;
+    }
+    true
+}
