@@ -619,7 +619,7 @@ fn interleave_i32(low: &[i32], high: &[i32], out: &mut [i32], low_first: bool) {
     requires
         lw + hw == old(row).len(),
         old(row).len() >= 2,
-        lw == if low_first { old(row).len() / 2 + old(row).len() % 2 } else { old(row).len() / 2 },
+        lw == if low_first { (old(row).len() / 2 + old(row).len() % 2) as int } else { (old(row).len() / 2) as int },
         l_buf.len() == lw,
         h_buf.len() == hw,
     ensures
@@ -726,7 +726,7 @@ fn dwt_row_9_7_i32(
     requires
         lw + hw == old(row).len(),
         old(row).len() >= 2,
-        lw == if low_first { old(row).len() / 2 + old(row).len() % 2 } else { old(row).len() / 2 },
+        lw == if low_first { (old(row).len() / 2 + old(row).len() % 2) as int } else { (old(row).len() / 2) as int },
         l_buf.len() == lw,
         h_buf.len() == hw,
     ensures
