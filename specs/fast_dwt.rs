@@ -52,7 +52,7 @@ pub(crate) proof fn fast_dwt_region_frame_outside(
         forall|r: int, c: int|
             0 <= r && 0 <= c < stride && (r * (stride as int) + c) < before.len()
                 && (r >= mod_h || c >= mod_w) ==>
-                after[r * (stride as int) + c] == before[r * (stride as int) + c],
+                #[trigger] after[r * (stride as int) + c] == before[r * (stride as int) + c],
     ensures
         fast_dwt_region(after, stride, x0, y0, w, h) == fast_dwt_region(before, stride, x0, y0, w, h),
         fast_dwt_region_zero(before, stride, x0, y0, w, h) ==> fast_dwt_region_zero(after, stride, x0, y0, w, h),
@@ -112,13 +112,53 @@ pub(crate) proof fn fast_dwt_q16_mul_bound(value: i64, factor: i64, in_bound: i6
     let adj = (prod + 32768) as i64;
     let lo = (-(out_bound as int) * 65536) as i64;
     let hi = ((out_bound as int) * 65536 + 65535) as i64;
-    assert(lo <= adj && adj <= hi);
+    assert(lo as int == -(out_bound as int) * 65536
+        && hi as int == (out_bound as int) * 65536 + 65535
+        && adj as int == prod + 32768
+        && lo <= adj && adj <= hi) by(nonlinear_arith)
+        requires 0 <= out_bound <= 1_000_000_000i64,
+            0 <= in_bound <= 600_000_000i64,
+            0 <= abs_f <= 110_000,
+            -(in_bound as int) * abs_f <= prod <= (in_bound as int) * abs_f,
+            (in_bound as int) * abs_f + 32768 <= (out_bound as int) * 65536 + 65535,
+            adj == (prod + 32768) as i64,
+            lo == (-(out_bound as int) * 65536) as i64,
+            hi == ((out_bound as int) * 65536 + 65535) as i64;
     assert((lo >> 16i64) <= (adj >> 16i64) && (adj >> 16i64) <= (hi >> 16i64)) by(bit_vector)
         requires lo <= adj <= hi;
     assert((lo >> 16i64) == -out_bound && (hi >> 16i64) == out_bound) by(bit_vector)
         requires 0 <= out_bound <= 1_000_000_000i64,
             lo == (-(out_bound as int) * 65536) as i64,
             hi == ((out_bound as int) * 65536 + 65535) as i64;
+}
+
+#[verifier::spinoff_prover]
+pub(crate) proof fn fast_dwt_5_3_update_bound(a: i32, b: i32)
+    requires
+        -134_217_728i32 <= a <= 134_217_728i32,
+        -134_217_728i32 <= b <= 134_217_728i32,
+    ensures
+        i32::MIN <= (a as int) + (b as int) <= i32::MAX,
+        i32::MIN <= (a as int) + (b as int) + 2 <= i32::MAX,
+        -75_000_000i32 <= ((((a as int) + (b as int) + 2) as i32) >> 2i32) <= 75_000_000i32,
+{
+    let sum = ((a as int) + (b as int) + 2) as i32;
+    assert(-75_000_000i32 <= (sum >> 2i32) <= 75_000_000i32) by(bit_vector)
+        requires -268_435_456i32 <= sum <= 268_435_458i32;
+}
+
+#[verifier::spinoff_prover]
+pub(crate) proof fn fast_dwt_5_3_predict_bound(a: i32, b: i32)
+    requires
+        -210_000_000i32 <= a <= 210_000_000i32,
+        -210_000_000i32 <= b <= 210_000_000i32,
+    ensures
+        i32::MIN <= (a as int) + (b as int) <= i32::MAX,
+        -210_000_000i32 <= ((((a as int) + (b as int)) as i32) >> 1i32) <= 210_000_000i32,
+{
+    let sum = ((a as int) + (b as int)) as i32;
+    assert(-210_000_000i32 <= (sum >> 1i32) <= 210_000_000i32) by(bit_vector)
+        requires -420_000_000i32 <= sum <= 420_000_000i32;
 }
 
 #[verifier::spinoff_prover]
@@ -195,7 +235,7 @@ pub(crate) open spec fn fast_dwt_interleave_i32(low: Seq<i32>, high: Seq<i32>, l
 pub(crate) proof fn fast_dwt_interleave_matches(low: Seq<i32>, high: Seq<i32>, low_first: bool)
     requires
         low.len() + high.len() <= usize::MAX,
-        low.len() == part1_low_count((low.len() + high.len()) as u32, low_first) as nat,
+        low.len() == if low_first { (low.len() + high.len()) / 2 + (low.len() + high.len()) % 2 } else { (low.len() + high.len()) / 2 },
     ensures
         part1_interleaved(
             low.map_values(|v: i32| v as i64),
@@ -220,7 +260,7 @@ pub(crate) proof fn fast_dwt_5_3_update_step(
     requires
         l0.len() + h0.len() >= 2,
         l0.len() + h0.len() <= usize::MAX,
-        l0.len() == part1_low_count((l0.len() + h0.len()) as u32, low_first) as nat,
+        l0.len() == if low_first { (l0.len() + h0.len()) / 2 + (l0.len() + h0.len()) % 2 } else { (l0.len() + h0.len()) / 2 },
         l1.len() == l0.len(),
         forall|i: int| 0 <= i < l0.len() ==> -134_217_728i32 <= #[trigger] l0[i] <= 134_217_728i32,
         forall|i: int| 0 <= i < h0.len() ==> -134_217_728i32 <= #[trigger] h0[i] <= 134_217_728i32,
@@ -255,6 +295,8 @@ pub(crate) proof fn fast_dwt_5_3_update_step(
             let i = k / 2;
             let li = if k == 0 { 1int } else { k - 1 };
             let ri = if k + 1 < n { k + 1 } else { k - 1 };
+            assert(0 <= i < l0.len() && 0 <= li / 2 < h0.len() && 0 <= ri / 2 < h0.len());
+            assert(s0[k] == l0[i] as i64 && s0[li] == h0[li / 2] as i64 && s0[ri] == h0[ri / 2] as i64);
             let left = s0[li];
             let right = s0[ri];
             let sum32 = ((left as int) + (right as int) + 2) as i32;
@@ -280,7 +322,7 @@ pub(crate) proof fn fast_dwt_5_3_predict_step(
     requires
         l1.len() + h0.len() >= 2,
         l1.len() + h0.len() <= usize::MAX,
-        l1.len() == part1_low_count((l1.len() + h0.len()) as u32, low_first) as nat,
+        l1.len() == if low_first { (l1.len() + h0.len()) / 2 + (l1.len() + h0.len()) % 2 } else { (l1.len() + h0.len()) / 2 },
         h1.len() == h0.len(),
         forall|i: int| 0 <= i < l1.len() ==> -210_000_000i32 <= #[trigger] l1[i] <= 210_000_000i32,
         forall|i: int| 0 <= i < h0.len() ==> -134_217_728i32 <= #[trigger] h0[i] <= 134_217_728i32,
@@ -315,6 +357,8 @@ pub(crate) proof fn fast_dwt_5_3_predict_step(
             let i = k / 2;
             let li = if k == 0 { 1int } else { k - 1 };
             let ri = if k + 1 < n { k + 1 } else { k - 1 };
+            assert(0 <= i < h0.len() && 0 <= li / 2 < l1.len() && 0 <= ri / 2 < l1.len());
+            assert(s1[k] == h0[i] as i64 && s1[li] == l1[li / 2] as i64 && s1[ri] == l1[ri / 2] as i64);
             let left = s1[li];
             let right = s1[ri];
             let sum32 = ((left as int) + (right as int)) as i32;
@@ -341,7 +385,7 @@ pub(crate) proof fn fast_dwt_9_7_scale_steps(
     requires
         l_in.len() + h_in.len() >= 2,
         l_in.len() + h_in.len() <= usize::MAX,
-        l_in.len() == part1_low_count((l_in.len() + h_in.len()) as u32, low_first) as nat,
+        l_in.len() == if low_first { (l_in.len() + h_in.len()) / 2 + (l_in.len() + h_in.len()) % 2 } else { (l_in.len() + h_in.len()) / 2 },
         l_sc.len() == l_in.len(),
         h_sc.len() == h_in.len(),
         forall|i: int| 0 <= i < l_in.len() ==>
@@ -382,6 +426,8 @@ pub(crate) proof fn fast_dwt_9_7_scale_steps(
         s1[k] == s0[k]
     } by {
         if (k % 2 == 0) == low_first {
+            assert(0 <= k / 2 < l_in.len());
+            assert(s0[k] == l_in[k / 2] as i64 && s1[k] == l_sc[k / 2] as i64);
             fast_dwt_q16_mul_bound(l_in[k / 2] as i64, 80621i64, 67_108_864i64, 83_000_000i64);
         }
     }
@@ -393,6 +439,8 @@ pub(crate) proof fn fast_dwt_9_7_scale_steps(
         s2[k] == s1[k]
     } by {
         if (k % 2 == 0) == !low_first {
+            assert(0 <= k / 2 < h_in.len());
+            assert(s1[k] == h_in[k / 2] as i64 && s2[k] == h_sc[k / 2] as i64);
             fast_dwt_q16_mul_bound(h_in[k / 2] as i64, 53274i64, 67_108_864i64, 55_000_000i64);
         }
     }
@@ -417,7 +465,7 @@ pub(crate) proof fn fast_dwt_9_7_lift_step(
     requires
         l_cur.len() + h_cur.len() >= 2,
         l_cur.len() + h_cur.len() <= usize::MAX,
-        l_cur.len() == part1_low_count((l_cur.len() + h_cur.len()) as u32, low_first) as nat,
+        l_cur.len() == if low_first { (l_cur.len() + h_cur.len()) / 2 + (l_cur.len() + h_cur.len()) % 2 } else { (l_cur.len() + h_cur.len()) / 2 },
         l_next.len() == l_cur.len(),
         h_next.len() == h_cur.len(),
         0 <= target_bound <= 300_000_000i64,
@@ -499,8 +547,18 @@ pub(crate) proof fn fast_dwt_9_7_lift_step(
     assert forall|k: int| 0 <= k < n implies
         part1_lifting_sample(s0, k as nat, target_even, 2, factor) == Ok::<i64, crate::DecodeError>(s1[k]) by {
         if (k % 2 == 0) == target_even {
+            let i = k / 2;
             let li = if k == 0 { 1int } else { k - 1 };
             let ri = if k + 1 < n { k + 1 } else { k - 1 };
+            if update_low {
+                assert(0 <= i < l_cur.len() && 0 <= li / 2 < h_cur.len() && 0 <= ri / 2 < h_cur.len());
+                assert(s0[k] == l_cur[i] as i64 && s0[li] == h_cur[li / 2] as i64 && s0[ri] == h_cur[ri / 2] as i64);
+                assert(s1[k] == l_next[i] as i64);
+            } else {
+                assert(0 <= i < h_cur.len() && 0 <= li / 2 < l_cur.len() && 0 <= ri / 2 < l_cur.len());
+                assert(s0[k] == h_cur[i] as i64 && s0[li] == l_cur[li / 2] as i64 && s0[ri] == l_cur[ri / 2] as i64);
+                assert(s1[k] == h_next[i] as i64);
+            }
             let sum = (s0[li] as int + s0[ri] as int) as i64;
             fast_dwt_q16_mul_bound(sum, factor, (2 * src_bound) as i64, delta_bound);
         }
@@ -531,11 +589,10 @@ pub(crate) proof fn fast_dwt_horizontal_prefix_from_rows(
         forall|r: int| 0 <= r < y ==> {
             let lw = low.0 as int;
             let hw = high.0 as int;
-            let w = lw + hw;
             let lr = low.2.subrange(r * lw, (r + 1) * lw);
             let hr = high.2.subrange(r * hw, (r + 1) * hw);
             part1_inverse_sequence(lr, hr, low_first, irreversible)
-                == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] out.subrange(r * w, (r + 1) * w))
+                == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] out.subrange(r * (low.0 as int + high.0 as int), (r + 1) * (low.0 as int + high.0 as int)))
         },
     ensures
         part1_horizontal_prefix(low, high, low_first, irreversible, y)
@@ -645,6 +702,10 @@ proof fn fast_dwt_store_column_eq(
     }
 }
 
+pub open spec fn fast_dwt_col_seq(samples: Seq<i64>, stride: nat, height: nat, x: int) -> Seq<i64> {
+    Seq::new(height, |r: int| samples[r * (stride as int) + x])
+}
+
 #[verifier::spinoff_prover]
 pub(crate) proof fn fast_dwt_vertical_prefix_from_columns(
     low: Part1WaveletBand,
@@ -665,11 +726,12 @@ pub(crate) proof fn fast_dwt_vertical_prefix_from_columns(
         high.2.len() == (high.0 as nat) * (high.1 as nat),
         out.len() == (low.0 as nat) * (height as nat),
         forall|x: int| 0 <= x < count ==> {
-            let lcol = Seq::new(low.1 as nat, |r: int| low.2[r * (low.0 as int) + x]);
-            let hcol = Seq::new(high.1 as nat, |r: int| high.2[r * (high.0 as int) + x]);
-            let ocol = Seq::new(height as nat, |r: int| out[r * (low.0 as int) + x]);
-            #[trigger] part1_inverse_sequence(lcol, hcol, low_first, irreversible)
-                == Ok::<Seq<i64>, crate::DecodeError>(ocol)
+            part1_inverse_sequence(
+                fast_dwt_col_seq(low.2, low.0 as nat, low.1 as nat, x),
+                fast_dwt_col_seq(high.2, high.0 as nat, high.1 as nat, x),
+                low_first,
+                irreversible,
+            ) == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] fast_dwt_col_seq(out, low.0 as nat, height as nat, x))
         },
     ensures
         part1_vertical_prefix(low, high, height, low_first, irreversible, out.len() as usize, count)
@@ -693,9 +755,9 @@ pub(crate) proof fn fast_dwt_vertical_prefix_from_columns(
             requires low.0 == high.0, low.1 <= height, high.1 <= height;
         fast_dwt_collect_column_eq(low, prev as u32, low.1 as nat);
         fast_dwt_collect_column_eq(high, prev as u32, high.1 as nat);
-        let lcol = Seq::new(low.1 as nat, |r: int| low.2[r * w + prev as int]);
-        let hcol = Seq::new(high.1 as nat, |r: int| high.2[r * w + prev as int]);
-        let ocol = Seq::new(height as nat, |r: int| out[r * w + prev as int]);
+        let lcol = fast_dwt_col_seq(low.2, low.0 as nat, low.1 as nat, prev as int);
+        let hcol = fast_dwt_col_seq(high.2, high.0 as nat, high.1 as nat, prev as int);
+        let ocol = fast_dwt_col_seq(out, low.0 as nat, height as nat, prev as int);
         assert(part1_inverse_sequence(lcol, hcol, low_first, irreversible) == Ok::<Seq<i64>, crate::DecodeError>(ocol));
         let prev_buf = Seq::new(out.len(), |idx: int| {
             let c = idx % w;
@@ -841,21 +903,19 @@ pub(crate) proof fn fast_dwt_all_zero_level(
     fast_dwt_horizontal_prefix_from_rows(lv.2, lv.3, lv.6, irreversible, z_high, hh);
     assert(z_high.subrange(0, (w * hh) as int) =~= z_high);
     assert forall|x: int| 0 <= x < w implies {
-        let lcol = Seq::new(lh, |r: int| z_low[r * (w as int) + x]);
-        let hcol = Seq::new(hh, |r: int| z_high[r * (w as int) + x]);
-        let ocol = Seq::new(h, |r: int| z_out[r * (w as int) + x]);
-        #[trigger] part1_inverse_sequence(lcol, hcol, lv.7, irreversible)
-            == Ok::<Seq<i64>, crate::DecodeError>(ocol)
+        part1_inverse_sequence(
+            fast_dwt_col_seq(z_low, w, lh, x),
+            fast_dwt_col_seq(z_high, w, hh, x),
+            lv.7,
+            irreversible,
+        ) == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] fast_dwt_col_seq(z_out, w, h, x))
     } by {
         let l32 = Seq::new(lh, |_i: int| 0i32);
         let h32 = Seq::new(hh, |_i: int| 0i32);
-        let lcol = Seq::new(lh, |r: int| z_low[r * (w as int) + x]);
-        let hcol = Seq::new(hh, |r: int| z_high[r * (w as int) + x]);
-        let ocol = Seq::new(h, |r: int| z_out[r * (w as int) + x]);
-        assert(lcol =~= l32.map_values(|v: i32| v as i64));
-        assert(hcol =~= h32.map_values(|v: i32| v as i64));
+        assert(fast_dwt_col_seq(z_low, w, lh, x) =~= l32.map_values(|v: i32| v as i64));
+        assert(fast_dwt_col_seq(z_high, w, hh, x) =~= h32.map_values(|v: i32| v as i64));
         fast_dwt_zero_1d(l32, h32, lv.7, irreversible);
-        assert(ocol =~= Seq::new(h, |_i: int| 0i64));
+        assert(fast_dwt_col_seq(z_out, w, h, x) =~= Seq::new(h, |_i: int| 0i64));
     }
     fast_dwt_vertical_prefix_from_columns((lv.4, lv.0.1, z_low), (lv.4, lv.2.1, z_high), lv.5, lv.7, irreversible, z_out, w);
     assert(Seq::new(out_len as nat, |idx: int| if (idx % (w as int)) < w { z_out[idx] } else { 0i64 }) =~= z_out);
@@ -865,7 +925,7 @@ pub(crate) proof fn fast_dwt_all_zero_level(
 pub(crate) proof fn fast_dwt_zero_1d(l32: Seq<i32>, h32: Seq<i32>, low_first: bool, irreversible: bool)
     requires
         l32.len() + h32.len() <= usize::MAX,
-        l32.len() == part1_low_count((l32.len() + h32.len()) as u32, low_first) as nat,
+        l32.len() == if low_first { (l32.len() + h32.len()) / 2 + (l32.len() + h32.len()) % 2 } else { (l32.len() + h32.len()) / 2 },
         forall|i: int| 0 <= i < l32.len() ==> #[trigger] l32[i] == 0i32,
         forall|i: int| 0 <= i < h32.len() ==> #[trigger] h32[i] == 0i32,
     ensures
@@ -886,6 +946,9 @@ pub(crate) proof fn fast_dwt_zero_1d(l32: Seq<i32>, h32: Seq<i32>, low_first: bo
     } else if n == 1 {
         if !low_first {
             assert(zeros.update(0, zeros[0] >> 1i64) =~= zeros);
+        } else if !irreversible {
+            reveal_with_fuel(part1_lifting_prefix, 2);
+            assert(zeros.update(0, zeros[0]) =~= zeros);
         }
     } else if irreversible {
         fast_dwt_9_7_scale_steps(l32, h32, l32, h32, low_first);
@@ -918,17 +981,18 @@ pub(crate) proof fn fast_dwt_fused_rows_closed_form(
         band.4.len() == (band.0 as int) * (band.1 as int),
         count * (width as int) <= source.len(),
     ensures
-        ({
-            let out = part2_fused_rows(band, source, width, x, y, count);
-            out.0 == band.0 && out.1 == band.1 && out.2 == band.2
-                && out.3.len() == band.3.len() && out.4.len() == band.4.len()
-                && (forall|r: int, c: int| 0 <= r < band.1 && 0 <= c < band.0 ==> {
-                    let idx = r * (band.0 as int) + c;
-                    let inside = y as int <= r && r < y as int + count && x as int <= c && c < x as int + width as int;
-                    #[trigger] out.3[idx] == if inside { source[(r - y as int) * (width as int) + (c - x as int)] } else { band.3[idx] }
-                        && out.4[idx] == if inside { true } else { band.4[idx] }
-                })
-        }),
+        part2_fused_rows(band, source, width, x, y, count).0 == band.0
+            && part2_fused_rows(band, source, width, x, y, count).1 == band.1
+            && part2_fused_rows(band, source, width, x, y, count).2 == band.2
+            && part2_fused_rows(band, source, width, x, y, count).3.len() == band.3.len()
+            && part2_fused_rows(band, source, width, x, y, count).4.len() == band.4.len()
+            && (forall|r: int, c: int| 0 <= r < band.1 && 0 <= c < band.0 ==> {
+                let inside = y as int <= r && r < y as int + count && x as int <= c && c < x as int + width as int;
+                #[trigger] part2_fused_rows(band, source, width, x, y, count).3[r * (band.0 as int) + c]
+                    == if inside { source[(r - y as int) * (width as int) + (c - x as int)] } else { band.3[r * (band.0 as int) + c] }
+                    && part2_fused_rows(band, source, width, x, y, count).4[r * (band.0 as int) + c]
+                    == if inside { true } else { band.4[r * (band.0 as int) + c] }
+            }),
     decreases count,
 {
     if count == 0 {

@@ -1,8 +1,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(crate) const MAX_5_3_1D_INPUT: i32 = 1_i32 << 27;
-pub(crate) const MAX_9_7_1D_INPUT: i32 = 1_i32 << 26;
+pub(crate) const MAX_5_3_1D_INPUT: i32 = 134_217_728;
+pub(crate) const MAX_9_7_1D_INPUT: i32 = 67_108_864;
 const STRIP_WIDTH: usize = 64;
 
 const K_LOW: i64 = 80_621;
@@ -67,7 +67,7 @@ fn copy_checked_i32(src: &[i32], dst: &mut [i32], bound: i32) -> bool {
         invariant
             i <= n,
             n == src.len(),
-            dst.len() == n,
+            dst.len() == n && old(dst).len() == n,
             neg_bound == -bound,
             forall|k: int| 0 <= k < i ==> dst@[k] == src@[k] && -bound <= #[trigger] src@[k] <= bound,
         decreases n - i,
@@ -107,7 +107,7 @@ fn copy_scale_checked_9_7(src: &[i32], dst: &mut [i32], factor: i64) -> bool {
         invariant
             i <= n,
             n == src.len(),
-            dst.len() == n,
+            dst.len() == n && old(dst).len() == n,
             factor == K_LOW || factor == K_HIGH,
             forall|k: int| 0 <= k < i ==>
                 -MAX_9_7_1D_INPUT <= #[trigger] src@[k] <= MAX_9_7_1D_INPUT
@@ -181,10 +181,11 @@ fn lift_5_3_update_1d(target: &mut [i32], src: &[i32], target_first: bool) {
             invariant
                 1 <= i && i <= mid_end,
                 mid_end == if tn < sn { tn } else { sn },
-                tn == target.len() && sn == src.len(),
+                tn == target.len() && tn == old(target).len() && sn == src.len(),
+                tn == sn || tn == sn + 1,
                 target_first,
                 forall|k: int| 0 <= k < sn ==> -134_217_728i32 <= #[trigger] src[k] <= 134_217_728i32,
-                forall|k: int| i <= k < tn ==> target@[k] == old(target)@[k] && -134_217_728i32 <= #[trigger] old(target)@[k] <= 134_217_728i32,
+                forall|k: int| i <= k < tn ==> #[trigger] target@[k] == old(target)@[k] && -134_217_728i32 <= old(target)@[k] <= 134_217_728i32,
                 forall|k: int| 0 <= k < i ==> {
                     let left = if k == 0 { src[0] } else { src[k - 1] };
                     let right = if k < sn { src[k] } else { src[sn - 1] };
@@ -198,6 +199,7 @@ fn lift_5_3_update_1d(target: &mut [i32], src: &[i32], target_first: bool) {
             let b = src[i];
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(target@[i as int] == old(target)@[i as int]);
                 let sum = (a as int + b as int + 2) as i32;
                 assert(-75_000_000i32 <= (sum >> 2i32) <= 75_000_000i32) by(bit_vector)
                     requires -300_000_000i32 <= sum <= 300_000_000i32;
@@ -209,6 +211,7 @@ fn lift_5_3_update_1d(target: &mut [i32], src: &[i32], target_first: bool) {
             let sl = src[sn - 1];
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(target@[(tn - 1) as int] == old(target)@[(tn - 1) as int]);
                 let sum = (sl as int + sl as int + 2) as i32;
                 assert(-75_000_000i32 <= (sum >> 2i32) <= 75_000_000i32) by(bit_vector)
                     requires -300_000_000i32 <= sum <= 300_000_000i32;
@@ -222,10 +225,11 @@ fn lift_5_3_update_1d(target: &mut [i32], src: &[i32], target_first: bool) {
             invariant
                 i <= mid_end,
                 mid_end == if tn < sn - 1 { tn as int } else { sn - 1 },
-                tn == target.len() && sn == src.len(),
+                tn == target.len() && tn == old(target).len() && sn == src.len(),
+                tn == sn || tn + 1 == sn,
                 !target_first,
                 forall|k: int| 0 <= k < sn ==> -134_217_728i32 <= #[trigger] src[k] <= 134_217_728i32,
-                forall|k: int| i <= k < tn ==> target@[k] == old(target)@[k] && -134_217_728i32 <= #[trigger] old(target)@[k] <= 134_217_728i32,
+                forall|k: int| i <= k < tn ==> #[trigger] target@[k] == old(target)@[k] && -134_217_728i32 <= old(target)@[k] <= 134_217_728i32,
                 forall|k: int| 0 <= k < i ==> {
                     let left = src[k];
                     let right = if k + 1 < sn { src[k + 1] } else { src[sn - 1] };
@@ -239,6 +243,7 @@ fn lift_5_3_update_1d(target: &mut [i32], src: &[i32], target_first: bool) {
             let b = src[i + 1];
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(target@[i as int] == old(target)@[i as int]);
                 let sum = (a as int + b as int + 2) as i32;
                 assert(-75_000_000i32 <= (sum >> 2i32) <= 75_000_000i32) by(bit_vector)
                     requires -300_000_000i32 <= sum <= 300_000_000i32;
@@ -250,6 +255,7 @@ fn lift_5_3_update_1d(target: &mut [i32], src: &[i32], target_first: bool) {
             let sl = src[sn - 1];
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(target@[(tn - 1) as int] == old(target)@[(tn - 1) as int]);
                 let sum = (sl as int + sl as int + 2) as i32;
                 assert(-75_000_000i32 <= (sum >> 2i32) <= 75_000_000i32) by(bit_vector)
                     requires -300_000_000i32 <= sum <= 300_000_000i32;
@@ -298,10 +304,11 @@ fn lift_5_3_predict_1d(target: &mut [i32], src: &[i32], low_first: bool) {
             invariant
                 i <= mid_end,
                 mid_end == if tn < sn - 1 { tn as int } else { sn - 1 },
-                tn == target.len() && sn == src.len(),
+                tn == target.len() && tn == old(target).len() && sn == src.len(),
+                tn == sn || tn + 1 == sn,
                 low_first,
                 forall|k: int| 0 <= k < sn ==> -210_000_000i32 <= #[trigger] src[k] <= 210_000_000i32,
-                forall|k: int| i <= k < tn ==> target@[k] == old(target)@[k] && -134_217_728i32 <= #[trigger] old(target)@[k] <= 134_217_728i32,
+                forall|k: int| i <= k < tn ==> #[trigger] target@[k] == old(target)@[k] && -134_217_728i32 <= old(target)@[k] <= 134_217_728i32,
                 forall|k: int| 0 <= k < i ==> {
                     let left = src[k];
                     let right = if k + 1 < sn { src[k + 1] } else { src[sn - 1] };
@@ -315,6 +322,7 @@ fn lift_5_3_predict_1d(target: &mut [i32], src: &[i32], low_first: bool) {
             let b = src[i + 1];
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(target@[i as int] == old(target)@[i as int]);
                 let sum = (a as int + b as int) as i32;
                 assert(-210_000_000i32 <= (sum >> 1i32) <= 210_000_000i32) by(bit_vector)
                     requires -420_000_000i32 <= sum <= 420_000_000i32;
@@ -326,6 +334,7 @@ fn lift_5_3_predict_1d(target: &mut [i32], src: &[i32], low_first: bool) {
             let sl = src[sn - 1];
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(target@[(tn - 1) as int] == old(target)@[(tn - 1) as int]);
                 let sum = (sl as int + sl as int) as i32;
                 assert(-210_000_000i32 <= (sum >> 1i32) <= 210_000_000i32) by(bit_vector)
                     requires -420_000_000i32 <= sum <= 420_000_000i32;
@@ -347,10 +356,11 @@ fn lift_5_3_predict_1d(target: &mut [i32], src: &[i32], low_first: bool) {
             invariant
                 1 <= i && i <= mid_end,
                 mid_end == if tn < sn { tn } else { sn },
-                tn == target.len() && sn == src.len(),
+                tn == target.len() && tn == old(target).len() && sn == src.len(),
+                tn == sn || tn == sn + 1,
                 !low_first,
                 forall|k: int| 0 <= k < sn ==> -210_000_000i32 <= #[trigger] src[k] <= 210_000_000i32,
-                forall|k: int| i <= k < tn ==> target@[k] == old(target)@[k] && -134_217_728i32 <= #[trigger] old(target)@[k] <= 134_217_728i32,
+                forall|k: int| i <= k < tn ==> #[trigger] target@[k] == old(target)@[k] && -134_217_728i32 <= old(target)@[k] <= 134_217_728i32,
                 forall|k: int| 0 <= k < i ==> {
                     let left = if k == 0 { src[0] } else { src[k - 1] };
                     let right = if k < sn { src[k] } else { src[sn - 1] };
@@ -364,6 +374,7 @@ fn lift_5_3_predict_1d(target: &mut [i32], src: &[i32], low_first: bool) {
             let b = src[i];
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(target@[i as int] == old(target)@[i as int]);
                 let sum = (a as int + b as int) as i32;
                 assert(-210_000_000i32 <= (sum >> 1i32) <= 210_000_000i32) by(bit_vector)
                     requires -420_000_000i32 <= sum <= 420_000_000i32;
@@ -375,6 +386,7 @@ fn lift_5_3_predict_1d(target: &mut [i32], src: &[i32], low_first: bool) {
             let sl = src[sn - 1];
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(target@[(tn - 1) as int] == old(target)@[(tn - 1) as int]);
                 let sum = (sl as int + sl as int) as i32;
                 assert(-210_000_000i32 <= (sum >> 1i32) <= 210_000_000i32) by(bit_vector)
                     requires -420_000_000i32 <= sum <= 420_000_000i32;
@@ -445,7 +457,8 @@ fn lift_9_7_1d(
             invariant
                 1 <= i && i <= mid_end,
                 mid_end == if tn < sn { tn } else { sn },
-                tn == target.len() && sn == src.len(),
+                tn == target.len() && tn == old(target).len() && sn == src.len(),
+                tn == sn || tn == sn + 1,
                 target_first,
                 0 <= target_bound <= 300_000_000i64,
                 0 <= src_bound <= 300_000_000i64,
@@ -455,7 +468,7 @@ fn lift_9_7_1d(
                 (2 * src_bound as int) * (if factor >= 0 { factor as int } else { -(factor as int) }) + 32768
                     <= (delta_bound as int) * 65536 + 65535,
                 forall|k: int| 0 <= k < sn ==> -src_bound <= #[trigger] src[k] <= src_bound,
-                forall|k: int| i <= k < tn ==> target@[k] == old(target)@[k] && -target_bound <= #[trigger] old(target)@[k] <= target_bound,
+                forall|k: int| i <= k < tn ==> #[trigger] target@[k] == old(target)@[k] && -target_bound <= old(target)@[k] <= target_bound,
                 forall|k: int| 0 <= k < i ==> {
                     let left = if k == 0 { src[0] } else { src[k - 1] };
                     let right = if k < sn { src[k] } else { src[sn - 1] };
@@ -469,6 +482,7 @@ fn lift_9_7_1d(
             let b = src[i];
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(target@[i as int] == old(target)@[i as int]);
                 crate::specs::fast_dwt_q16_mul_bound((a as int + b as int) as i64, factor, (2 * src_bound) as i64, delta_bound);
             }
             target[i] -= ((i64::from(a + b) * factor + 32_768) >> 16) as i32;
@@ -478,6 +492,7 @@ fn lift_9_7_1d(
             let sl = src[sn - 1];
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(target@[(tn - 1) as int] == old(target)@[(tn - 1) as int]);
                 crate::specs::fast_dwt_q16_mul_bound((sl as int + sl as int) as i64, factor, (2 * src_bound) as i64, delta_bound);
             }
             target[tn - 1] -= ((i64::from(sl + sl) * factor + 32_768) >> 16) as i32;
@@ -489,7 +504,8 @@ fn lift_9_7_1d(
             invariant
                 i <= mid_end,
                 mid_end == if tn < sn - 1 { tn as int } else { sn - 1 },
-                tn == target.len() && sn == src.len(),
+                tn == target.len() && tn == old(target).len() && sn == src.len(),
+                tn == sn || tn + 1 == sn,
                 !target_first,
                 0 <= target_bound <= 300_000_000i64,
                 0 <= src_bound <= 300_000_000i64,
@@ -499,7 +515,7 @@ fn lift_9_7_1d(
                 (2 * src_bound as int) * (if factor >= 0 { factor as int } else { -(factor as int) }) + 32768
                     <= (delta_bound as int) * 65536 + 65535,
                 forall|k: int| 0 <= k < sn ==> -src_bound <= #[trigger] src[k] <= src_bound,
-                forall|k: int| i <= k < tn ==> target@[k] == old(target)@[k] && -target_bound <= #[trigger] old(target)@[k] <= target_bound,
+                forall|k: int| i <= k < tn ==> #[trigger] target@[k] == old(target)@[k] && -target_bound <= old(target)@[k] <= target_bound,
                 forall|k: int| 0 <= k < i ==> {
                     let left = src[k];
                     let right = if k + 1 < sn { src[k + 1] } else { src[sn - 1] };
@@ -513,6 +529,7 @@ fn lift_9_7_1d(
             let b = src[i + 1];
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(target@[i as int] == old(target)@[i as int]);
                 crate::specs::fast_dwt_q16_mul_bound((a as int + b as int) as i64, factor, (2 * src_bound) as i64, delta_bound);
             }
             target[i] -= ((i64::from(a + b) * factor + 32_768) >> 16) as i32;
@@ -522,6 +539,7 @@ fn lift_9_7_1d(
             let sl = src[sn - 1];
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(target@[(tn - 1) as int] == old(target)@[(tn - 1) as int]);
                 crate::specs::fast_dwt_q16_mul_bound((sl as int + sl as int) as i64, factor, (2 * src_bound) as i64, delta_bound);
             }
             target[tn - 1] -= ((i64::from(sl + sl) * factor + 32_768) >> 16) as i32;
@@ -656,8 +674,13 @@ fn dwt_row_i32(
             proof! {
                 let l0 = orig.subrange(0, 1).map_values(|x: i32| x as i64);
                 let h0 = orig.subrange(1, 1).map_values(|x: i32| x as i64);
-                assert(crate::specs::part1_interleaved(l0, h0, true).get_Ok_0() =~= seq![orig[0] as i64]);
-                assert(row@.map_values(|x: i32| x as i64) =~= seq![orig[0] as i64]);
+                let s0 = seq![orig[0] as i64];
+                assert(crate::specs::part1_interleaved(l0, h0, true).get_Ok_0() =~= s0);
+                if !irreversible {
+                    reveal_with_fuel(crate::specs::part1_lifting_prefix, 2);
+                    assert(s0.update(0, s0[0]) =~= s0);
+                }
+                assert(row@.map_values(|x: i32| x as i64) =~= s0);
             }
         }
         return true;
@@ -811,7 +834,7 @@ fn strip_lift_5_3_update(
         invariant
             r <= tn,
             sw > 0,
-            target.len() == tn * sw,
+            target.len() == tn * sw && old(target).len() == tn * sw,
             src.len() == sn * sw,
             tn + sn >= 2,
             tn == if target_first { (tn + sn) / 2 + (tn + sn) % 2 } else { (tn + sn) / 2 },
@@ -848,6 +871,12 @@ fn strip_lift_5_3_update(
                 && (rl + 1) * sw == rl * sw + sw && (rl + 1) * sw <= sn * sw
                 && (rr + 1) * sw == rr * sw + sw && (rr + 1) * sw <= sn * sw) by(nonlinear_arith)
                 requires r < tn, rl < sn, rr < sn;
+            assert forall|k: int| 0 <= k < sw implies
+                #[trigger] target@[(r * sw) as int + k] == old(target)@[(r * sw) as int + k]
+                    && -134_217_728i32 <= old(target)@[(r * sw) as int + k] <= 134_217_728i32 by {
+                assert((r * sw) as int + k == (r as int) * (sw as int) + k);
+                assert(target@[(r as int) * (sw as int) + k] == old(target)@[(r as int) * (sw as int) + k]);
+            }
         }
         let dst_row = &mut target[r * sw..(r + 1) * sw];
         let left_row = &src[rl * sw..(rl + 1) * sw];
@@ -863,8 +892,8 @@ fn strip_lift_5_3_update(
                 left_row@ == src@.subrange((rl * sw) as int, ((rl + 1) * sw) as int),
                 right_row@ == src@.subrange((rr * sw) as int, ((rr + 1) * sw) as int),
                 forall|k: int| 0 <= k < src.len() ==> -134_217_728i32 <= #[trigger] src@[k] <= 134_217_728i32,
-                forall|k: int| c <= k < sw ==> dst_row@[k] == old(target)@[(r * sw) as int + k]
-                    && -134_217_728i32 <= #[trigger] old(target)@[(r * sw) as int + k] <= 134_217_728i32,
+                forall|k: int| c <= k < sw ==> #[trigger] dst_row@[k] == old(target)@[(r * sw) as int + k]
+                    && -134_217_728i32 <= old(target)@[(r * sw) as int + k] <= 134_217_728i32,
                 forall|k: int| 0 <= k < c ==> {
                     #[trigger] dst_row@[k] == (old(target)@[(r * sw) as int + k] as int
                         - ((((left_row@[k] as int) + (right_row@[k] as int) + 2) as i32) >> 2i32) as int) as i32
@@ -877,6 +906,7 @@ fn strip_lift_5_3_update(
             let b = right_row[c];
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(dst_row@[c as int] == old(target)@[(r * sw) as int + c as int]);
                 let sum = (a as int + b as int + 2) as i32;
                 assert(-75_000_000i32 <= (sum >> 2i32) <= 75_000_000i32) by(bit_vector)
                     requires -300_000_000i32 <= sum <= 300_000_000i32;
@@ -929,7 +959,7 @@ fn strip_lift_5_3_predict(
         invariant
             r <= tn,
             sw > 0,
-            target.len() == tn * sw,
+            target.len() == tn * sw && old(target).len() == tn * sw,
             src.len() == sn * sw,
             tn + sn >= 2,
             sn == if low_first { (tn + sn) / 2 + (tn + sn) % 2 } else { (tn + sn) / 2 },
@@ -967,6 +997,12 @@ fn strip_lift_5_3_predict(
                 && (rl + 1) * sw == rl * sw + sw && (rl + 1) * sw <= sn * sw
                 && (rr + 1) * sw == rr * sw + sw && (rr + 1) * sw <= sn * sw) by(nonlinear_arith)
                 requires r < tn, rl < sn, rr < sn;
+            assert forall|k: int| 0 <= k < sw implies
+                #[trigger] target@[(r * sw) as int + k] == old(target)@[(r * sw) as int + k]
+                    && -134_217_728i32 <= old(target)@[(r * sw) as int + k] <= 134_217_728i32 by {
+                assert((r * sw) as int + k == (r as int) * (sw as int) + k);
+                assert(target@[(r as int) * (sw as int) + k] == old(target)@[(r as int) * (sw as int) + k]);
+            }
         }
         let dst_row = &mut target[r * sw..(r + 1) * sw];
         let left_row = &src[rl * sw..(rl + 1) * sw];
@@ -982,8 +1018,8 @@ fn strip_lift_5_3_predict(
                 left_row@ == src@.subrange((rl * sw) as int, ((rl + 1) * sw) as int),
                 right_row@ == src@.subrange((rr * sw) as int, ((rr + 1) * sw) as int),
                 forall|k: int| 0 <= k < src.len() ==> -210_000_000i32 <= #[trigger] src@[k] <= 210_000_000i32,
-                forall|k: int| c <= k < sw ==> dst_row@[k] == old(target)@[(r * sw) as int + k]
-                    && -134_217_728i32 <= #[trigger] old(target)@[(r * sw) as int + k] <= 134_217_728i32,
+                forall|k: int| c <= k < sw ==> #[trigger] dst_row@[k] == old(target)@[(r * sw) as int + k]
+                    && -134_217_728i32 <= old(target)@[(r * sw) as int + k] <= 134_217_728i32,
                 forall|k: int| 0 <= k < c ==> {
                     #[trigger] dst_row@[k] == (old(target)@[(r * sw) as int + k] as int
                         + ((((left_row@[k] as int) + (right_row@[k] as int)) as i32) >> 1i32) as int) as i32
@@ -995,6 +1031,7 @@ fn strip_lift_5_3_predict(
             let b = right_row[c];
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(dst_row@[c as int] == old(target)@[(r * sw) as int + c as int]);
                 let sum = (a as int + b as int) as i32;
                 assert(-210_000_000i32 <= (sum >> 1i32) <= 210_000_000i32) by(bit_vector)
                     requires -420_000_000i32 <= sum <= 420_000_000i32;
@@ -1053,7 +1090,7 @@ fn strip_lift_9_7(
         invariant
             r <= tn,
             sw > 0,
-            target.len() == tn * sw,
+            target.len() == tn * sw && old(target).len() == tn * sw,
             src.len() == sn * sw,
             tn + sn >= 2,
             tn == if target_first { (tn + sn) / 2 + (tn + sn) % 2 } else { (tn + sn) / 2 },
@@ -1098,6 +1135,12 @@ fn strip_lift_9_7(
                 && (rl + 1) * sw == rl * sw + sw && (rl + 1) * sw <= sn * sw
                 && (rr + 1) * sw == rr * sw + sw && (rr + 1) * sw <= sn * sw) by(nonlinear_arith)
                 requires r < tn, rl < sn, rr < sn;
+            assert forall|k: int| 0 <= k < sw implies
+                #[trigger] target@[(r * sw) as int + k] == old(target)@[(r * sw) as int + k]
+                    && -target_bound <= old(target)@[(r * sw) as int + k] <= target_bound by {
+                assert((r * sw) as int + k == (r as int) * (sw as int) + k);
+                assert(target@[(r as int) * (sw as int) + k] == old(target)@[(r as int) * (sw as int) + k]);
+            }
         }
         let dst_row = &mut target[r * sw..(r + 1) * sw];
         let left_row = &src[rl * sw..(rl + 1) * sw];
@@ -1121,8 +1164,8 @@ fn strip_lift_9_7(
                 (2 * src_bound as int) * (if factor >= 0 { factor as int } else { -(factor as int) }) + 32768
                     <= (delta_bound as int) * 65536 + 65535,
                 forall|k: int| 0 <= k < src.len() ==> -src_bound <= #[trigger] src@[k] <= src_bound,
-                forall|k: int| c <= k < sw ==> dst_row@[k] == old(target)@[(r * sw) as int + k]
-                    && -target_bound <= #[trigger] old(target)@[(r * sw) as int + k] <= target_bound,
+                forall|k: int| c <= k < sw ==> #[trigger] dst_row@[k] == old(target)@[(r * sw) as int + k]
+                    && -target_bound <= old(target)@[(r * sw) as int + k] <= target_bound,
                 forall|k: int| 0 <= k < c ==> {
                     #[trigger] dst_row@[k] == (old(target)@[(r * sw) as int + k] as int
                         - (((((left_row@[k] as int + right_row@[k] as int) as i64 * factor + 32768i64) as i64) >> 16i64) as int)) as i32
@@ -1135,6 +1178,7 @@ fn strip_lift_9_7(
             let b = right_row[c];
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(dst_row@[c as int] == old(target)@[(r * sw) as int + c as int]);
                 crate::specs::fast_dwt_q16_mul_bound((a as int + b as int) as i64, factor, (2 * src_bound) as i64, delta_bound);
             }
             dst_row[c] -= ((i64::from(a + b) * factor + 32_768) >> 16) as i32;
@@ -1173,7 +1217,7 @@ fn strip_lift_9_7(
             (forall|r: int, c: int|
                 0 <= r && 0 <= c < stride && (r * (stride as int) + c) < old(plane).len()
                     && (r >= lh + hh || c < x0 || c >= x0 + sw) ==>
-                    final(plane)[r * (stride as int) + c] == old(plane)[r * (stride as int) + c])
+                    #[trigger] final(plane)[r * (stride as int) + c] == old(plane)[r * (stride as int) + c])
             && (forall|c: int| 0 <= c < sw ==> {
                 let x = x0 as int + c;
                 let lcol = Seq::new(lh as nat, |r: int| old(plane)[r * (stride as int) + x] as i64);
@@ -1871,16 +1915,17 @@ fn dwt_zero_detail_5_3_in_place_i32(
         crate::specs::fast_dwt_horizontal_prefix_from_rows(lh_band, hh_band, true, false, high_rows, hh as nat);
         assert(high_rows.subrange(0, (out_w * hh) as int) =~= high_rows);
         assert forall|x: int| 0 <= x < out_w implies {
-            let lcol = Seq::new(lh as nat, |row: int| low_rows[row * (out_w as int) + x]);
-            let hcol = Seq::new(hh as nat, |row: int| high_rows[row * (out_w as int) + x]);
-            let ocol = Seq::new(out_h as nat, |row: int| out_reg[row * (out_w as int) + x]);
-            #[trigger] crate::specs::part1_inverse_sequence(lcol, hcol, true, false)
-                == Ok::<Seq<i64>, crate::DecodeError>(ocol)
+            crate::specs::part1_inverse_sequence(
+                crate::specs::fast_dwt_col_seq(low_rows, out_w as nat, lh as nat, x),
+                crate::specs::fast_dwt_col_seq(high_rows, out_w as nat, hh as nat, x),
+                true,
+                false,
+            ) == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] crate::specs::fast_dwt_col_seq(out_reg, out_w as nat, out_h as nat, x))
         } by {
             let l32 = Seq::new(lh as nat, |row: int| plane@[(2 * row) * (stride as int) + x]);
-            let lcol = Seq::new(lh as nat, |row: int| low_rows[row * (out_w as int) + x]);
-            let hcol = Seq::new(hh as nat, |row: int| high_rows[row * (out_w as int) + x]);
-            let ocol = Seq::new(out_h as nat, |row: int| out_reg[row * (out_w as int) + x]);
+            let lcol = crate::specs::fast_dwt_col_seq(low_rows, out_w as nat, lh as nat, x);
+            let hcol = crate::specs::fast_dwt_col_seq(high_rows, out_w as nat, hh as nat, x);
+            let ocol = crate::specs::fast_dwt_col_seq(out_reg, out_w as nat, out_h as nat, x);
             assert(lcol =~= l32.map_values(|v: i32| v as i64)) by {
                 assert forall|row: int| 0 <= row < lh implies lcol[row] == l32[row] as i64 by {
                     crate::specs::rowwise_index(row, x, out_w as int);
@@ -2235,20 +2280,26 @@ pub(crate) fn inverse_level_in_place_i32(
         proof! {
             let out_reg = crate::specs::fast_dwt_region(plane@, stride as nat, 0, 0, out_w as nat, 1);
             assert forall|x: int| 0 <= x < out_w implies {
-                let lcol = Seq::new(lh as nat, |r: int| low_rows[r * (out_w as int) + x]);
-                let hcol = Seq::new(hh as nat, |r: int| high_rows[r * (out_w as int) + x]);
-                let ocol = Seq::new(1nat, |r: int| out_reg[r * (out_w as int) + x]);
-                #[trigger] crate::specs::part1_inverse_sequence(lcol, hcol, low_pass_first_y, irreversible)
-                    == Ok::<Seq<i64>, crate::DecodeError>(ocol)
+                crate::specs::part1_inverse_sequence(
+                    crate::specs::fast_dwt_col_seq(low_rows, out_w as nat, lh as nat, x),
+                    crate::specs::fast_dwt_col_seq(high_rows, out_w as nat, hh as nat, x),
+                    low_pass_first_y,
+                    irreversible,
+                ) == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] crate::specs::fast_dwt_col_seq(out_reg, out_w as nat, 1nat, x))
             } by {
-                let lcol = Seq::new(lh as nat, |r: int| low_rows[r * (out_w as int) + x]);
-                let hcol = Seq::new(hh as nat, |r: int| high_rows[r * (out_w as int) + x]);
-                let ocol = Seq::new(1nat, |r: int| out_reg[r * (out_w as int) + x]);
+                let lcol = crate::specs::fast_dwt_col_seq(low_rows, out_w as nat, lh as nat, x);
+                let hcol = crate::specs::fast_dwt_col_seq(high_rows, out_w as nat, hh as nat, x);
+                let ocol = crate::specs::fast_dwt_col_seq(out_reg, out_w as nat, 1nat, x);
                 crate::specs::rowwise_index(0, x, out_w as int);
                 if low_pass_first_y {
-                    assert(lcol =~= seq![after_h[x] as i64] && hcol =~= Seq::<i64>::empty());
-                    assert(crate::specs::part1_interleaved(lcol, hcol, true).get_Ok_0() =~= seq![after_h[x] as i64]);
-                    assert(ocol =~= seq![after_h[x] as i64]);
+                    let s0 = seq![after_h[x] as i64];
+                    assert(lcol =~= s0 && hcol =~= Seq::<i64>::empty());
+                    assert(crate::specs::part1_interleaved(lcol, hcol, true).get_Ok_0() =~= s0);
+                    if !irreversible {
+                        reveal_with_fuel(crate::specs::part1_lifting_prefix, 2);
+                        assert(s0.update(0, s0[0]) =~= s0);
+                    }
+                    assert(ocol =~= s0);
                 } else {
                     let v = after_h[x];
                     assert(((v >> 1i32) as i64) == ((v as i64) >> 1i64)) by(bit_vector);
@@ -2342,15 +2393,16 @@ pub(crate) fn inverse_level_in_place_i32(
     proof! {
         let out_reg = crate::specs::fast_dwt_region(plane@, stride as nat, 0, 0, out_w as nat, out_h as nat);
         assert forall|x: int| 0 <= x < out_w implies {
-            let lcol = Seq::new(lh as nat, |r: int| low_rows[r * (out_w as int) + x]);
-            let hcol = Seq::new(hh as nat, |r: int| high_rows[r * (out_w as int) + x]);
-            let ocol = Seq::new(out_h as nat, |r: int| out_reg[r * (out_w as int) + x]);
-            #[trigger] crate::specs::part1_inverse_sequence(lcol, hcol, low_pass_first_y, irreversible)
-                == Ok::<Seq<i64>, crate::DecodeError>(ocol)
+            crate::specs::part1_inverse_sequence(
+                crate::specs::fast_dwt_col_seq(low_rows, out_w as nat, lh as nat, x),
+                crate::specs::fast_dwt_col_seq(high_rows, out_w as nat, hh as nat, x),
+                low_pass_first_y,
+                irreversible,
+            ) == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] crate::specs::fast_dwt_col_seq(out_reg, out_w as nat, out_h as nat, x))
         } by {
-            let lcol = Seq::new(lh as nat, |r: int| low_rows[r * (out_w as int) + x]);
-            let hcol = Seq::new(hh as nat, |r: int| high_rows[r * (out_w as int) + x]);
-            let ocol = Seq::new(out_h as nat, |r: int| out_reg[r * (out_w as int) + x]);
+            let lcol = crate::specs::fast_dwt_col_seq(low_rows, out_w as nat, lh as nat, x);
+            let hcol = crate::specs::fast_dwt_col_seq(high_rows, out_w as nat, hh as nat, x);
+            let ocol = crate::specs::fast_dwt_col_seq(out_reg, out_w as nat, out_h as nat, x);
             let lcol2 = Seq::new(lh as nat, |r: int| after_h[r * (stride as int) + x] as i64);
             let hcol2 = Seq::new(hh as nat, |r: int| after_h[(lh as int + r) * (stride as int) + x] as i64);
             let ocol2 = Seq::new(out_h as nat, |r: int| plane@[r * (stride as int) + x] as i64);

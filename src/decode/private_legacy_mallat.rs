@@ -155,6 +155,7 @@ spec fn mallat_layout_valid(
         })
         && (forall|i: int, j: int| 0 <= i < j < selected ==> mallat_rects_disjoint(bands[i], bands[j]))
         && (forall|res: int| 1 <= res <= output_resolution as int ==> {
+            #![trigger subbands[1 + 3 * (res - 1)]]
             let d = 1 + 3 * (res - 1);
             let hl = subbands[d];
             let lh = subbands[d + 1];
@@ -209,7 +210,7 @@ proof fn mallat_disjoint_preserve_other(
         forall|r: int, c: int|
             0 <= r < plan_h && 0 <= c < plan_w
                 && !(a.y as int <= r && r < a.y as int + a.height as int && a.x as int <= c && c < a.x as int + a.width as int) ==>
-                after[r * (stride as int) + c] == before[r * (stride as int) + c],
+                #[trigger] after[r * (stride as int) + c] == before[r * (stride as int) + c],
     ensures
         crate::specs::fast_dwt_region(after, stride, b.x as nat, b.y as nat, b.width as nat, b.height as nat)
             == crate::specs::fast_dwt_region(before, stride, b.x as nat, b.y as nat, b.width as nat, b.height as nat),
@@ -544,7 +545,7 @@ fn build_mallat_layout(
                 && b1.nonzero == b0.nonzero
                 && mallat_cursor_valid(b1)
                 && (forall|r: int, c: int| 0 <= r < h && 0 <= c < w ==>
-                    !mallat_cell_visited(b0, y as int + r, x as int + c))
+                    !#[trigger] mallat_cell_visited(b0, y as int + r, x as int + c))
                 && (forall|r: int, c: int| 0 <= r < b0.height && 0 <= c < b0.width ==> {
                     let inside = y as int <= r && r < y as int + h as int && x as int <= c && c < x as int + w as int;
                     mallat_cell_visited(b1, r, c) == (inside || mallat_cell_visited(b0, r, c))
