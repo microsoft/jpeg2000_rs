@@ -362,7 +362,7 @@ fn build_mallat_layout(
                     && mallat_cursor_fresh(b) && !b.nonzero && mallat_cursor_valid(b)
             },
             forall|i: int, j: int| 0 <= i < j < bands.len() ==> mallat_rects_disjoint(bands@[i], bands@[j]),
-            forall|r0: int| 1 <= r0 < res as int ==> {
+            forall|r0: int| #![trigger plan.subbands@[1 + 3 * (r0 - 1)]] 1 <= r0 < res as int ==> {
                 let d = 1 + 3 * (r0 - 1);
                 let hl = plan.subbands@[d];
                 let lh = plan.subbands@[d + 1];
@@ -547,7 +547,7 @@ fn build_mallat_layout(
                     !#[trigger] mallat_cell_visited(b0, y as int + r, x as int + c))
                 && (forall|r: int, c: int| 0 <= r < b0.height && 0 <= c < b0.width ==> {
                     let inside = y as int <= r && r < y as int + h as int && x as int <= c && c < x as int + w as int;
-                    mallat_cell_visited(b1, r, c) == (inside || mallat_cell_visited(b0, r, c))
+                    #[trigger] mallat_cell_visited(b1, r, c) == (inside || mallat_cell_visited(b0, r, c))
                 })
         }),
 ))]
@@ -687,7 +687,7 @@ fn advance_mallat_cursor(band: &mut MallatBand, x: u32, y: u32, w: u32, h: u32) 
                 && (forall|r: int, c: int|
                     0 <= r < plan_h && 0 <= c < plan_w
                         && !(b0.y as int <= r && r < b0.y as int + b0.height as int && b0.x as int <= c && c < b0.x as int + b0.width as int) ==>
-                        final(plane)@[r * (stride as int) + c] == old(plane)@[r * (stride as int) + c])
+                        #[trigger] final(plane)@[r * (stride as int) + c] == old(plane)@[r * (stride as int) + c])
                 && (Ok::<(), crate::DecodeError>(()), mallat_working_band(final(plane)@, stride as nat, b1, frac))
                     == crate::specs::part2_fused_band_value(
                         mallat_working_band(old(plane)@, stride as nat, b0, frac),

@@ -449,6 +449,7 @@ pub(crate) proof fn fast_dwt_9_7_scale_steps(
 }
 
 #[verifier::spinoff_prover]
+#[verifier::rlimit(40)]
 pub(crate) proof fn fast_dwt_9_7_lift_step(
     l_cur: Seq<i32>,
     h_cur: Seq<i32>,
@@ -544,23 +545,33 @@ pub(crate) proof fn fast_dwt_9_7_lift_step(
             fast_dwt_q16_mul_bound((left as int + right as int) as i64, factor, (2 * src_bound) as i64, delta_bound);
         }
     }
-    assert forall|k: int| 0 <= k < n implies
-        part1_lifting_sample(s0, k as nat, target_even, 2, factor) == Ok::<i64, crate::DecodeError>(s1[k]) by {
-        if (k % 2 == 0) == target_even {
-            let i = k / 2;
-            let li = if k == 0 { 1int } else { k - 1 };
-            let ri = if k + 1 < n { k + 1 } else { k - 1 };
-            if update_low {
+    if update_low {
+        assert forall|k: int| 0 <= k < n implies
+            part1_lifting_sample(s0, k as nat, target_even, 2, factor) == Ok::<i64, crate::DecodeError>(s1[k]) by {
+            if (k % 2 == 0) == target_even {
+                let i = k / 2;
+                let li = if k == 0 { 1int } else { k - 1 };
+                let ri = if k + 1 < n { k + 1 } else { k - 1 };
                 assert(0 <= i < l_cur.len() && 0 <= li / 2 < h_cur.len() && 0 <= ri / 2 < h_cur.len());
                 assert(s0[k] == l_cur[i] as i64 && s0[li] == h_cur[li / 2] as i64 && s0[ri] == h_cur[ri / 2] as i64);
                 assert(s1[k] == l_next[i] as i64);
-            } else {
+                let sum = (s0[li] as int + s0[ri] as int) as i64;
+                fast_dwt_q16_mul_bound(sum, factor, (2 * src_bound) as i64, delta_bound);
+            }
+        }
+    } else {
+        assert forall|k: int| 0 <= k < n implies
+            part1_lifting_sample(s0, k as nat, target_even, 2, factor) == Ok::<i64, crate::DecodeError>(s1[k]) by {
+            if (k % 2 == 0) == target_even {
+                let i = k / 2;
+                let li = if k == 0 { 1int } else { k - 1 };
+                let ri = if k + 1 < n { k + 1 } else { k - 1 };
                 assert(0 <= i < h_cur.len() && 0 <= li / 2 < l_cur.len() && 0 <= ri / 2 < l_cur.len());
                 assert(s0[k] == h_cur[i] as i64 && s0[li] == l_cur[li / 2] as i64 && s0[ri] == l_cur[ri / 2] as i64);
                 assert(s1[k] == h_next[i] as i64);
+                let sum = (s0[li] as int + s0[ri] as int) as i64;
+                fast_dwt_q16_mul_bound(sum, factor, (2 * src_bound) as i64, delta_bound);
             }
-            let sum = (s0[li] as int + s0[ri] as int) as i64;
-            fast_dwt_q16_mul_bound(sum, factor, (2 * src_bound) as i64, delta_bound);
         }
     }
     fast_dwt_lifting_prefix_spec(s0, s1, target_even, 2, factor, n);
@@ -607,12 +618,13 @@ pub(crate) proof fn fast_dwt_horizontal_prefix_from_rows(
         fast_dwt_horizontal_prefix_from_rows(low, high, low_first, irreversible, out, prev);
         let lw = low.0 as nat;
         let hw = high.0 as nat;
-        assert(prev * lw + lw == y * lw && y * lw <= low.2.len()
-            && prev * hw + hw == y * hw && y * hw <= high.2.len()
+        assert(prev * lw + lw == y * lw && y * lw <= low.2.len() && low.2.len() <= out.len()
+            && prev * hw + hw == y * hw && y * hw <= high.2.len() && high.2.len() <= out.len()
             && prev * w + w == y * w && y * w <= out.len()) by(nonlinear_arith)
             requires y == prev + 1, y <= low.1, w == lw + hw,
                 low.2.len() == lw * (low.1 as nat), high.2.len() == hw * (low.1 as nat),
                 out.len() == w * (low.1 as nat);
+        assert((prev as u32) as int == prev as int && (prev as u32) < low.1 && (prev as u32) < high.1);
         let lr = low.2.subrange((prev * lw) as int, (y * lw) as int);
         let hr = high.2.subrange((prev * hw) as int, (y * hw) as int);
         assert(part1_band_row(low, prev as u32) == Ok::<Seq<i64>, crate::DecodeError>(lr));
@@ -704,6 +716,14 @@ proof fn fast_dwt_store_column_eq(
 
 pub open spec fn fast_dwt_col_seq(samples: Seq<i64>, stride: nat, height: nat, x: int) -> Seq<i64> {
     Seq::new(height, |r: int| samples[r * (stride as int) + x])
+}
+
+pub open spec fn fast_dwt_i32_col(plane: Seq<i32>, stride: nat, y0: nat, height: nat, x: int) -> Seq<i64> {
+    Seq::new(height, |r: int| plane[(y0 as int + r) * (stride as int) + x] as i64)
+}
+
+pub open spec fn fast_dwt_i32_row(plane: Seq<i32>, stride: nat, x0: nat, len: nat, row: int) -> Seq<i64> {
+    plane.subrange(row * (stride as int) + x0 as int, row * (stride as int) + x0 as int + len as int).map_values(|v: i32| v as i64)
 }
 
 #[verifier::spinoff_prover]
@@ -833,6 +853,50 @@ pub(crate) proof fn fast_dwt_5_3_zero_detail_1d(l: Seq<i32>, w: nat)
 }
 
 #[verifier::spinoff_prover]
+proof fn fast_dwt_all_zero_horiz(
+    low: Part1WaveletBand,
+    high: Part1WaveletBand,
+    w: nat,
+    low_first: bool,
+    irreversible: bool,
+)
+    requires
+        low.1 == high.1,
+        low.0 as nat + high.0 as nat == w,
+        w <= u32::MAX && low.1 <= usize::MAX && w <= usize::MAX,
+        low.0 as nat == part1_low_count(w as u32, low_first) as nat,
+        low.2.len() == (low.0 as nat) * (low.1 as nat),
+        high.2.len() == (high.0 as nat) * (high.1 as nat),
+        w * (low.1 as nat) <= usize::MAX,
+        forall|i: int| 0 <= i < low.2.len() ==> #[trigger] low.2[i] == 0i64,
+        forall|i: int| 0 <= i < high.2.len() ==> #[trigger] high.2[i] == 0i64,
+    ensures
+        part1_horizontal_prefix(low, high, low_first, irreversible, low.1 as nat)
+            == Ok::<Seq<i64>, crate::DecodeError>(Seq::new(w * (low.1 as nat), |_i: int| 0i64)),
+{
+    let h = low.1 as nat;
+    let z = Seq::new(w * h, |_i: int| 0i64);
+    assert forall|r: int| 0 <= r < h implies {
+        let lr = low.2.subrange(r * (low.0 as int), (r + 1) * (low.0 as int));
+        let hr = high.2.subrange(r * (high.0 as int), (r + 1) * (high.0 as int));
+        part1_inverse_sequence(lr, hr, low_first, irreversible)
+            == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] z.subrange(r * (w as int), (r + 1) * (w as int)))
+    } by {
+        let l32 = Seq::new(low.0 as nat, |_i: int| 0i32);
+        let h32 = Seq::new(high.0 as nat, |_i: int| 0i32);
+        let lr = low.2.subrange(r * (low.0 as int), (r + 1) * (low.0 as int));
+        let hr = high.2.subrange(r * (high.0 as int), (r + 1) * (high.0 as int));
+        assert(lr =~= l32.map_values(|v: i32| v as i64));
+        assert(hr =~= h32.map_values(|v: i32| v as i64));
+        fast_dwt_zero_1d(l32, h32, low_first, irreversible);
+        assert(z.subrange(r * (w as int), (r + 1) * (w as int)) =~= Seq::new(w, |_i: int| 0i64));
+    }
+    fast_dwt_horizontal_prefix_from_rows(low, high, low_first, irreversible, z, h);
+    assert(z.subrange(0, (w * h) as int) =~= z);
+}
+
+#[verifier::spinoff_prover]
+#[verifier::rlimit(40)]
 pub(crate) proof fn fast_dwt_all_zero_level(
     lv: Part1WaveletLevel,
     out_len: usize,
@@ -866,42 +930,8 @@ pub(crate) proof fn fast_dwt_all_zero_level(
     let z_low = Seq::new(w * lh, |_i: int| 0i64);
     let z_high = Seq::new(w * hh, |_i: int| 0i64);
     let z_out = Seq::new(out_len as nat, |_i: int| 0i64);
-    assert((0i32 >> 1i32) == 0i32 && (0i64 >> 1i64) == 0i64 && (2i32 >> 2i32) == 0i32
-        && (32768i64 >> 16i64) == 0i64) by(bit_vector);
-    assert forall|r: int| 0 <= r < lh implies {
-        let lr = lv.0.2.subrange(r * (lv.0.0 as int), (r + 1) * (lv.0.0 as int));
-        let hr = lv.1.2.subrange(r * (lv.1.0 as int), (r + 1) * (lv.1.0 as int));
-        part1_inverse_sequence(lr, hr, lv.6, irreversible)
-            == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] z_low.subrange(r * (w as int), (r + 1) * (w as int)))
-    } by {
-        let l32 = Seq::new(lv.0.0 as nat, |_i: int| 0i32);
-        let h32 = Seq::new(lv.1.0 as nat, |_i: int| 0i32);
-        let lr = lv.0.2.subrange(r * (lv.0.0 as int), (r + 1) * (lv.0.0 as int));
-        let hr = lv.1.2.subrange(r * (lv.1.0 as int), (r + 1) * (lv.1.0 as int));
-        assert(lr =~= l32.map_values(|v: i32| v as i64));
-        assert(hr =~= h32.map_values(|v: i32| v as i64));
-        fast_dwt_zero_1d(l32, h32, lv.6, irreversible);
-        assert(z_low.subrange(r * (w as int), (r + 1) * (w as int)) =~= Seq::new(w, |_i: int| 0i64));
-    }
-    fast_dwt_horizontal_prefix_from_rows(lv.0, lv.1, lv.6, irreversible, z_low, lh);
-    assert(z_low.subrange(0, (w * lh) as int) =~= z_low);
-    assert forall|r: int| 0 <= r < hh implies {
-        let lr = lv.2.2.subrange(r * (lv.2.0 as int), (r + 1) * (lv.2.0 as int));
-        let hr = lv.3.2.subrange(r * (lv.3.0 as int), (r + 1) * (lv.3.0 as int));
-        part1_inverse_sequence(lr, hr, lv.6, irreversible)
-            == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] z_high.subrange(r * (w as int), (r + 1) * (w as int)))
-    } by {
-        let l32 = Seq::new(lv.2.0 as nat, |_i: int| 0i32);
-        let h32 = Seq::new(lv.3.0 as nat, |_i: int| 0i32);
-        let lr = lv.2.2.subrange(r * (lv.2.0 as int), (r + 1) * (lv.2.0 as int));
-        let hr = lv.3.2.subrange(r * (lv.3.0 as int), (r + 1) * (lv.3.0 as int));
-        assert(lr =~= l32.map_values(|v: i32| v as i64));
-        assert(hr =~= h32.map_values(|v: i32| v as i64));
-        fast_dwt_zero_1d(l32, h32, lv.6, irreversible);
-        assert(z_high.subrange(r * (w as int), (r + 1) * (w as int)) =~= Seq::new(w, |_i: int| 0i64));
-    }
-    fast_dwt_horizontal_prefix_from_rows(lv.2, lv.3, lv.6, irreversible, z_high, hh);
-    assert(z_high.subrange(0, (w * hh) as int) =~= z_high);
+    fast_dwt_all_zero_horiz(lv.0, lv.1, w, lv.6, irreversible);
+    fast_dwt_all_zero_horiz(lv.2, lv.3, w, lv.6, irreversible);
     assert forall|x: int| 0 <= x < w implies {
         part1_inverse_sequence(
             fast_dwt_col_seq(z_low, w, lh, x),
@@ -1005,10 +1035,9 @@ pub(crate) proof fn fast_dwt_fused_rows_closed_form(
         let row_y = y as int + count - 1;
         let start = row_y * (band.0 as int) + x as int;
         assert forall|r: int, c: int| 0 <= r < band.1 && 0 <= c < band.0 implies {
-            let idx = r * (band.0 as int) + c;
             let inside = y as int <= r && r < y as int + count && x as int <= c && c < x as int + width as int;
-            #[trigger] out.3[idx] == if inside { source[(r - y as int) * (width as int) + (c - x as int)] } else { band.3[idx] }
-                && out.4[idx] == if inside { true } else { band.4[idx] }
+            #[trigger] out.3[r * (band.0 as int) + c] == if inside { source[(r - y as int) * (width as int) + (c - x as int)] } else { band.3[r * (band.0 as int) + c] }
+                && out.4[r * (band.0 as int) + c] == if inside { true } else { band.4[r * (band.0 as int) + c] }
         } by {
             let idx = r * (band.0 as int) + c;
             rowwise_index(r, c, band.0 as int);
