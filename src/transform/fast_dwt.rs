@@ -549,20 +549,30 @@ fn lift_9_7_1d(
 
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(
     requires
-        low.len() + high.len() == out.len(),
+        row_off + low.len() + high.len() <= old(plane).len(),
         low.len() == if low_first {
-            (out.len() / 2 + out.len() % 2) as int
+            ((low.len() + high.len()) / 2 + (low.len() + high.len()) % 2) as int
         } else {
-            (out.len() / 2) as int
+            ((low.len() + high.len()) / 2) as int
         },
     ensures
-        final(out).len() == old(out).len(),
-        final(out)@.map_values(|v: i32| v as i64) == crate::specs::fast_dwt_interleave_i32(low@, high@, low_first),
+        final(plane).len() == old(plane).len(),
+        forall|k: int| 0 <= k < old(plane).len() && (k < row_off || k >= row_off + low.len() + high.len()) ==>
+            #[trigger] final(plane)[k] == old(plane)[k],
+        final(plane)@.subrange(row_off as int, (row_off + low.len() + high.len()) as int).map_values(|v: i32| v as i64)
+            == crate::specs::fast_dwt_interleave_i32(low@, high@, low_first),
 ))]
 #[inline]
-fn interleave_i32(low: &[i32], high: &[i32], out: &mut [i32], low_first: bool) {
+fn interleave_at_i32(
+    low: &[i32],
+    high: &[i32],
+    plane: &mut [i32],
+    row_off: usize,
+    low_first: bool,
+) {
     let lw = low.len();
     let hw = high.len();
+    let w = lw + hw;
     let pairs = if lw < hw { lw } else { hw };
     let mut i = 0_usize;
     if low_first {
@@ -570,87 +580,96 @@ fn interleave_i32(low: &[i32], high: &[i32], out: &mut [i32], low_first: bool) {
             invariant
                 i <= pairs,
                 pairs == if lw < hw { lw } else { hw },
-                lw == low.len() && hw == high.len(),
-                out.len() == lw + hw,
-                lw == out.len() / 2 + out.len() % 2,
+                lw == low.len() && hw == high.len() && w == lw + hw,
+                row_off + w <= plane.len() && plane.len() == old(plane).len(),
+                lw == w / 2 + w % 2,
                 low_first,
+                forall|k: int| 0 <= k < plane.len() && (k < row_off || k >= row_off + w) ==>
+                    plane@[k] == #[trigger] old(plane)[k],
                 forall|k: int| 0 <= k < 2 * i ==>
-                    out@[k] == if k % 2 == 0 { low@[k / 2] } else { high@[k / 2] },
+                    plane@[row_off as int + k] == if k % 2 == 0 { low@[k / 2] } else { high@[k / 2] },
             decreases pairs - i,
         ))]
         while i < pairs {
-            out[2 * i] = low[i];
-            out[2 * i + 1] = high[i];
+            plane[row_off + 2 * i] = low[i];
+            plane[row_off + 2 * i + 1] = high[i];
             i += 1;
         }
         if lw > hw {
-            out[lw + hw - 1] = low[lw - 1];
+            plane[row_off + w - 1] = low[lw - 1];
         }
     } else {
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 i <= pairs,
                 pairs == if lw < hw { lw } else { hw },
-                lw == low.len() && hw == high.len(),
-                out.len() == lw + hw,
-                lw == out.len() / 2,
+                lw == low.len() && hw == high.len() && w == lw + hw,
+                row_off + w <= plane.len() && plane.len() == old(plane).len(),
+                lw == w / 2,
                 !low_first,
+                forall|k: int| 0 <= k < plane.len() && (k < row_off || k >= row_off + w) ==>
+                    plane@[k] == #[trigger] old(plane)[k],
                 forall|k: int| 0 <= k < 2 * i ==>
-                    out@[k] == if k % 2 == 0 { high@[k / 2] } else { low@[k / 2] },
+                    plane@[row_off as int + k] == if k % 2 == 0 { high@[k / 2] } else { low@[k / 2] },
             decreases pairs - i,
         ))]
         while i < pairs {
-            out[2 * i] = high[i];
-            out[2 * i + 1] = low[i];
+            plane[row_off + 2 * i] = high[i];
+            plane[row_off + 2 * i + 1] = low[i];
             i += 1;
         }
         if hw > lw {
-            out[lw + hw - 1] = high[hw - 1];
+            plane[row_off + w - 1] = high[hw - 1];
         }
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(out@.map_values(|v: i32| v as i64)
+        assert(plane@.subrange(row_off as int, (row_off + w) as int).map_values(|v: i32| v as i64)
             =~= crate::specs::fast_dwt_interleave_i32(low@, high@, low_first));
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(result =>
     requires
-        lw + hw == old(row).len(),
-        old(row).len() >= 2,
-        lw == if low_first { (old(row).len() / 2 + old(row).len() % 2) as int } else { (old(row).len() / 2) as int },
+        row_off + lw + hw <= old(plane).len(),
+        lw + hw >= 2,
+        lw == if low_first { ((lw + hw) / 2 + (lw + hw) % 2) as int } else { ((lw + hw) / 2) as int },
         l_buf.len() == lw,
         h_buf.len() == hw,
     ensures
-        final(row).len() == old(row).len(),
+        final(plane).len() == old(plane).len(),
         final(l_buf).len() == old(l_buf).len(),
         final(h_buf).len() == old(h_buf).len(),
+        forall|k: int| 0 <= k < old(plane).len() && (k < row_off || k >= row_off + lw + hw) ==>
+            #[trigger] final(plane)[k] == old(plane)[k],
         result ==> crate::specs::part1_inverse_nine_seven(
-            old(row)@.subrange(0, lw as int).map_values(|v: i32| v as i64),
-            old(row)@.subrange(lw as int, old(row).len() as int).map_values(|v: i32| v as i64),
+            old(plane)@.subrange(row_off as int, (row_off + lw) as int).map_values(|v: i32| v as i64),
+            old(plane)@.subrange((row_off + lw) as int, (row_off + lw + hw) as int).map_values(|v: i32| v as i64),
             low_first,
-        ) == Ok::<Seq<i64>, crate::DecodeError>(final(row)@.map_values(|v: i32| v as i64)),
+        ) == Ok::<Seq<i64>, crate::DecodeError>(
+            final(plane)@.subrange(row_off as int, (row_off + lw + hw) as int).map_values(|v: i32| v as i64)
+        ),
 ))]
 #[inline]
 fn dwt_row_9_7_i32(
-    row: &mut [i32],
+    plane: &mut [i32],
+    row_off: usize,
     lw: usize,
-    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] hw: usize,
+    hw: usize,
     low_first: bool,
     l_buf: &mut [i32],
     h_buf: &mut [i32],
 ) -> bool {
-    let w = row.len();
+    let w = lw + hw;
     #[cfg(verus_keep_ghost)]
     proof_decl! {
-        let ghost l_orig = row@.subrange(0, lw as int);
-        let ghost h_orig = row@.subrange(lw as int, w as int);
+        let ghost l_orig = plane@.subrange(row_off as int, (row_off + lw) as int);
+        let ghost h_orig = plane@.subrange((row_off + lw) as int, (row_off + w) as int);
     }
-    if !copy_scale_checked_9_7(&row[..lw], l_buf, K_LOW) {
+    if !copy_scale_checked_9_7(&plane[row_off..row_off + lw], l_buf, K_LOW) {
         return false;
     }
-    if !copy_scale_checked_9_7(&row[lw..w], h_buf, K_HIGH) {
+    if !copy_scale_checked_9_7(&plane[row_off + lw..row_off + w], h_buf, K_HIGH) {
         return false;
     }
     #[cfg(verus_keep_ghost)]
@@ -718,46 +737,51 @@ fn dwt_row_9_7_i32(
     proof! {
         crate::specs::fast_dwt_9_7_lift_step(l2, h1, l2, h2, low_first, false, LIFT_3, 289_000_000, 163_000_000, 518_000_000, 807_000_000);
     }
-    interleave_i32(l_buf, h_buf, row, low_first);
+    interleave_at_i32(l_buf, h_buf, plane, row_off, low_first);
     true
 }
 
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(result =>
     requires
-        lw + hw == old(row).len(),
-        old(row).len() >= 2,
-        lw == if low_first { (old(row).len() / 2 + old(row).len() % 2) as int } else { (old(row).len() / 2) as int },
+        row_off + lw + hw <= old(plane).len(),
+        lw + hw >= 2,
+        lw == if low_first { ((lw + hw) / 2 + (lw + hw) % 2) as int } else { ((lw + hw) / 2) as int },
         l_buf.len() == lw,
         h_buf.len() == hw,
     ensures
-        final(row).len() == old(row).len(),
+        final(plane).len() == old(plane).len(),
         final(l_buf).len() == old(l_buf).len(),
         final(h_buf).len() == old(h_buf).len(),
+        forall|k: int| 0 <= k < old(plane).len() && (k < row_off || k >= row_off + lw + hw) ==>
+            #[trigger] final(plane)[k] == old(plane)[k],
         result ==> crate::specs::part1_inverse_five_three(
-            old(row)@.subrange(0, lw as int).map_values(|v: i32| v as i64),
-            old(row)@.subrange(lw as int, old(row).len() as int).map_values(|v: i32| v as i64),
+            old(plane)@.subrange(row_off as int, (row_off + lw) as int).map_values(|v: i32| v as i64),
+            old(plane)@.subrange((row_off + lw) as int, (row_off + lw + hw) as int).map_values(|v: i32| v as i64),
             low_first,
-        ) == Ok::<Seq<i64>, crate::DecodeError>(final(row)@.map_values(|v: i32| v as i64)),
+        ) == Ok::<Seq<i64>, crate::DecodeError>(
+            final(plane)@.subrange(row_off as int, (row_off + lw + hw) as int).map_values(|v: i32| v as i64)
+        ),
 ))]
 #[inline]
 fn dwt_row_5_3_i32(
-    row: &mut [i32],
+    plane: &mut [i32],
+    row_off: usize,
     lw: usize,
-    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] hw: usize,
+    hw: usize,
     low_first: bool,
     l_buf: &mut [i32],
     h_buf: &mut [i32],
 ) -> bool {
-    let w = row.len();
+    let w = lw + hw;
     #[cfg(verus_keep_ghost)]
     proof_decl! {
-        let ghost l_orig = row@.subrange(0, lw as int);
-        let ghost h_orig = row@.subrange(lw as int, w as int);
+        let ghost l_orig = plane@.subrange(row_off as int, (row_off + lw) as int);
+        let ghost h_orig = plane@.subrange((row_off + lw) as int, (row_off + w) as int);
     }
-    if !copy_checked_i32(&row[..lw], l_buf, MAX_5_3_1D_INPUT) {
+    if !copy_checked_i32(&plane[row_off..row_off + lw], l_buf, MAX_5_3_1D_INPUT) {
         return false;
     }
-    if !copy_checked_i32(&row[lw..w], h_buf, MAX_5_3_1D_INPUT) {
+    if !copy_checked_i32(&plane[row_off + lw..row_off + w], h_buf, MAX_5_3_1D_INPUT) {
         return false;
     }
     #[cfg(verus_keep_ghost)]
@@ -778,30 +802,36 @@ fn dwt_row_5_3_i32(
     proof! {
         crate::specs::fast_dwt_5_3_predict_step(l1, h_orig, h1, low_first);
     }
-    interleave_i32(l_buf, h_buf, row, low_first);
+    interleave_at_i32(l_buf, h_buf, plane, row_off, low_first);
     true
 }
 
+#[allow(clippy::too_many_arguments)]
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(result =>
     requires
-        lw + hw == row.len(),
-        lw == crate::specs::part1_low_count(row.len() as u32, low_first) as nat,
+        row_off + lw + hw <= old(plane).len(),
+        lw + hw <= u32::MAX,
+        lw == crate::specs::part1_low_count((lw + hw) as u32, low_first) as nat,
         l_buf.len() == lw,
         h_buf.len() == hw,
-        row.len() <= u32::MAX,
     ensures
-        final(row).len() == old(row).len(),
+        final(plane).len() == old(plane).len(),
         final(l_buf).len() == old(l_buf).len(),
         final(h_buf).len() == old(h_buf).len(),
+        forall|k: int| 0 <= k < old(plane).len() && (k < row_off || k >= row_off + lw + hw) ==>
+            #[trigger] final(plane)[k] == old(plane)[k],
         result ==> crate::specs::part1_inverse_sequence(
-            old(row)@.subrange(0, lw as int).map_values(|v: i32| v as i64),
-            old(row)@.subrange(lw as int, old(row).len() as int).map_values(|v: i32| v as i64),
+            old(plane)@.subrange(row_off as int, (row_off + lw) as int).map_values(|v: i32| v as i64),
+            old(plane)@.subrange((row_off + lw) as int, (row_off + lw + hw) as int).map_values(|v: i32| v as i64),
             low_first,
             irreversible,
-        ) == Ok::<Seq<i64>, crate::DecodeError>(final(row)@.map_values(|v: i32| v as i64)),
+        ) == Ok::<Seq<i64>, crate::DecodeError>(
+            final(plane)@.subrange(row_off as int, (row_off + lw + hw) as int).map_values(|v: i32| v as i64)
+        ),
 ))]
 fn dwt_row_i32(
-    row: &mut [i32],
+    plane: &mut [i32],
+    row_off: usize,
     lw: usize,
     hw: usize,
     low_first: bool,
@@ -813,39 +843,39 @@ fn dwt_row_i32(
     if w == 0 {
         #[cfg(verus_keep_ghost)]
         proof! {
-            let l0 = row@.subrange(0, 0).map_values(|v: i32| v as i64);
-            let h0 = row@.subrange(0, 0).map_values(|v: i32| v as i64);
+            let l0 = plane@.subrange(row_off as int, row_off as int).map_values(|v: i32| v as i64);
+            let h0 = plane@.subrange(row_off as int, row_off as int).map_values(|v: i32| v as i64);
             assert(crate::specs::part1_interleaved(l0, h0, low_first).get_Ok_0() =~= Seq::<i64>::empty());
-            assert(row@.map_values(|v: i32| v as i64) =~= Seq::<i64>::empty());
+            assert(plane@.subrange(row_off as int, row_off as int).map_values(|v: i32| v as i64) =~= Seq::<i64>::empty());
         }
         return true;
     }
     if w == 1 {
         #[cfg(verus_keep_ghost)]
         proof_decl! {
-            let ghost orig = row@;
+            let ghost orig = plane@;
         }
         if !low_first {
-            let v = row[0];
-            row[0] = v >> 1;
+            let v = plane[row_off];
+            plane[row_off] = v >> 1;
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert(((v >> 1i32) as i64) == ((v as i64) >> 1i64)) by(bit_vector);
-                let l0 = orig.subrange(0, 0).map_values(|x: i32| x as i64);
-                let h0 = orig.subrange(0, 1).map_values(|x: i32| x as i64);
+                let l0 = orig.subrange(row_off as int, row_off as int).map_values(|x: i32| x as i64);
+                let h0 = orig.subrange(row_off as int, (row_off + 1) as int).map_values(|x: i32| x as i64);
                 let s0 = seq![v as i64];
                 assert(crate::specs::part1_interleaved(l0, h0, false) == Ok::<Seq<i64>, crate::DecodeError>(s0)) by {
                     assert(crate::specs::part1_interleaved(l0, h0, false).get_Ok_0() =~= s0);
                 }
                 assert(s0.update(0, s0[0] >> 1i64) =~= seq![(v as i64) >> 1i64]);
-                assert(row@.map_values(|x: i32| x as i64) =~= seq![(v as i64) >> 1i64]);
+                assert(plane@.subrange(row_off as int, (row_off + 1) as int).map_values(|x: i32| x as i64) =~= seq![(v as i64) >> 1i64]);
             }
         } else {
             #[cfg(verus_keep_ghost)]
             proof! {
-                let l0 = orig.subrange(0, 1).map_values(|x: i32| x as i64);
-                let h0 = orig.subrange(1, 1).map_values(|x: i32| x as i64);
-                let s0 = seq![orig[0] as i64];
+                let l0 = orig.subrange(row_off as int, (row_off + 1) as int).map_values(|x: i32| x as i64);
+                let h0 = orig.subrange((row_off + 1) as int, (row_off + 1) as int).map_values(|x: i32| x as i64);
+                let s0 = seq![orig[row_off as int] as i64];
                 assert(crate::specs::part1_interleaved(l0, h0, true) == Ok::<Seq<i64>, crate::DecodeError>(s0)) by {
                     assert(crate::specs::part1_interleaved(l0, h0, true).get_Ok_0() =~= s0);
                 }
@@ -857,15 +887,15 @@ fn dwt_row_i32(
                     assert(crate::specs::part1_lifting_prefix(s0, false, 1, 0, 1)
                         == (Ok::<(), crate::DecodeError>(()), s0));
                 }
-                assert(row@.map_values(|x: i32| x as i64) =~= s0);
+                assert(plane@.subrange(row_off as int, (row_off + 1) as int).map_values(|x: i32| x as i64) =~= s0);
             }
         }
         return true;
     }
     if irreversible {
-        dwt_row_9_7_i32(row, lw, hw, low_first, l_buf, h_buf)
+        dwt_row_9_7_i32(plane, row_off, lw, hw, low_first, l_buf, h_buf)
     } else {
-        dwt_row_5_3_i32(row, lw, hw, low_first, l_buf, h_buf)
+        dwt_row_5_3_i32(plane, row_off, lw, hw, low_first, l_buf, h_buf)
     }
 }
 
@@ -1465,6 +1495,24 @@ fn gather_strip_rows(
             }
             c += 1;
         }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|col: int| #![trigger plane@[(y_off as int + r as int) * (stride as int) + (x0 as int + col)]]
+                0 <= col < sw implies {
+                let v = plane@[(y_off as int + r as int) * (stride as int) + (x0 as int + col)];
+                if irreversible {
+                    -MAX_9_7_1D_INPUT <= v <= MAX_9_7_1D_INPUT
+                        && strip@[(r as int) * (sw as int) + col] == (((((v as i64) * factor + 32768i64) as i64) >> 16i64) as i32)
+                } else {
+                    -MAX_5_3_1D_INPUT <= v <= MAX_5_3_1D_INPUT
+                        && strip@[(r as int) * (sw as int) + col] == v
+                }
+            } by {
+                assert((y_off as int + r as int) * (stride as int) + (x0 as int + col) == src_off as int + col);
+                assert((r as int) * (sw as int) + col == dst_off as int + col);
+                let _ = plane@[src_off as int + col];
+            }
+        }
         r += 1;
     }
     #[cfg(verus_keep_ghost)]
@@ -1537,14 +1585,14 @@ fn scatter_strip_rows(
                 0 <= row && 0 <= c < stride && (row * (stride as int) + c) < plane.len()
                     && (row >= y || c < x0 || c >= x0 + sw) ==>
                     plane@[row * (stride as int) + c] == #[trigger] old(plane)[row * (stride as int) + c],
-            forall|row: int, c: int| #![trigger old(plane)[row * (stride as int) + (x0 as int + c)]]
-                0 <= row < y && 0 <= c < sw ==>
-                plane@[row * (stride as int) + (x0 as int + c)]
-                    == if (row % 2 == 0) == low_first {
-                        strip_l@[(row / 2) * (sw as int) + c]
-                    } else {
-                        strip_h@[(row / 2) * (sw as int) + c]
-                    },
+            forall|hr2: int, c: int| 0 <= hr2 < lh && 0 <= c < sw
+                && (if low_first { 2 * hr2 } else { 2 * hr2 + 1 }) < y ==>
+                plane@[(if low_first { 2 * hr2 } else { 2 * hr2 + 1 }) * (stride as int) + (x0 as int + c)]
+                    == #[trigger] strip_l@[hr2 * (sw as int) + c],
+            forall|hr2: int, c: int| 0 <= hr2 < hh && 0 <= c < sw
+                && (if low_first { 2 * hr2 + 1 } else { 2 * hr2 }) < y ==>
+                plane@[(if low_first { 2 * hr2 + 1 } else { 2 * hr2 }) * (stride as int) + (x0 as int + c)]
+                    == #[trigger] strip_h@[hr2 * (sw as int) + c],
         decreases out_h - y,
     ))]
     while y < out_h {
@@ -1578,6 +1626,7 @@ fn scatter_strip_rows(
                 lh + hh == out_h,
                 dst_off == y * stride + x0 && dst_off + sw <= plane.len(),
                 plane.len() == old(plane).len(),
+                strip_l.len() == lh * sw && strip_h.len() == hh * sw,
                 src_row.len() == sw,
                 is_low == ((y % 2 == 0) == low_first) && hr == y / 2,
                 src_row@ == if is_low {
@@ -1589,14 +1638,14 @@ fn scatter_strip_rows(
                     0 <= row && 0 <= col < stride && (row * (stride as int) + col) < plane.len()
                         && (row > y || c < sw && row == y && col >= x0 + c || c == sw && row == y && col >= x0 + sw || col < x0 || col >= x0 + sw) ==>
                         plane@[row * (stride as int) + col] == #[trigger] old(plane)[row * (stride as int) + col],
-                forall|row: int, col: int| #![trigger old(plane)[row * (stride as int) + (x0 as int + col)]]
-                    0 <= row < y && 0 <= col < sw ==>
-                    plane@[row * (stride as int) + (x0 as int + col)]
-                        == if (row % 2 == 0) == low_first {
-                            strip_l@[(row / 2) * (sw as int) + col]
-                        } else {
-                            strip_h@[(row / 2) * (sw as int) + col]
-                        },
+                forall|hr2: int, col: int| 0 <= hr2 < lh && 0 <= col < sw
+                    && (if low_first { 2 * hr2 } else { 2 * hr2 + 1 }) < y ==>
+                    plane@[(if low_first { 2 * hr2 } else { 2 * hr2 + 1 }) * (stride as int) + (x0 as int + col)]
+                        == #[trigger] strip_l@[hr2 * (sw as int) + col],
+                forall|hr2: int, col: int| 0 <= hr2 < hh && 0 <= col < sw
+                    && (if low_first { 2 * hr2 + 1 } else { 2 * hr2 }) < y ==>
+                    plane@[(if low_first { 2 * hr2 + 1 } else { 2 * hr2 }) * (stride as int) + (x0 as int + col)]
+                        == #[trigger] strip_h@[hr2 * (sw as int) + col],
                 forall|col: int| #![trigger src_row@[col]] 0 <= col < c ==>
                     plane@[dst_off as int + col] == src_row@[col],
             decreases sw - c,
@@ -1611,15 +1660,41 @@ fn scatter_strip_rows(
                     crate::specs::rowwise_index(row, col, stride as int);
                     crate::specs::rowwise_index(y as int, (x0 + c) as int, stride as int);
                 }
-                assert forall|row: int, col: int| #![trigger old(plane)[row * (stride as int) + (x0 as int + col)]]
-                    0 <= row < y && 0 <= col < sw implies
-                    row * (stride as int) + (x0 as int + col) != dst_off as int + c as int by {
+                assert forall|hr2: int, col: int| #![trigger strip_l@[hr2 * (sw as int) + col]]
+                    0 <= hr2 < lh && 0 <= col < sw
+                        && (if low_first { 2 * hr2 } else { 2 * hr2 + 1 }) < y implies
+                    (if low_first { 2 * hr2 } else { 2 * hr2 + 1 }) * (stride as int) + (x0 as int + col) != dst_off as int + c as int by {
+                    let row = if low_first { 2 * hr2 } else { 2 * hr2 + 1 };
+                    crate::specs::rowwise_index(row, x0 as int + col, stride as int);
+                    crate::specs::rowwise_index(y as int, (x0 + c) as int, stride as int);
+                }
+                assert forall|hr2: int, col: int| #![trigger strip_h@[hr2 * (sw as int) + col]]
+                    0 <= hr2 < hh && 0 <= col < sw
+                        && (if low_first { 2 * hr2 + 1 } else { 2 * hr2 }) < y implies
+                    (if low_first { 2 * hr2 + 1 } else { 2 * hr2 }) * (stride as int) + (x0 as int + col) != dst_off as int + c as int by {
+                    let row = if low_first { 2 * hr2 + 1 } else { 2 * hr2 };
                     crate::specs::rowwise_index(row, x0 as int + col, stride as int);
                     crate::specs::rowwise_index(y as int, (x0 + c) as int, stride as int);
                 }
             }
             plane[dst_off + c] = src_row[c];
             c += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if is_low {
+                assert forall|col: int| 0 <= col < sw implies
+                    plane@[(y as int) * (stride as int) + (x0 as int + col)] == #[trigger] strip_l@[(hr as int) * (sw as int) + col] by {
+                    let _ = src_row@[col];
+                    assert(dst_off as int + col == (y as int) * (stride as int) + (x0 as int + col));
+                }
+            } else {
+                assert forall|col: int| 0 <= col < sw implies
+                    plane@[(y as int) * (stride as int) + (x0 as int + col)] == #[trigger] strip_h@[(hr as int) * (sw as int) + col] by {
+                    let _ = src_row@[col];
+                    assert(dst_off as int + col == (y as int) * (stride as int) + (x0 as int + col));
+                }
+            }
         }
         y += 1;
     }
@@ -1632,13 +1707,302 @@ fn scatter_strip_rows(
                 } else {
                     strip_h@[(r / 2) * (sw as int) + c]
                 } by {
-            let _ = old(plane)[r * (stride as int) + (x0 as int + c)];
+            if (r % 2 == 0) == low_first {
+                let hr2 = r / 2;
+                assert((if low_first { 2 * hr2 } else { 2 * hr2 + 1 }) == r);
+                let _ = strip_l@[hr2 * (sw as int) + c];
+            } else {
+                let hr2 = r / 2;
+                assert((if low_first { 2 * hr2 + 1 } else { 2 * hr2 }) == r);
+                let _ = strip_h@[hr2 * (sw as int) + c];
+            }
         }
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verifier::rlimit(40), verus_spec(result =>
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(
+    requires
+        stride@ > 0,
+        x0@ + sw <= stride@ && sw > 0,
+        lh + hh >= 2 && lh + hh <= u32::MAX,
+        lh == crate::specs::part1_low_count((lh + hh) as u32, low_first) as nat,
+        ((lh + hh) as nat) * (stride@ as nat) <= plane_orig@.len(),
+        strip_l.len() == lh * sw && strip_h.len() == hh * sw,
+        forall|row: int, c: int| 0 <= row < lh && 0 <= c < sw ==> {
+            let v = plane_orig@[row * (stride@ as int) + (x0@ as int + c)];
+            -MAX_9_7_1D_INPUT <= v <= MAX_9_7_1D_INPUT
+                && #[trigger] old(strip_l)@[row * (sw as int) + c] == (((((v as i64) * K_LOW + 32768i64) as i64) >> 16i64) as i32)
+        },
+        forall|row: int, c: int| 0 <= row < hh && 0 <= c < sw ==> {
+            let v = plane_orig@[(lh as int + row) * (stride@ as int) + (x0@ as int + c)];
+            -MAX_9_7_1D_INPUT <= v <= MAX_9_7_1D_INPUT
+                && #[trigger] old(strip_h)@[row * (sw as int) + c] == (((((v as i64) * K_HIGH + 32768i64) as i64) >> 16i64) as i32)
+        },
+    ensures
+        final(strip_l).len() == old(strip_l).len(),
+        final(strip_h).len() == old(strip_h).len(),
+        forall|c: int| 0 <= c < sw ==> {
+            crate::specs::part1_inverse_nine_seven(
+                crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, 0, lh as nat, x0@ as int + c),
+                crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, lh as nat, hh as nat, x0@ as int + c),
+                low_first,
+            ) == Ok::<Seq<i64>, crate::DecodeError>(
+                crate::specs::fast_dwt_interleave_i32(
+                    #[trigger] strip_col(final(strip_l)@, lh as nat, sw as nat, c),
+                    strip_col(final(strip_h)@, hh as nat, sw as nat, c),
+                    low_first,
+                )
+            )
+        },
+))]
+#[inline]
+fn dwt_vertical_strip_lift_9_7(
+    #[cfg(verus_keep_ghost)] plane_orig: Ghost<Seq<i32>>,
+    #[cfg(verus_keep_ghost)] stride: Ghost<usize>,
+    #[cfg(verus_keep_ghost)] x0: Ghost<usize>,
+    sw: usize,
+    lh: usize,
+    hh: usize,
+    low_first: bool,
+    strip_l: &mut [i32],
+    strip_h: &mut [i32],
+) {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost sl_0 = strip_l@;
+        let ghost sh_0 = strip_h@;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int| 0 <= i < strip_l.len() implies -83_000_000i32 <= #[trigger] strip_l@[i] <= 83_000_000i32 by {
+            crate::specs::rowwise_coordinates(i, sw as int, lh as int);
+            let row = i / (sw as int);
+            let c = i % (sw as int);
+            assert(row * (sw as int) + c == i);
+            let _ = strip_l@[row * (sw as int) + c];
+            let v = plane_orig@[row * (stride@ as int) + (x0@ as int + c)];
+            crate::specs::fast_dwt_q16_mul_bound(v as i64, K_LOW, MAX_9_7_1D_INPUT as i64, 83_000_000i64);
+        }
+        assert forall|i: int| 0 <= i < strip_h.len() implies -55_000_000i32 <= #[trigger] strip_h@[i] <= 55_000_000i32 by {
+            crate::specs::rowwise_coordinates(i, sw as int, hh as int);
+            let row = i / (sw as int);
+            let c = i % (sw as int);
+            assert(row * (sw as int) + c == i);
+            let _ = strip_h@[row * (sw as int) + c];
+            let v = plane_orig@[(lh as int + row) * (stride@ as int) + (x0@ as int + c)];
+            crate::specs::fast_dwt_q16_mul_bound(v as i64, K_HIGH, MAX_9_7_1D_INPUT as i64, 55_000_000i64);
+        }
+    }
+    strip_lift_9_7(
+        strip_l,
+        strip_h,
+        lh,
+        hh,
+        sw,
+        low_first,
+        LIFT_0,
+        83_000_000,
+        55_000_000,
+        49_000_000,
+        132_000_000,
+    );
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost sl_1 = strip_l@; }
+    strip_lift_9_7(
+        strip_h,
+        strip_l,
+        hh,
+        lh,
+        sw,
+        !low_first,
+        LIFT_1,
+        55_000_000,
+        132_000_000,
+        234_000_000,
+        289_000_000,
+    );
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost sh_1 = strip_h@; }
+    strip_lift_9_7(
+        strip_l,
+        strip_h,
+        lh,
+        hh,
+        sw,
+        low_first,
+        LIFT_2,
+        132_000_000,
+        289_000_000,
+        31_000_000,
+        163_000_000,
+    );
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost sl_2 = strip_l@; }
+    strip_lift_9_7(
+        strip_h,
+        strip_l,
+        hh,
+        lh,
+        sw,
+        !low_first,
+        LIFT_3,
+        289_000_000,
+        163_000_000,
+        518_000_000,
+        807_000_000,
+    );
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost sh_2 = strip_h@; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal_with_fuel(crate::specs::part1_nine_seven_lifting_prefix, 5);
+        assert forall|c: int| 0 <= c < sw implies {
+            crate::specs::part1_inverse_nine_seven(
+                crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, 0, lh as nat, x0@ as int + c),
+                crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, lh as nat, hh as nat, x0@ as int + c),
+                low_first,
+            ) == Ok::<Seq<i64>, crate::DecodeError>(
+                crate::specs::fast_dwt_interleave_i32(#[trigger] strip_col(sl_2, lh as nat, sw as nat, c), strip_col(sh_2, hh as nat, sw as nat, c), low_first)
+            )
+        } by {
+            let x = x0@ as int + c;
+            let l_orig = Seq::new(lh as nat, |row: int| plane_orig@[row * (stride@ as int) + x]);
+            let h_orig = Seq::new(hh as nat, |row: int| plane_orig@[(lh as int + row) * (stride@ as int) + x]);
+            assert(crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, 0, lh as nat, x) =~= l_orig.map_values(|v: i32| v as i64));
+            assert(crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, lh as nat, hh as nat, x) =~= h_orig.map_values(|v: i32| v as i64));
+            let lc0 = strip_col(sl_0, lh as nat, sw as nat, c);
+            let hc0 = strip_col(sh_0, hh as nat, sw as nat, c);
+            let lc1 = strip_col(sl_1, lh as nat, sw as nat, c);
+            let hc1 = strip_col(sh_1, hh as nat, sw as nat, c);
+            let lc2 = strip_col(sl_2, lh as nat, sw as nat, c);
+            let hc2 = strip_col(sh_2, hh as nat, sw as nat, c);
+            assert forall|i: int| 0 <= i < l_orig.len() implies
+                -67_108_864i32 <= #[trigger] l_orig[i] <= 67_108_864i32
+                    && lc0[i] == (((((l_orig[i] as i64) * 80621i64 + 32768i64) as i64) >> 16i64) as i32) by {
+                let _ = sl_0[i * (sw as int) + c];
+            }
+            assert forall|i: int| 0 <= i < h_orig.len() implies
+                -67_108_864i32 <= #[trigger] h_orig[i] <= 67_108_864i32
+                    && hc0[i] == (((((h_orig[i] as i64) * 53274i64 + 32768i64) as i64) >> 16i64) as i32) by {
+                let _ = sh_0[i * (sw as int) + c];
+            }
+            crate::specs::fast_dwt_interleave_matches(l_orig, h_orig, low_first);
+            crate::specs::fast_dwt_9_7_scale_steps(l_orig, h_orig, lc0, hc0, low_first);
+            crate::specs::fast_dwt_9_7_lift_step(lc0, hc0, lc1, hc0, low_first, true, LIFT_0, 83_000_000, 55_000_000, 49_000_000, 132_000_000);
+            crate::specs::fast_dwt_9_7_lift_step(lc1, hc0, lc1, hc1, low_first, false, LIFT_1, 55_000_000, 132_000_000, 234_000_000, 289_000_000);
+            crate::specs::fast_dwt_9_7_lift_step(lc1, hc1, lc2, hc1, low_first, true, LIFT_2, 132_000_000, 289_000_000, 31_000_000, 163_000_000);
+            crate::specs::fast_dwt_9_7_lift_step(lc2, hc1, lc2, hc2, low_first, false, LIFT_3, 289_000_000, 163_000_000, 518_000_000, 807_000_000);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(
+    requires
+        stride@ > 0,
+        x0@ + sw <= stride@ && sw > 0,
+        lh + hh >= 2 && lh + hh <= u32::MAX,
+        lh == crate::specs::part1_low_count((lh + hh) as u32, low_first) as nat,
+        ((lh + hh) as nat) * (stride@ as nat) <= plane_orig@.len(),
+        strip_l.len() == lh * sw && strip_h.len() == hh * sw,
+        forall|row: int, c: int| 0 <= row < lh && 0 <= c < sw ==> {
+            let v = plane_orig@[row * (stride@ as int) + (x0@ as int + c)];
+            -MAX_5_3_1D_INPUT <= v <= MAX_5_3_1D_INPUT
+                && #[trigger] old(strip_l)@[row * (sw as int) + c] == v
+        },
+        forall|row: int, c: int| 0 <= row < hh && 0 <= c < sw ==> {
+            let v = plane_orig@[(lh as int + row) * (stride@ as int) + (x0@ as int + c)];
+            -MAX_5_3_1D_INPUT <= v <= MAX_5_3_1D_INPUT
+                && #[trigger] old(strip_h)@[row * (sw as int) + c] == v
+        },
+    ensures
+        final(strip_l).len() == old(strip_l).len(),
+        final(strip_h).len() == old(strip_h).len(),
+        forall|c: int| 0 <= c < sw ==> {
+            crate::specs::part1_inverse_five_three(
+                crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, 0, lh as nat, x0@ as int + c),
+                crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, lh as nat, hh as nat, x0@ as int + c),
+                low_first,
+            ) == Ok::<Seq<i64>, crate::DecodeError>(
+                crate::specs::fast_dwt_interleave_i32(
+                    #[trigger] strip_col(final(strip_l)@, lh as nat, sw as nat, c),
+                    strip_col(final(strip_h)@, hh as nat, sw as nat, c),
+                    low_first,
+                )
+            )
+        },
+))]
+#[inline]
+fn dwt_vertical_strip_lift_5_3(
+    #[cfg(verus_keep_ghost)] plane_orig: Ghost<Seq<i32>>,
+    #[cfg(verus_keep_ghost)] stride: Ghost<usize>,
+    #[cfg(verus_keep_ghost)] x0: Ghost<usize>,
+    sw: usize,
+    lh: usize,
+    hh: usize,
+    low_first: bool,
+    strip_l: &mut [i32],
+    strip_h: &mut [i32],
+) {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost sl_0 = strip_l@;
+        let ghost sh_0 = strip_h@;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int| 0 <= i < strip_l.len() implies -MAX_5_3_1D_INPUT <= #[trigger] strip_l@[i] <= MAX_5_3_1D_INPUT by {
+            crate::specs::rowwise_coordinates(i, sw as int, lh as int);
+            let row = i / (sw as int);
+            let c = i % (sw as int);
+            assert(row * (sw as int) + c == i);
+        }
+        assert forall|i: int| 0 <= i < strip_h.len() implies -MAX_5_3_1D_INPUT <= #[trigger] strip_h@[i] <= MAX_5_3_1D_INPUT by {
+            crate::specs::rowwise_coordinates(i, sw as int, hh as int);
+            let row = i / (sw as int);
+            let c = i % (sw as int);
+            assert(row * (sw as int) + c == i);
+        }
+    }
+    strip_lift_5_3_update(strip_l, strip_h, lh, hh, sw, low_first);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost sl_1 = strip_l@; }
+    strip_lift_5_3_predict(strip_h, strip_l, hh, lh, sw, low_first);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost sh_1 = strip_h@; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|c: int| 0 <= c < sw implies {
+            crate::specs::part1_inverse_five_three(
+                crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, 0, lh as nat, x0@ as int + c),
+                crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, lh as nat, hh as nat, x0@ as int + c),
+                low_first,
+            ) == Ok::<Seq<i64>, crate::DecodeError>(
+                crate::specs::fast_dwt_interleave_i32(#[trigger] strip_col(sl_1, lh as nat, sw as nat, c), strip_col(sh_1, hh as nat, sw as nat, c), low_first)
+            )
+        } by {
+            let x = x0@ as int + c;
+            let l_orig = Seq::new(lh as nat, |row: int| plane_orig@[row * (stride@ as int) + x]);
+            let h_orig = Seq::new(hh as nat, |row: int| plane_orig@[(lh as int + row) * (stride@ as int) + x]);
+            assert(crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, 0, lh as nat, x) =~= l_orig.map_values(|v: i32| v as i64));
+            assert(crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, lh as nat, hh as nat, x) =~= h_orig.map_values(|v: i32| v as i64));
+            let lc1 = strip_col(sl_1, lh as nat, sw as nat, c);
+            let hc1 = strip_col(sh_1, hh as nat, sw as nat, c);
+            assert(strip_col(sl_0, lh as nat, sw as nat, c) =~= l_orig);
+            assert(strip_col(sh_0, hh as nat, sw as nat, c) =~= h_orig);
+            assert forall|i: int| 0 <= i < lh implies -210_000_000i32 <= #[trigger] lc1[i] <= 210_000_000i32 by {
+                let _ = sl_1[i * (sw as int) + c];
+            }
+            crate::specs::fast_dwt_interleave_matches(l_orig, h_orig, low_first);
+            crate::specs::fast_dwt_5_3_update_step(l_orig, h_orig, lc1, low_first);
+            crate::specs::fast_dwt_5_3_predict_step(lc1, h_orig, hc1, low_first);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(result =>
     requires
         stride > 0,
         x0 + sw <= out_w && out_w <= stride,
@@ -1701,180 +2065,39 @@ fn dwt_vertical_strip_i32(
 
     #[cfg(verus_keep_ghost)]
     proof_decl! {
-        let ghost sl_0 = strip_l@;
-        let ghost sh_0 = strip_h@;
+        let ghost plane_orig = plane@;
     }
 
     if irreversible {
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert forall|i: int| 0 <= i < strip_l.len() implies -83_000_000i32 <= #[trigger] strip_l@[i] <= 83_000_000i32 by {
-                crate::specs::rowwise_coordinates(i, sw as int, lh as int);
-                let row = i / (sw as int);
-                let c = i % (sw as int);
-                assert(row * (sw as int) + c == i);
-                let _ = strip_l@[row * (sw as int) + c];
-                let v = old(plane)[row * (stride as int) + (x0 as int + c)];
-                crate::specs::fast_dwt_q16_mul_bound(v as i64, K_LOW, MAX_9_7_1D_INPUT as i64, 83_000_000i64);
-            }
-            assert forall|i: int| 0 <= i < strip_h.len() implies -55_000_000i32 <= #[trigger] strip_h@[i] <= 55_000_000i32 by {
-                crate::specs::rowwise_coordinates(i, sw as int, hh as int);
-                let row = i / (sw as int);
-                let c = i % (sw as int);
-                assert(row * (sw as int) + c == i);
-                let _ = strip_h@[row * (sw as int) + c];
-                let v = old(plane)[(lh as int + row) * (stride as int) + (x0 as int + c)];
-                crate::specs::fast_dwt_q16_mul_bound(v as i64, K_HIGH, MAX_9_7_1D_INPUT as i64, 55_000_000i64);
-            }
-        }
-        strip_lift_9_7(
-            strip_l,
-            strip_h,
+        dwt_vertical_strip_lift_9_7(
+            #[cfg(verus_keep_ghost)]
+            Ghost(plane_orig),
+            #[cfg(verus_keep_ghost)]
+            Ghost(stride),
+            #[cfg(verus_keep_ghost)]
+            Ghost(x0),
+            sw,
             lh,
             hh,
-            sw,
             low_first,
-            LIFT_0,
-            83_000_000,
-            55_000_000,
-            49_000_000,
-            132_000_000,
-        );
-        #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost sl_1 = strip_l@; }
-        strip_lift_9_7(
-            strip_h,
-            strip_l,
-            hh,
-            lh,
-            sw,
-            !low_first,
-            LIFT_1,
-            55_000_000,
-            132_000_000,
-            234_000_000,
-            289_000_000,
-        );
-        #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost sh_1 = strip_h@; }
-        strip_lift_9_7(
             strip_l,
             strip_h,
-            lh,
-            hh,
-            sw,
-            low_first,
-            LIFT_2,
-            132_000_000,
-            289_000_000,
-            31_000_000,
-            163_000_000,
         );
-        #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost sl_2 = strip_l@; }
-        strip_lift_9_7(
-            strip_h,
-            strip_l,
-            hh,
-            lh,
-            sw,
-            !low_first,
-            LIFT_3,
-            289_000_000,
-            163_000_000,
-            518_000_000,
-            807_000_000,
-        );
-        #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost sh_2 = strip_h@; }
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            reveal_with_fuel(crate::specs::part1_nine_seven_lifting_prefix, 5);
-            assert forall|c: int| 0 <= c < sw implies {
-                crate::specs::part1_inverse_nine_seven(
-                    crate::specs::fast_dwt_i32_col(old(plane)@, stride as nat, 0, lh as nat, x0 as int + c),
-                    crate::specs::fast_dwt_i32_col(old(plane)@, stride as nat, lh as nat, hh as nat, x0 as int + c),
-                    low_first,
-                ) == Ok::<Seq<i64>, crate::DecodeError>(
-                    crate::specs::fast_dwt_interleave_i32(#[trigger] strip_col(sl_2, lh as nat, sw as nat, c), strip_col(sh_2, hh as nat, sw as nat, c), low_first)
-                )
-            } by {
-                let x = x0 as int + c;
-                let l_orig = Seq::new(lh as nat, |row: int| old(plane)[row * (stride as int) + x]);
-                let h_orig = Seq::new(hh as nat, |row: int| old(plane)[(lh as int + row) * (stride as int) + x]);
-                assert(crate::specs::fast_dwt_i32_col(old(plane)@, stride as nat, 0, lh as nat, x) =~= l_orig.map_values(|v: i32| v as i64));
-                assert(crate::specs::fast_dwt_i32_col(old(plane)@, stride as nat, lh as nat, hh as nat, x) =~= h_orig.map_values(|v: i32| v as i64));
-                let lc0 = strip_col(sl_0, lh as nat, sw as nat, c);
-                let hc0 = strip_col(sh_0, hh as nat, sw as nat, c);
-                let lc1 = strip_col(sl_1, lh as nat, sw as nat, c);
-                let hc1 = strip_col(sh_1, hh as nat, sw as nat, c);
-                let lc2 = strip_col(sl_2, lh as nat, sw as nat, c);
-                let hc2 = strip_col(sh_2, hh as nat, sw as nat, c);
-                assert forall|i: int| 0 <= i < l_orig.len() implies
-                    -67_108_864i32 <= #[trigger] l_orig[i] <= 67_108_864i32
-                        && lc0[i] == (((((l_orig[i] as i64) * 80621i64 + 32768i64) as i64) >> 16i64) as i32) by {
-                    let _ = sl_0[i * (sw as int) + c];
-                }
-                assert forall|i: int| 0 <= i < h_orig.len() implies
-                    -67_108_864i32 <= #[trigger] h_orig[i] <= 67_108_864i32
-                        && hc0[i] == (((((h_orig[i] as i64) * 53274i64 + 32768i64) as i64) >> 16i64) as i32) by {
-                    let _ = sh_0[i * (sw as int) + c];
-                }
-                crate::specs::fast_dwt_interleave_matches(l_orig, h_orig, low_first);
-                crate::specs::fast_dwt_9_7_scale_steps(l_orig, h_orig, lc0, hc0, low_first);
-                crate::specs::fast_dwt_9_7_lift_step(lc0, hc0, lc1, hc0, low_first, true, LIFT_0, 83_000_000, 55_000_000, 49_000_000, 132_000_000);
-                crate::specs::fast_dwt_9_7_lift_step(lc1, hc0, lc1, hc1, low_first, false, LIFT_1, 55_000_000, 132_000_000, 234_000_000, 289_000_000);
-                crate::specs::fast_dwt_9_7_lift_step(lc1, hc1, lc2, hc1, low_first, true, LIFT_2, 132_000_000, 289_000_000, 31_000_000, 163_000_000);
-                crate::specs::fast_dwt_9_7_lift_step(lc2, hc1, lc2, hc2, low_first, false, LIFT_3, 289_000_000, 163_000_000, 518_000_000, 807_000_000);
-            }
-        }
     } else {
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert forall|i: int| 0 <= i < strip_l.len() implies -MAX_5_3_1D_INPUT <= #[trigger] strip_l@[i] <= MAX_5_3_1D_INPUT by {
-                crate::specs::rowwise_coordinates(i, sw as int, lh as int);
-                let row = i / (sw as int);
-                let c = i % (sw as int);
-                assert(row * (sw as int) + c == i);
-            }
-            assert forall|i: int| 0 <= i < strip_h.len() implies -MAX_5_3_1D_INPUT <= #[trigger] strip_h@[i] <= MAX_5_3_1D_INPUT by {
-                crate::specs::rowwise_coordinates(i, sw as int, hh as int);
-                let row = i / (sw as int);
-                let c = i % (sw as int);
-                assert(row * (sw as int) + c == i);
-            }
-        }
-        strip_lift_5_3_update(strip_l, strip_h, lh, hh, sw, low_first);
-        #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost sl_1 = strip_l@; }
-        strip_lift_5_3_predict(strip_h, strip_l, hh, lh, sw, low_first);
-        #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost sh_1 = strip_h@; }
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert forall|c: int| 0 <= c < sw implies {
-                crate::specs::part1_inverse_five_three(
-                    crate::specs::fast_dwt_i32_col(old(plane)@, stride as nat, 0, lh as nat, x0 as int + c),
-                    crate::specs::fast_dwt_i32_col(old(plane)@, stride as nat, lh as nat, hh as nat, x0 as int + c),
-                    low_first,
-                ) == Ok::<Seq<i64>, crate::DecodeError>(
-                    crate::specs::fast_dwt_interleave_i32(#[trigger] strip_col(sl_1, lh as nat, sw as nat, c), strip_col(sh_1, hh as nat, sw as nat, c), low_first)
-                )
-            } by {
-                let x = x0 as int + c;
-                let l_orig = Seq::new(lh as nat, |row: int| old(plane)[row * (stride as int) + x]);
-                let h_orig = Seq::new(hh as nat, |row: int| old(plane)[(lh as int + row) * (stride as int) + x]);
-                assert(crate::specs::fast_dwt_i32_col(old(plane)@, stride as nat, 0, lh as nat, x) =~= l_orig.map_values(|v: i32| v as i64));
-                assert(crate::specs::fast_dwt_i32_col(old(plane)@, stride as nat, lh as nat, hh as nat, x) =~= h_orig.map_values(|v: i32| v as i64));
-                let lc1 = strip_col(sl_1, lh as nat, sw as nat, c);
-                let hc1 = strip_col(sh_1, hh as nat, sw as nat, c);
-                assert(strip_col(sl_0, lh as nat, sw as nat, c) =~= l_orig);
-                assert(strip_col(sh_0, hh as nat, sw as nat, c) =~= h_orig);
-                crate::specs::fast_dwt_interleave_matches(l_orig, h_orig, low_first);
-                crate::specs::fast_dwt_5_3_update_step(l_orig, h_orig, lc1, low_first);
-                crate::specs::fast_dwt_5_3_predict_step(lc1, h_orig, hc1, low_first);
-            }
-        }
+        dwt_vertical_strip_lift_5_3(
+            #[cfg(verus_keep_ghost)]
+            Ghost(plane_orig),
+            #[cfg(verus_keep_ghost)]
+            Ghost(stride),
+            #[cfg(verus_keep_ghost)]
+            Ghost(x0),
+            sw,
+            lh,
+            hh,
+            low_first,
+            strip_l,
+            strip_h,
+        );
     }
 
     // Scatter strip_l and strip_h back into interleaved rows of plane[0..out_h, x0..x0+sw].
@@ -1892,13 +2115,7 @@ fn dwt_vertical_strip_i32(
             )
         } by {
             let x = x0 as int + c;
-            let l_orig = Seq::new(lh as nat, |row: int| old(plane)[row * (stride as int) + x]);
-            let h_orig = Seq::new(hh as nat, |row: int| old(plane)[(lh as int + row) * (stride as int) + x]);
-            let lcol = crate::specs::fast_dwt_i32_col(old(plane)@, stride as nat, 0, lh as nat, x);
-            let hcol = crate::specs::fast_dwt_i32_col(old(plane)@, stride as nat, lh as nat, hh as nat, x);
             let ocol = crate::specs::fast_dwt_i32_col(plane@, stride as nat, 0, out_h as nat, x);
-            assert(lcol =~= l_orig.map_values(|v: i32| v as i64));
-            assert(hcol =~= h_orig.map_values(|v: i32| v as i64));
             assert(ocol =~= crate::specs::fast_dwt_interleave_i32(
                 strip_col(strip_l@, lh as nat, sw as nat, c),
                 strip_col(strip_h@, hh as nat, sw as nat, c),
@@ -2292,134 +2509,193 @@ fn dwt_zero_detail_5_3_in_place_i32(
 
     dwt_zero_detail_5_3_pass1(plane, stride, lw, lh, out_w, out_h);
     dwt_zero_detail_5_3_pass2(plane, stride, lh, out_w, out_h);
-    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))]
-    let hh = out_h - lh;
 
     #[cfg(verus_keep_ghost)]
     proof! {
-        let ll_band = (lw as u32, lh as u32, crate::specs::fast_dwt_region(old(plane)@, stride as nat, 0, 0, lw as nat, lh as nat));
-        let hl_band = ((out_w - lw) as u32, lh as u32, crate::specs::fast_dwt_region(old(plane)@, stride as nat, lw as nat, 0, (out_w - lw) as nat, lh as nat));
-        let lh_band = (lw as u32, hh as u32, crate::specs::fast_dwt_region(old(plane)@, stride as nat, 0, lh as nat, lw as nat, hh as nat));
-        let hh_band = ((out_w - lw) as u32, hh as u32, crate::specs::fast_dwt_region(old(plane)@, stride as nat, lw as nat, lh as nat, (out_w - lw) as nat, hh as nat));
-        let out_reg = crate::specs::fast_dwt_region(plane@, stride as nat, 0, 0, out_w as nat, out_h as nat);
-        let low_rows = Seq::new((out_w * lh) as nat, |idx: int| {
-            let row = idx / (out_w as int);
-            let col = idx % (out_w as int);
-            plane@[(2 * row) * (stride as int) + col] as i64
-        });
-        let high_rows = Seq::new((out_w * hh) as nat, |_i: int| 0i64);
-        assert((out_w as nat) * (out_h as nat) <= (out_h as nat) * (stride as nat)
-            && (out_w as nat) * (lh as nat) <= (out_w as nat) * (out_h as nat)
-            && (out_w as nat) * (hh as nat) <= (out_w as nat) * (out_h as nat)) by(nonlinear_arith)
-            requires out_w <= stride, lh <= out_h, hh <= out_h;
-        assert(crate::specs::part1_transform_area(out_w as u32, lh as u32) == Ok((out_w * lh) as usize));
-        assert(crate::specs::part1_transform_area(out_w as u32, hh as u32) == Ok((out_w * hh) as usize));
-        assert forall|row: int| 0 <= row < lh implies {
-            let lr = ll_band.2.subrange(row * (lw as int), (row + 1) * (lw as int));
-            let hr = hl_band.2.subrange(row * ((out_w - lw) as int), (row + 1) * ((out_w - lw) as int));
-            crate::specs::part1_inverse_sequence(lr, hr, true, false)
-                == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] low_rows.subrange(row * (out_w as int), (row + 1) * (out_w as int)))
-        } by {
-            let l32 = Seq::new(lw as nat, |c: int| old(plane)[row * (stride as int) + c]);
-            let lr = ll_band.2.subrange(row * (lw as int), (row + 1) * (lw as int));
-            let hr = hl_band.2.subrange(row * ((out_w - lw) as int), (row + 1) * ((out_w - lw) as int));
-            assert(lr =~= l32.map_values(|v: i32| v as i64)) by {
-                assert forall|c: int| 0 <= c < lw implies lr[c] == l32[c] as i64 by {
-                    crate::specs::rowwise_index(row, c, lw as int);
-                }
-            }
-            assert(hr =~= Seq::new((out_w - lw) as nat, |_i: int| 0i64)) by {
-                assert forall|c: int| 0 <= c < out_w - lw implies hr[c] == 0i64 by {
-                    crate::specs::rowwise_index(row, c, (out_w - lw) as int);
-                    assert(old(plane)[row * (stride as int) + (lw as int + c)] == 0i32);
-                }
-            }
-            crate::specs::fast_dwt_5_3_zero_detail_1d(l32, out_w as nat);
-            assert(low_rows.subrange(row * (out_w as int), (row + 1) * (out_w as int))
-                =~= crate::specs::part1_inverse_five_three(lr, hr, true).get_Ok_0()) by {
-                assert forall|c: int| 0 <= c < out_w implies
-                    low_rows.subrange(row * (out_w as int), (row + 1) * (out_w as int))[c]
-                        == crate::specs::part1_inverse_five_three(lr, hr, true).get_Ok_0()[c] by {
-                    crate::specs::rowwise_index(row, c, out_w as int);
-                }
-            }
-        }
-        crate::specs::fast_dwt_horizontal_prefix_from_rows(ll_band, hl_band, true, false, low_rows, lh as nat);
-        assert(low_rows.subrange(0, (out_w * lh) as int) =~= low_rows);
-        assert forall|row: int| 0 <= row < hh implies {
-            let lr = lh_band.2.subrange(row * (lw as int), (row + 1) * (lw as int));
-            let hr = hh_band.2.subrange(row * ((out_w - lw) as int), (row + 1) * ((out_w - lw) as int));
-            crate::specs::part1_inverse_sequence(lr, hr, true, false)
-                == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] high_rows.subrange(row * (out_w as int), (row + 1) * (out_w as int)))
-        } by {
-            let l32 = Seq::new(lw as nat, |_i: int| 0i32);
-            let h32 = Seq::new((out_w - lw) as nat, |_i: int| 0i32);
-            let lr = lh_band.2.subrange(row * (lw as int), (row + 1) * (lw as int));
-            let hr = hh_band.2.subrange(row * ((out_w - lw) as int), (row + 1) * ((out_w - lw) as int));
-            assert(lr =~= l32.map_values(|v: i32| v as i64)) by {
-                assert forall|c: int| 0 <= c < lw implies lr[c] == 0i64 by {
-                    crate::specs::rowwise_index(row, c, lw as int);
-                    assert(old(plane)[(lh as int + row) * (stride as int) + c] == 0i32);
-                }
-            }
-            assert(hr =~= h32.map_values(|v: i32| v as i64)) by {
-                assert forall|c: int| 0 <= c < out_w - lw implies hr[c] == 0i64 by {
-                    crate::specs::rowwise_index(row, c, (out_w - lw) as int);
-                    assert(old(plane)[(lh as int + row) * (stride as int) + (lw as int + c)] == 0i32);
-                }
-            }
-            crate::specs::fast_dwt_zero_1d(l32, h32, true, false);
-            assert(high_rows.subrange(row * (out_w as int), (row + 1) * (out_w as int)) =~= Seq::new(out_w as nat, |_i: int| 0i64));
-        }
-        crate::specs::fast_dwt_horizontal_prefix_from_rows(lh_band, hh_band, true, false, high_rows, hh as nat);
-        assert(high_rows.subrange(0, (out_w * hh) as int) =~= high_rows);
-        assert forall|x: int| 0 <= x < out_w implies {
-            crate::specs::part1_inverse_sequence(
-                crate::specs::fast_dwt_col_seq(low_rows, out_w as nat, lh as nat, x),
-                crate::specs::fast_dwt_col_seq(high_rows, out_w as nat, hh as nat, x),
-                true,
-                false,
-            ) == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] crate::specs::fast_dwt_col_seq(out_reg, out_w as nat, out_h as nat, x))
-        } by {
-            let l32 = Seq::new(lh as nat, |row: int| plane@[(2 * row) * (stride as int) + x]);
-            let lcol = crate::specs::fast_dwt_col_seq(low_rows, out_w as nat, lh as nat, x);
-            let hcol = crate::specs::fast_dwt_col_seq(high_rows, out_w as nat, hh as nat, x);
-            let ocol = crate::specs::fast_dwt_col_seq(out_reg, out_w as nat, out_h as nat, x);
-            assert(lcol =~= l32.map_values(|v: i32| v as i64)) by {
-                assert forall|row: int| 0 <= row < lh implies lcol[row] == l32[row] as i64 by {
-                    crate::specs::rowwise_index(row, x, out_w as int);
-                }
-            }
-            assert(hcol =~= Seq::new(hh as nat, |_i: int| 0i64));
-            crate::specs::fast_dwt_5_3_zero_detail_1d(l32, out_h as nat);
-            assert(ocol =~= crate::specs::part1_inverse_five_three(lcol, hcol, true).get_Ok_0()) by {
-                assert forall|row: int| 0 <= row < out_h implies
-                    ocol[row] == crate::specs::part1_inverse_five_three(lcol, hcol, true).get_Ok_0()[row] by {
-                    crate::specs::rowwise_index(row, x, out_w as int);
-                }
-            }
-        }
-        crate::specs::fast_dwt_vertical_prefix_from_columns(
-            (out_w as u32, lh as u32, low_rows),
-            (out_w as u32, hh as u32, high_rows),
-            out_h as u32,
-            true,
-            false,
-            out_reg,
-            out_w as nat,
-        );
-        let vres = crate::specs::part1_vertical_prefix(
-            (out_w as u32, lh as u32, low_rows),
-            (out_w as u32, hh as u32, high_rows),
-            out_h as u32,
-            true,
-            false,
-            (out_w * out_h) as usize,
-            out_w as nat,
-        );
-        assert(vres.is_ok() && vres.get_Ok_0() =~= out_reg);
+        dwt_zero_detail_5_3_post_proof(old(plane)@, plane@, stride, lw, lh, out_w, out_h);
     }
     true
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+#[verifier::spinoff_prover]
+proof fn dwt_zero_detail_5_3_post_proof(
+    orig: Seq<i32>,
+    final_plane: Seq<i32>,
+    stride: usize,
+    lw: usize,
+    lh: usize,
+    out_w: usize,
+    out_h: usize,
+)
+    requires
+        stride > 0,
+        out_w >= 4 && out_h >= 4 && out_w <= stride,
+        out_w <= u32::MAX && out_h <= u32::MAX,
+        (out_h as nat) * (stride as nat) <= orig.len(),
+        final_plane.len() == orig.len(),
+        (out_w as nat) * (out_h as nat) <= usize::MAX,
+        lw == out_w / 2 + out_w % 2 && lh == out_h / 2 + out_h % 2,
+        forall|row: int, c: int| 0 <= row < lh && 0 <= c < lw ==>
+            -MAX_5_3_1D_INPUT <= #[trigger] orig[row * (stride as int) + c] <= MAX_5_3_1D_INPUT,
+        crate::specs::fast_dwt_region_zero(orig, stride as nat, lw as nat, 0, (out_w - lw) as nat, lh as nat),
+        crate::specs::fast_dwt_region_zero(orig, stride as nat, 0, lh as nat, lw as nat, (out_h - lh) as nat),
+        crate::specs::fast_dwt_region_zero(orig, stride as nat, lw as nat, lh as nat, (out_w - lw) as nat, (out_h - lh) as nat),
+        forall|row: int, c: int| 0 <= row < lh && 0 <= c < out_w ==> {
+            let i = c / 2;
+            let a = orig[row * (stride as int) + i];
+            let b = if i + 1 < lw { orig[row * (stride as int) + i + 1] } else { a };
+            #[trigger] final_plane[(2 * row) * (stride as int) + c]
+                == if c % 2 == 0 { a } else { ((a as i64 + b as i64) >> 1i64) as i32 }
+        },
+        forall|row: int, c: int| 0 <= row < lh && 0 <= c < out_w ==>
+            -MAX_5_3_1D_INPUT <= #[trigger] final_plane[(2 * row) * (stride as int) + c] <= MAX_5_3_1D_INPUT,
+        forall|row: int, c: int| 0 <= row < out_h && 0 <= c < out_w && row % 2 == 1 ==> {
+            let r = row / 2;
+            let a = final_plane[(2 * r) * (stride as int) + c];
+            let b = if 2 * r + 2 < out_h { final_plane[(2 * r + 2) * (stride as int) + c] } else { a };
+            #[trigger] final_plane[row * (stride as int) + c] == (((a as i64 + b as i64) >> 1i64) as i32)
+        },
+    ensures ({
+        let ll_band = (lw as u32, lh as u32, crate::specs::fast_dwt_region(orig, stride as nat, 0, 0, lw as nat, lh as nat));
+        let hl_band = ((out_w - lw) as u32, lh as u32, crate::specs::fast_dwt_region(orig, stride as nat, lw as nat, 0, (out_w - lw) as nat, lh as nat));
+        let lh_band = (lw as u32, (out_h - lh) as u32, crate::specs::fast_dwt_region(orig, stride as nat, 0, lh as nat, lw as nat, (out_h - lh) as nat));
+        let hh_band = ((out_w - lw) as u32, (out_h - lh) as u32, crate::specs::fast_dwt_region(orig, stride as nat, lw as nat, lh as nat, (out_w - lw) as nat, (out_h - lh) as nat));
+        let lv = (ll_band, hl_band, lh_band, hh_band, out_w as u32, out_h as u32, true, true);
+        crate::specs::part1_level_rows_and_columns(lv, false, (out_w * out_h) as usize)
+            == Ok::<crate::specs::Part1ReconstructedPlane, crate::DecodeError>(
+                (out_w as u32, out_h as u32, 0u8, crate::specs::fast_dwt_region(final_plane, stride as nat, 0, 0, out_w as nat, out_h as nat))
+            )
+    }),
+{
+    let hh = out_h - lh;
+    let ll_band = (lw as u32, lh as u32, crate::specs::fast_dwt_region(orig, stride as nat, 0, 0, lw as nat, lh as nat));
+    let hl_band = ((out_w - lw) as u32, lh as u32, crate::specs::fast_dwt_region(orig, stride as nat, lw as nat, 0, (out_w - lw) as nat, lh as nat));
+    let lh_band = (lw as u32, hh as u32, crate::specs::fast_dwt_region(orig, stride as nat, 0, lh as nat, lw as nat, hh as nat));
+    let hh_band = ((out_w - lw) as u32, hh as u32, crate::specs::fast_dwt_region(orig, stride as nat, lw as nat, lh as nat, (out_w - lw) as nat, hh as nat));
+    let out_reg = crate::specs::fast_dwt_region(final_plane, stride as nat, 0, 0, out_w as nat, out_h as nat);
+    let low_rows = Seq::new((out_w * lh) as nat, |idx: int| {
+        let row = idx / (out_w as int);
+        let col = idx % (out_w as int);
+        final_plane[(2 * row) * (stride as int) + col] as i64
+    });
+    let high_rows = Seq::new((out_w * hh) as nat, |_i: int| 0i64);
+    assert((out_w as nat) * (out_h as nat) <= (out_h as nat) * (stride as nat)
+        && (out_w as nat) * (lh as nat) <= (out_w as nat) * (out_h as nat)
+        && (out_w as nat) * (hh as nat) <= (out_w as nat) * (out_h as nat)) by(nonlinear_arith)
+        requires out_w <= stride, lh <= out_h, hh <= out_h;
+    assert(crate::specs::part1_transform_area(out_w as u32, lh as u32) == Ok((out_w * lh) as usize));
+    assert(crate::specs::part1_transform_area(out_w as u32, hh as u32) == Ok((out_w * hh) as usize));
+    assert forall|row: int| 0 <= row < lh implies {
+        let lr = ll_band.2.subrange(row * (lw as int), (row + 1) * (lw as int));
+        let hr = hl_band.2.subrange(row * ((out_w - lw) as int), (row + 1) * ((out_w - lw) as int));
+        crate::specs::part1_inverse_sequence(lr, hr, true, false)
+            == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] low_rows.subrange(row * (out_w as int), (row + 1) * (out_w as int)))
+    } by {
+        let l32 = Seq::new(lw as nat, |c: int| orig[row * (stride as int) + c]);
+        let lr = ll_band.2.subrange(row * (lw as int), (row + 1) * (lw as int));
+        let hr = hl_band.2.subrange(row * ((out_w - lw) as int), (row + 1) * ((out_w - lw) as int));
+        assert(lr =~= l32.map_values(|v: i32| v as i64)) by {
+            assert forall|c: int| 0 <= c < lw implies lr[c] == l32[c] as i64 by {
+                crate::specs::rowwise_index(row, c, lw as int);
+            }
+        }
+        assert(hr =~= Seq::new((out_w - lw) as nat, |_i: int| 0i64)) by {
+            assert forall|c: int| 0 <= c < out_w - lw implies hr[c] == 0i64 by {
+                crate::specs::rowwise_index(row, c, (out_w - lw) as int);
+                assert(orig[row * (stride as int) + (lw as int + c)] == 0i32);
+            }
+        }
+        crate::specs::fast_dwt_5_3_zero_detail_1d(l32, out_w as nat);
+        assert(low_rows.subrange(row * (out_w as int), (row + 1) * (out_w as int))
+            =~= crate::specs::part1_inverse_five_three(lr, hr, true).get_Ok_0()) by {
+            assert forall|c: int| 0 <= c < out_w implies
+                low_rows.subrange(row * (out_w as int), (row + 1) * (out_w as int))[c]
+                    == crate::specs::part1_inverse_five_three(lr, hr, true).get_Ok_0()[c] by {
+                crate::specs::rowwise_index(row, c, out_w as int);
+            }
+        }
+    }
+    crate::specs::fast_dwt_horizontal_prefix_from_rows(ll_band, hl_band, true, false, low_rows, lh as nat);
+    assert(low_rows.subrange(0, (out_w * lh) as int) =~= low_rows);
+    assert forall|row: int| 0 <= row < hh implies {
+        let lr = lh_band.2.subrange(row * (lw as int), (row + 1) * (lw as int));
+        let hr = hh_band.2.subrange(row * ((out_w - lw) as int), (row + 1) * ((out_w - lw) as int));
+        crate::specs::part1_inverse_sequence(lr, hr, true, false)
+            == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] high_rows.subrange(row * (out_w as int), (row + 1) * (out_w as int)))
+    } by {
+        let l32 = Seq::new(lw as nat, |_i: int| 0i32);
+        let h32 = Seq::new((out_w - lw) as nat, |_i: int| 0i32);
+        let lr = lh_band.2.subrange(row * (lw as int), (row + 1) * (lw as int));
+        let hr = hh_band.2.subrange(row * ((out_w - lw) as int), (row + 1) * ((out_w - lw) as int));
+        assert(lr =~= l32.map_values(|v: i32| v as i64)) by {
+            assert forall|c: int| 0 <= c < lw implies lr[c] == 0i64 by {
+                crate::specs::rowwise_index(row, c, lw as int);
+                assert(orig[(lh as int + row) * (stride as int) + c] == 0i32);
+            }
+        }
+        assert(hr =~= h32.map_values(|v: i32| v as i64)) by {
+            assert forall|c: int| 0 <= c < out_w - lw implies hr[c] == 0i64 by {
+                crate::specs::rowwise_index(row, c, (out_w - lw) as int);
+                assert(orig[(lh as int + row) * (stride as int) + (lw as int + c)] == 0i32);
+            }
+        }
+        crate::specs::fast_dwt_zero_1d(l32, h32, true, false);
+        assert(high_rows.subrange(row * (out_w as int), (row + 1) * (out_w as int)) =~= Seq::new(out_w as nat, |_i: int| 0i64));
+    }
+    crate::specs::fast_dwt_horizontal_prefix_from_rows(lh_band, hh_band, true, false, high_rows, hh as nat);
+    assert(high_rows.subrange(0, (out_w * hh) as int) =~= high_rows);
+    assert forall|x: int| 0 <= x < out_w implies {
+        crate::specs::part1_inverse_sequence(
+            crate::specs::fast_dwt_col_seq(low_rows, out_w as nat, lh as nat, x),
+            crate::specs::fast_dwt_col_seq(high_rows, out_w as nat, hh as nat, x),
+            true,
+            false,
+        ) == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] crate::specs::fast_dwt_col_seq(out_reg, out_w as nat, out_h as nat, x))
+    } by {
+        let l32 = Seq::new(lh as nat, |row: int| final_plane[(2 * row) * (stride as int) + x]);
+        let lcol = crate::specs::fast_dwt_col_seq(low_rows, out_w as nat, lh as nat, x);
+        let hcol = crate::specs::fast_dwt_col_seq(high_rows, out_w as nat, hh as nat, x);
+        let ocol = crate::specs::fast_dwt_col_seq(out_reg, out_w as nat, out_h as nat, x);
+        assert(lcol =~= l32.map_values(|v: i32| v as i64)) by {
+            assert forall|row: int| 0 <= row < lh implies lcol[row] == l32[row] as i64 by {
+                assert(0 <= row * (out_w as int) + x < (out_w * lh) as int) by(nonlinear_arith)
+                    requires 0 <= row < lh, 0 <= x < out_w;
+                crate::specs::rowwise_index(row, x, out_w as int);
+            }
+        }
+        assert(hcol =~= Seq::new(hh as nat, |_i: int| 0i64));
+        crate::specs::fast_dwt_5_3_zero_detail_1d(l32, out_h as nat);
+        assert(ocol =~= crate::specs::part1_inverse_five_three(lcol, hcol, true).get_Ok_0()) by {
+            assert forall|row: int| 0 <= row < out_h implies
+                ocol[row] == crate::specs::part1_inverse_five_three(lcol, hcol, true).get_Ok_0()[row] by {
+                assert(0 <= row * (out_w as int) + x < (out_w * out_h) as int) by(nonlinear_arith)
+                    requires 0 <= row < out_h, 0 <= x < out_w;
+                crate::specs::rowwise_index(row, x, out_w as int);
+            }
+        }
+    }
+    crate::specs::fast_dwt_vertical_prefix_from_columns(
+        (out_w as u32, lh as u32, low_rows),
+        (out_w as u32, hh as u32, high_rows),
+        out_h as u32,
+        true,
+        false,
+        out_reg,
+        out_w as nat,
+    );
+    let vres = crate::specs::part1_vertical_prefix(
+        (out_w as u32, lh as u32, low_rows),
+        (out_w as u32, hh as u32, high_rows),
+        out_h as u32,
+        true,
+        false,
+        (out_w * out_h) as usize,
+        out_w as nat,
+    );
+    assert(vres.is_ok() && vres.get_Ok_0() =~= out_reg);
+}
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2461,7 +2737,7 @@ fn dwt_horizontal_rows_i32(
     hw: usize,
     lh: usize,
     #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] hh: usize,
-    out_w: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] out_w: usize,
     out_h: usize,
     low_pass_first_x: bool,
     irreversible: bool,
@@ -2517,36 +2793,29 @@ fn dwt_horizontal_rows_i32(
             #[cfg(verus_keep_ghost)]
             proof_decl! {
                 let ghost before_y = plane@;
-                let ghost mut row_final: Seq<i32> = Seq::empty();
             }
-            {
-                let row_slice = &mut plane[y * stride..y * stride + out_w];
-                if !dwt_row_i32(
-                    row_slice,
-                    lw,
-                    hw,
-                    low_pass_first_x,
-                    irreversible,
-                    &mut scratch.l_buf,
-                    &mut scratch.h_buf,
-                ) {
-                    return false;
-                }
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    row_final = row_slice@;
-                }
+            if !dwt_row_i32(
+                plane,
+                y * stride,
+                lw,
+                hw,
+                low_pass_first_x,
+                irreversible,
+                &mut scratch.l_buf,
+                &mut scratch.h_buf,
+            ) {
+                return false;
             }
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(before_y.subrange((y * stride) as int, (y * stride + out_w) as int).subrange(0, lw as int).map_values(|v: i32| v as i64)
+                assert(before_y.subrange((y * stride) as int, (y * stride + lw) as int).map_values(|v: i32| v as i64)
                     =~= crate::specs::fast_dwt_i32_row(orig, stride as nat, 0, lw as nat, y as int)) by {
                     assert forall|c: int| 0 <= c < lw implies before_y[(y * stride) as int + c] == #[trigger] orig[(y * stride) as int + c] by {
                         assert((y * stride) as int + c < (out_h * stride) as int) by(nonlinear_arith)
                             requires y < out_h, 0 <= c < lw, lw <= out_w, out_w <= stride;
                     }
                 }
-                assert(before_y.subrange((y * stride) as int, (y * stride + out_w) as int).subrange(lw as int, out_w as int).map_values(|v: i32| v as i64)
+                assert(before_y.subrange((y * stride + lw) as int, (y * stride + out_w) as int).map_values(|v: i32| v as i64)
                     =~= crate::specs::fast_dwt_i32_row(orig, stride as nat, lw as nat, hw as nat, y as int)) by {
                     assert forall|c: int| 0 <= c < hw implies before_y[(y * stride + lw) as int + c] == #[trigger] orig[(y * stride + lw) as int + c] by {
                         assert((y * stride + lw) as int + c < (out_h * stride) as int) by(nonlinear_arith)
@@ -2554,7 +2823,7 @@ fn dwt_horizontal_rows_i32(
                     }
                 }
                 assert(crate::specs::fast_dwt_i32_row(plane@, stride as nat, 0, out_w as nat, y as int)
-                    =~= row_final.map_values(|v: i32| v as i64));
+                    =~= plane@.subrange((y * stride) as int, (y * stride + out_w) as int).map_values(|v: i32| v as i64));
                 assert forall|row: int, c: int|
                     0 <= row && 0 <= c < stride && (row * (stride as int) + c) < plane.len()
                         && (row >= y + 1 || c >= out_w) implies
@@ -2624,7 +2893,172 @@ fn dwt_horizontal_rows_i32(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verifier::rlimit(40), verus_spec(result =>
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(result =>
+    requires
+        stride > 0,
+        out_w > 0 && out_h >= 2 && out_w <= stride && out_h <= u32::MAX,
+        lh + hh == out_h,
+        lh == crate::specs::part1_low_count(out_h as u32, low_pass_first_y) as nat,
+        (out_h as nat) * (stride as nat) <= old(plane).len(),
+    ensures
+        final(plane).len() == old(plane).len(),
+        result ==> (
+            (forall|r: int, c: int|
+                0 <= r && 0 <= c < stride && (r * (stride as int) + c) < old(plane).len()
+                    && (r >= out_h || c >= out_w) ==>
+                    #[trigger] final(plane)[r * (stride as int) + c] == old(plane)[r * (stride as int) + c])
+            && (forall|x: int| 0 <= x < out_w ==> {
+                crate::specs::part1_inverse_sequence(
+                    #[trigger] crate::specs::fast_dwt_i32_col(old(plane)@, stride as nat, 0, lh as nat, x),
+                    crate::specs::fast_dwt_i32_col(old(plane)@, stride as nat, lh as nat, hh as nat, x),
+                    low_pass_first_y,
+                    irreversible,
+                ) == Ok::<Seq<i64>, crate::DecodeError>(
+                    crate::specs::fast_dwt_i32_col(final(plane)@, stride as nat, 0, out_h as nat, x)
+                )
+            })
+        ),
+))]
+fn dwt_vertical_strips_i32(
+    plane: &mut [i32],
+    stride: usize,
+    out_w: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] out_h: usize,
+    lh: usize,
+    hh: usize,
+    low_pass_first_y: bool,
+    irreversible: bool,
+    scratch: &mut FastDwtScratch,
+) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost after_h = plane@;
+    }
+    let max_sw = if out_w < STRIP_WIDTH {
+        out_w
+    } else {
+        STRIP_WIDTH
+    };
+    let Some(sl_cap) = lh.checked_mul(max_sw) else {
+        return false;
+    };
+    let Some(sh_cap) = hh.checked_mul(max_sw) else {
+        return false;
+    };
+    if !ensure_i32_len(&mut scratch.strip_l, sl_cap)
+        || !ensure_i32_len(&mut scratch.strip_h, sh_cap)
+    {
+        return false;
+    }
+    let mut x0 = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            x0 <= out_w,
+            out_w > 0 && out_h >= 2 && out_w <= stride && out_h <= u32::MAX,
+            lh + hh == out_h,
+            lh == crate::specs::part1_low_count(out_h as u32, low_pass_first_y) as nat,
+            (out_h as nat) * (stride as nat) <= plane.len(),
+            plane.len() == after_h.len() && after_h.len() == old(plane).len(),
+            max_sw == if out_w < STRIP_WIDTH { out_w } else { STRIP_WIDTH },
+            lh * max_sw <= usize::MAX && hh * max_sw <= usize::MAX,
+            forall|r: int, c: int|
+                0 <= r && 0 <= c < stride && (r * (stride as int) + c) < plane.len()
+                    && (r >= out_h || c >= x0) ==>
+                    plane@[r * (stride as int) + c] == #[trigger] after_h[r * (stride as int) + c],
+            forall|x: int| 0 <= x < x0 ==> {
+                crate::specs::part1_inverse_sequence(
+                    #[trigger] crate::specs::fast_dwt_i32_col(after_h, stride as nat, 0, lh as nat, x),
+                    crate::specs::fast_dwt_i32_col(after_h, stride as nat, lh as nat, hh as nat, x),
+                    low_pass_first_y,
+                    irreversible,
+                ) == Ok::<Seq<i64>, crate::DecodeError>(
+                    crate::specs::fast_dwt_i32_col(plane@, stride as nat, 0, out_h as nat, x)
+                )
+            },
+        decreases out_w - x0,
+    ))]
+    while x0 < out_w {
+        let rem = out_w - x0;
+        let sw = if rem < max_sw { rem } else { max_sw };
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost before_strip = plane@;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(lh * sw <= lh * max_sw && hh * sw <= hh * max_sw) by(nonlinear_arith)
+                requires sw <= max_sw;
+        }
+        if !ensure_i32_len(&mut scratch.strip_l, lh * sw)
+            || !ensure_i32_len(&mut scratch.strip_h, hh * sw)
+        {
+            return false;
+        }
+        if !dwt_vertical_strip_i32(
+            plane,
+            stride,
+            x0,
+            sw,
+            out_w,
+            lh,
+            hh,
+            low_pass_first_y,
+            irreversible,
+            &mut scratch.strip_l,
+            &mut scratch.strip_h,
+        ) {
+            return false;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|x: int| 0 <= x < (x0 + sw) as int implies
+                crate::specs::part1_inverse_sequence(
+                    #[trigger] crate::specs::fast_dwt_i32_col(after_h, stride as nat, 0, lh as nat, x),
+                    crate::specs::fast_dwt_i32_col(after_h, stride as nat, lh as nat, hh as nat, x),
+                    low_pass_first_y,
+                    irreversible,
+                ) == Ok::<Seq<i64>, crate::DecodeError>(
+                    crate::specs::fast_dwt_i32_col(plane@, stride as nat, 0, out_h as nat, x)
+                ) by {
+                if x < x0 as int {
+                    assert(crate::specs::fast_dwt_i32_col(plane@, stride as nat, 0, out_h as nat, x)
+                        =~= crate::specs::fast_dwt_i32_col(before_strip, stride as nat, 0, out_h as nat, x)) by {
+                        assert forall|r: int| 0 <= r < out_h implies
+                            #[trigger] plane@[r * (stride as int) + x] == before_strip[r * (stride as int) + x] by {
+                            assert(r * (stride as int) + x < (out_h as int) * (stride as int)) by(nonlinear_arith)
+                                requires 0 <= r < out_h, 0 <= x < stride;
+                        }
+                    }
+                } else {
+                    let c = x - x0 as int;
+                    assert(crate::specs::fast_dwt_i32_col(plane@, stride as nat, 0, (lh + hh) as nat, x0 as int + c)
+                        == crate::specs::fast_dwt_i32_col(plane@, stride as nat, 0, out_h as nat, x));
+                    assert(crate::specs::fast_dwt_i32_col(before_strip, stride as nat, 0, lh as nat, x)
+                        =~= crate::specs::fast_dwt_i32_col(after_h, stride as nat, 0, lh as nat, x)) by {
+                        assert forall|r: int| 0 <= r < lh implies
+                            before_strip[r * (stride as int) + x] == #[trigger] after_h[r * (stride as int) + x] by {
+                            assert(r * (stride as int) + x < (out_h as int) * (stride as int)) by(nonlinear_arith)
+                                requires 0 <= r < lh, lh <= out_h, 0 <= x < stride;
+                        }
+                    }
+                    assert(crate::specs::fast_dwt_i32_col(before_strip, stride as nat, lh as nat, hh as nat, x)
+                        =~= crate::specs::fast_dwt_i32_col(after_h, stride as nat, lh as nat, hh as nat, x)) by {
+                        assert forall|r: int| 0 <= r < hh implies
+                            before_strip[(lh as int + r) * (stride as int) + x] == #[trigger] after_h[(lh as int + r) * (stride as int) + x] by {
+                            assert((lh as int + r) * (stride as int) + x < (out_h as int) * (stride as int)) by(nonlinear_arith)
+                                requires 0 <= r < hh, lh + hh == out_h, 0 <= x < stride;
+                        }
+                    }
+                }
+            }
+        }
+        x0 += sw;
+    }
+    true
+}
+
+#[allow(clippy::too_many_arguments)]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(result =>
     requires
         stride > 0,
         out_w > 0 && out_h > 0,
@@ -2699,6 +3133,7 @@ pub(crate) fn inverse_level_in_place_i32(
             && (hw as nat) * (hh as nat) <= (out_w as nat) * (out_h as nat)) by(nonlinear_arith)
             requires lw <= out_w, hw <= out_w, lh <= out_h, hh <= out_h;
         assert(crate::specs::part1_validate_level(lv) == Ok(()));
+        assert(crate::specs::part1_transform_area(out_w as u32, out_h as u32) == Ok((out_w * out_h) as usize));
     }
 
     // Fast path 1: all 4 subbands are provably zero -> 0-cost no-op.
@@ -2878,7 +3313,7 @@ pub(crate) fn inverse_level_in_place_i32(
             while x < out_w {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    assert(plane@[x as int] == after_h[x as int]);
+                    assert(plane@[0 * (stride as int) + x as int] == after_h[0 * (stride as int) + x as int]);
                     assert forall|r: int, c: int| #![trigger after_h[r * (stride as int) + c]]
                         0 <= r && 0 <= c < stride && (r * (stride as int) + c) < plane.len()
                             && (r >= 1 || c >= x + 1) implies
@@ -2956,125 +3391,18 @@ pub(crate) fn inverse_level_in_place_i32(
         return true;
     }
 
-    let max_sw = if out_w < STRIP_WIDTH {
-        out_w
-    } else {
-        STRIP_WIDTH
-    };
-    let Some(sl_cap) = lh.checked_mul(max_sw) else {
+    if !dwt_vertical_strips_i32(
+        plane,
+        stride,
+        out_w,
+        out_h,
+        lh,
+        hh,
+        low_pass_first_y,
+        irreversible,
+        scratch,
+    ) {
         return false;
-    };
-    let Some(sh_cap) = hh.checked_mul(max_sw) else {
-        return false;
-    };
-    if !ensure_i32_len(&mut scratch.strip_l, sl_cap)
-        || !ensure_i32_len(&mut scratch.strip_h, sh_cap)
-    {
-        return false;
-    }
-    let mut x0 = 0_usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            x0 <= out_w,
-            out_w > 0 && out_h >= 2 && out_w <= stride && out_h <= u32::MAX,
-            lh + hh == out_h,
-            lh == crate::specs::part1_low_count(out_h as u32, low_pass_first_y) as nat,
-            (out_h as nat) * (stride as nat) <= plane.len(),
-            plane.len() == after_h.len() && after_h.len() == old(plane).len(),
-            max_sw == if out_w < STRIP_WIDTH { out_w } else { STRIP_WIDTH },
-            lh * max_sw <= usize::MAX && hh * max_sw <= usize::MAX,
-            forall|r: int, c: int|
-                0 <= r && 0 <= c < stride && (r * (stride as int) + c) < plane.len()
-                    && (r >= out_h || c >= x0) ==>
-                    plane@[r * (stride as int) + c] == #[trigger] after_h[r * (stride as int) + c],
-            forall|x: int| 0 <= x < x0 ==> {
-                crate::specs::part1_inverse_sequence(
-                    #[trigger] crate::specs::fast_dwt_i32_col(after_h, stride as nat, 0, lh as nat, x),
-                    crate::specs::fast_dwt_i32_col(after_h, stride as nat, lh as nat, hh as nat, x),
-                    low_pass_first_y,
-                    irreversible,
-                ) == Ok::<Seq<i64>, crate::DecodeError>(
-                    crate::specs::fast_dwt_i32_col(plane@, stride as nat, 0, out_h as nat, x)
-                )
-            },
-        decreases out_w - x0,
-    ))]
-    while x0 < out_w {
-        let rem = out_w - x0;
-        let sw = if rem < max_sw { rem } else { max_sw };
-        #[cfg(verus_keep_ghost)]
-        proof_decl! {
-            let ghost before_strip = plane@;
-        }
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(lh * sw <= lh * max_sw && hh * sw <= hh * max_sw) by(nonlinear_arith)
-                requires sw <= max_sw;
-        }
-        if !ensure_i32_len(&mut scratch.strip_l, lh * sw)
-            || !ensure_i32_len(&mut scratch.strip_h, hh * sw)
-        {
-            return false;
-        }
-        if !dwt_vertical_strip_i32(
-            plane,
-            stride,
-            x0,
-            sw,
-            out_w,
-            lh,
-            hh,
-            low_pass_first_y,
-            irreversible,
-            &mut scratch.strip_l,
-            &mut scratch.strip_h,
-        ) {
-            return false;
-        }
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert forall|x: int| 0 <= x < (x0 + sw) as int implies
-                crate::specs::part1_inverse_sequence(
-                    #[trigger] crate::specs::fast_dwt_i32_col(after_h, stride as nat, 0, lh as nat, x),
-                    crate::specs::fast_dwt_i32_col(after_h, stride as nat, lh as nat, hh as nat, x),
-                    low_pass_first_y,
-                    irreversible,
-                ) == Ok::<Seq<i64>, crate::DecodeError>(
-                    crate::specs::fast_dwt_i32_col(plane@, stride as nat, 0, out_h as nat, x)
-                ) by {
-                if x < x0 as int {
-                    assert(crate::specs::fast_dwt_i32_col(plane@, stride as nat, 0, out_h as nat, x)
-                        =~= crate::specs::fast_dwt_i32_col(before_strip, stride as nat, 0, out_h as nat, x)) by {
-                        assert forall|r: int| 0 <= r < out_h implies
-                            #[trigger] plane@[r * (stride as int) + x] == before_strip[r * (stride as int) + x] by {
-                            assert(r * (stride as int) + x < (out_h as int) * (stride as int)) by(nonlinear_arith)
-                                requires 0 <= r < out_h, 0 <= x < stride;
-                        }
-                    }
-                } else {
-                    let c = x - x0 as int;
-                    assert(crate::specs::fast_dwt_i32_col(plane@, stride as nat, 0, (lh + hh) as nat, x0 as int + c)
-                        == crate::specs::fast_dwt_i32_col(plane@, stride as nat, 0, out_h as nat, x));
-                    assert(crate::specs::fast_dwt_i32_col(before_strip, stride as nat, 0, lh as nat, x)
-                        =~= crate::specs::fast_dwt_i32_col(after_h, stride as nat, 0, lh as nat, x)) by {
-                        assert forall|r: int| 0 <= r < lh implies
-                            before_strip[r * (stride as int) + x] == #[trigger] after_h[r * (stride as int) + x] by {
-                            assert(r * (stride as int) + x < (out_h as int) * (stride as int)) by(nonlinear_arith)
-                                requires 0 <= r < lh, lh <= out_h, 0 <= x < stride;
-                        }
-                    }
-                    assert(crate::specs::fast_dwt_i32_col(before_strip, stride as nat, lh as nat, hh as nat, x)
-                        =~= crate::specs::fast_dwt_i32_col(after_h, stride as nat, lh as nat, hh as nat, x)) by {
-                        assert forall|r: int| 0 <= r < hh implies
-                            before_strip[(lh as int + r) * (stride as int) + x] == #[trigger] after_h[(lh as int + r) * (stride as int) + x] by {
-                            assert((lh as int + r) * (stride as int) + x < (out_h as int) * (stride as int)) by(nonlinear_arith)
-                                requires 0 <= r < hh, lh + hh == out_h, 0 <= x < stride;
-                        }
-                    }
-                }
-            }
-        }
-        x0 += sw;
     }
 
     #[cfg(verus_keep_ghost)]
