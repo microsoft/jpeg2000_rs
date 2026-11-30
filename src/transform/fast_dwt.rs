@@ -2516,7 +2516,7 @@ proof fn dwt_zero_detail_5_3_post_proof(
             let a = orig[row * (stride as int) + i];
             let b = if i + 1 < lw { orig[row * (stride as int) + i + 1] } else { a };
             #[trigger] final_plane[(2 * row) * (stride as int) + c]
-                == if c % 2 == 0 { a } else { ((a as i64 + b as i64) >> 1i64) as i32 }
+                == if c % 2 == 0 { a } else { (((a as i64 + b as i64) as i64) >> 1i64) as i32 }
         },
         forall|row: int, c: int| 0 <= row < lh && 0 <= c < out_w ==>
             -MAX_5_3_1D_INPUT <= #[trigger] final_plane[(2 * row) * (stride as int) + c] <= MAX_5_3_1D_INPUT,
@@ -2524,7 +2524,7 @@ proof fn dwt_zero_detail_5_3_post_proof(
             let r = row / 2;
             let a = final_plane[(2 * r) * (stride as int) + c];
             let b = if 2 * r + 2 < out_h { final_plane[(2 * r + 2) * (stride as int) + c] } else { a };
-            #[trigger] final_plane[row * (stride as int) + c] == (((a as i64 + b as i64) >> 1i64) as i32)
+            #[trigger] final_plane[row * (stride as int) + c] == ((((a as i64 + b as i64) as i64) >> 1i64) as i32)
         },
     ensures ({
         let ll_band = (lw as u32, lh as u32, crate::specs::fast_dwt_region(orig, stride as nat, 0, 0, lw as nat, lh as nat));
