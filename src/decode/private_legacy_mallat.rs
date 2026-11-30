@@ -393,7 +393,7 @@ fn build_mallat_layout(
                 plan.subbands@,
                 crate::specs::part1_prepare_fraction(reversible),
                 crate::limits::resource_decoded_bytes_limit(limits),
-                bands.len(),
+                bands.len() as nat,
             ) == Ok::<crate::specs::Part1PrepareWorking, crate::DecodeError>((
                 mallat_working_bands(Seq::new(plane_area as nat, |_k: int| 0i32), plan.width as nat, bands@, crate::specs::part1_prepare_fraction(reversible)),
                 init_bytes,
@@ -1554,7 +1554,7 @@ pub(super) fn reconstruct_private_legacy_component_mallat(
                 cur_w,
                 cur_h,
                 crate::specs::fast_dwt_region(plane@, stride as nat, 0, 0, cur_w as nat, cur_h as nat),
-                1 + 3 * ((res - 1) as usize),
+                (1 + 3 * (res - 1)) as usize,
             )),
         decreases plan.output_resolution + 1 - res,
     ))]

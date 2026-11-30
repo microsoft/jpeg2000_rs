@@ -96,7 +96,7 @@ fn copy_checked_i32(src: &[i32], dst: &mut [i32], bound: i32) -> bool {
         result ==> (
             forall|i: int| 0 <= i < src.len() ==>
                 -MAX_9_7_1D_INPUT <= #[trigger] src@[i] <= MAX_9_7_1D_INPUT
-                    && final(dst)@[i] == ((((src@[i] as i64) * factor + 32768i64) >> 16i64) as i32)
+                    && final(dst)@[i] == (((((src@[i] as i64) * factor + 32768i64) as i64) >> 16i64) as i32)
         ),
 ))]
 #[inline]
@@ -111,7 +111,7 @@ fn copy_scale_checked_9_7(src: &[i32], dst: &mut [i32], factor: i64) -> bool {
             factor == K_LOW || factor == K_HIGH,
             forall|k: int| 0 <= k < i ==>
                 -MAX_9_7_1D_INPUT <= #[trigger] src@[k] <= MAX_9_7_1D_INPUT
-                    && dst@[k] == ((((src@[k] as i64) * factor + 32768i64) >> 16i64) as i32),
+                    && dst@[k] == (((((src@[k] as i64) * factor + 32768i64) as i64) >> 16i64) as i32),
         decreases n - i,
     ))]
     while i < n {
@@ -221,7 +221,7 @@ fn lift_5_3_update_1d(target: &mut [i32], src: &[i32], target_first: bool) {
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 i <= mid_end,
-                mid_end == if tn < sn - 1 { tn } else { sn - 1 },
+                mid_end == if tn < sn - 1 { tn as int } else { sn - 1 },
                 tn == target.len() && sn == src.len(),
                 !target_first,
                 forall|k: int| 0 <= k < sn ==> -134_217_728i32 <= #[trigger] src[k] <= 134_217_728i32,
@@ -297,7 +297,7 @@ fn lift_5_3_predict_1d(target: &mut [i32], src: &[i32], low_first: bool) {
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 i <= mid_end,
-                mid_end == if tn < sn - 1 { tn } else { sn - 1 },
+                mid_end == if tn < sn - 1 { tn as int } else { sn - 1 },
                 tn == target.len() && sn == src.len(),
                 low_first,
                 forall|k: int| 0 <= k < sn ==> -210_000_000i32 <= #[trigger] src[k] <= 210_000_000i32,
@@ -417,7 +417,7 @@ fn lift_5_3_predict_1d(target: &mut [i32], src: &[i32], low_first: bool) {
                 if i + 1 < src.len() { src[i + 1] } else { src[src.len() - 1] }
             };
             #[trigger] final(target)[i] == (old(target)[i] as int
-                - ((((left as int + right as int) as i64 * factor + 32768i64) >> 16i64) as int)) as i32
+                - (((((left as int + right as int) as i64 * factor + 32768i64) as i64) >> 16i64) as int)) as i32
         },
 ))]
 #[inline]
@@ -436,7 +436,7 @@ fn lift_9_7_1d(
         let s0 = src[0];
         #[cfg(verus_keep_ghost)]
         proof! {
-            crate::specs::fast_dwt_q16_mul_bound((s0 as int + s0 as int) as i64, factor, 2 * src_bound, delta_bound);
+            crate::specs::fast_dwt_q16_mul_bound((s0 as int + s0 as int) as i64, factor, (2 * src_bound) as i64, delta_bound);
         }
         target[0] -= ((i64::from(s0 + s0) * factor + 32_768) >> 16) as i32;
         let mid_end = if tn < sn { tn } else { sn };
@@ -460,7 +460,7 @@ fn lift_9_7_1d(
                     let left = if k == 0 { src[0] } else { src[k - 1] };
                     let right = if k < sn { src[k] } else { src[sn - 1] };
                     #[trigger] target@[k] == (old(target)@[k] as int
-                        - ((((left as int + right as int) as i64 * factor + 32768i64) >> 16i64) as int)) as i32
+                        - (((((left as int + right as int) as i64 * factor + 32768i64) as i64) >> 16i64) as int)) as i32
                 },
             decreases mid_end - i,
         ))]
@@ -469,7 +469,7 @@ fn lift_9_7_1d(
             let b = src[i];
             #[cfg(verus_keep_ghost)]
             proof! {
-                crate::specs::fast_dwt_q16_mul_bound((a as int + b as int) as i64, factor, 2 * src_bound, delta_bound);
+                crate::specs::fast_dwt_q16_mul_bound((a as int + b as int) as i64, factor, (2 * src_bound) as i64, delta_bound);
             }
             target[i] -= ((i64::from(a + b) * factor + 32_768) >> 16) as i32;
             i += 1;
@@ -478,7 +478,7 @@ fn lift_9_7_1d(
             let sl = src[sn - 1];
             #[cfg(verus_keep_ghost)]
             proof! {
-                crate::specs::fast_dwt_q16_mul_bound((sl as int + sl as int) as i64, factor, 2 * src_bound, delta_bound);
+                crate::specs::fast_dwt_q16_mul_bound((sl as int + sl as int) as i64, factor, (2 * src_bound) as i64, delta_bound);
             }
             target[tn - 1] -= ((i64::from(sl + sl) * factor + 32_768) >> 16) as i32;
         }
@@ -488,7 +488,7 @@ fn lift_9_7_1d(
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 i <= mid_end,
-                mid_end == if tn < sn - 1 { tn } else { sn - 1 },
+                mid_end == if tn < sn - 1 { tn as int } else { sn - 1 },
                 tn == target.len() && sn == src.len(),
                 !target_first,
                 0 <= target_bound <= 300_000_000i64,
@@ -504,7 +504,7 @@ fn lift_9_7_1d(
                     let left = src[k];
                     let right = if k + 1 < sn { src[k + 1] } else { src[sn - 1] };
                     #[trigger] target@[k] == (old(target)@[k] as int
-                        - ((((left as int + right as int) as i64 * factor + 32768i64) >> 16i64) as int)) as i32
+                        - (((((left as int + right as int) as i64 * factor + 32768i64) as i64) >> 16i64) as int)) as i32
                 },
             decreases mid_end - i,
         ))]
@@ -513,7 +513,7 @@ fn lift_9_7_1d(
             let b = src[i + 1];
             #[cfg(verus_keep_ghost)]
             proof! {
-                crate::specs::fast_dwt_q16_mul_bound((a as int + b as int) as i64, factor, 2 * src_bound, delta_bound);
+                crate::specs::fast_dwt_q16_mul_bound((a as int + b as int) as i64, factor, (2 * src_bound) as i64, delta_bound);
             }
             target[i] -= ((i64::from(a + b) * factor + 32_768) >> 16) as i32;
             i += 1;
@@ -522,7 +522,7 @@ fn lift_9_7_1d(
             let sl = src[sn - 1];
             #[cfg(verus_keep_ghost)]
             proof! {
-                crate::specs::fast_dwt_q16_mul_bound((sl as int + sl as int) as i64, factor, 2 * src_bound, delta_bound);
+                crate::specs::fast_dwt_q16_mul_bound((sl as int + sl as int) as i64, factor, (2 * src_bound) as i64, delta_bound);
             }
             target[tn - 1] -= ((i64::from(sl + sl) * factor + 32_768) >> 16) as i32;
         }
@@ -533,9 +533,9 @@ fn lift_9_7_1d(
     requires
         low.len() + high.len() == out.len(),
         low.len() == if low_first {
-            out.len() / 2 + out.len() % 2
+            (out.len() / 2 + out.len() % 2) as int
         } else {
-            out.len() / 2
+            (out.len() / 2) as int
         },
     ensures
         final(out).len() == old(out).len(),
@@ -1032,7 +1032,7 @@ fn strip_lift_5_3_predict(
             let rr = if target_first { if r < sn { r } else { sn as int - 1 } } else { if r + 1 < sn { r + 1 } else { sn as int - 1 } };
             #[trigger] final(target)[r * (sw as int) + c]
                 == (old(target)[r * (sw as int) + c] as int
-                    - ((((src[rl * (sw as int) + c] as int + src[rr * (sw as int) + c] as int) as i64 * factor + 32768i64) >> 16i64) as int)) as i32
+                    - (((((src[rl * (sw as int) + c] as int + src[rr * (sw as int) + c] as int) as i64 * factor + 32768i64) as i64) >> 16i64) as int)) as i32
         },
 ))]
 fn strip_lift_9_7(
@@ -1074,7 +1074,7 @@ fn strip_lift_9_7(
                 let rr = if target_first { if row < sn { row } else { sn as int - 1 } } else { if row + 1 < sn { row + 1 } else { sn as int - 1 } };
                 #[trigger] target@[row * (sw as int) + c]
                     == (old(target)@[row * (sw as int) + c] as int
-                        - ((((src@[rl * (sw as int) + c] as int + src@[rr * (sw as int) + c] as int) as i64 * factor + 32768i64) >> 16i64) as int)) as i32
+                        - (((((src@[rl * (sw as int) + c] as int + src@[rr * (sw as int) + c] as int) as i64 * factor + 32768i64) as i64) >> 16i64) as int)) as i32
                     && -out_bound <= target@[row * (sw as int) + c] <= out_bound
             },
         decreases tn - r,
@@ -1125,7 +1125,7 @@ fn strip_lift_9_7(
                     && -target_bound <= #[trigger] old(target)@[(r * sw) as int + k] <= target_bound,
                 forall|k: int| 0 <= k < c ==> {
                     #[trigger] dst_row@[k] == (old(target)@[(r * sw) as int + k] as int
-                        - ((((left_row@[k] as int + right_row@[k] as int) as i64 * factor + 32768i64) >> 16i64) as int)) as i32
+                        - (((((left_row@[k] as int + right_row@[k] as int) as i64 * factor + 32768i64) as i64) >> 16i64) as int)) as i32
                         && -out_bound <= dst_row@[k] <= out_bound
                 },
             decreases sw - c,
@@ -1135,7 +1135,7 @@ fn strip_lift_9_7(
             let b = right_row[c];
             #[cfg(verus_keep_ghost)]
             proof! {
-                crate::specs::fast_dwt_q16_mul_bound((a as int + b as int) as i64, factor, 2 * src_bound, delta_bound);
+                crate::specs::fast_dwt_q16_mul_bound((a as int + b as int) as i64, factor, (2 * src_bound) as i64, delta_bound);
             }
             dst_row[c] -= ((i64::from(a + b) * factor + 32_768) >> 16) as i32;
             c += 1;
@@ -1212,7 +1212,7 @@ fn dwt_vertical_strip_i32(
                 let v = plane@[row * (stride as int) + (x0 as int + c)];
                 if irreversible {
                     -MAX_9_7_1D_INPUT <= v <= MAX_9_7_1D_INPUT
-                        && #[trigger] strip_l@[row * (sw as int) + c] == ((((v as i64) * K_LOW + 32768i64) >> 16i64) as i32)
+                        && #[trigger] strip_l@[row * (sw as int) + c] == (((((v as i64) * K_LOW + 32768i64) as i64) >> 16i64) as i32)
                 } else {
                     -MAX_5_3_1D_INPUT <= v <= MAX_5_3_1D_INPUT
                         && #[trigger] strip_l@[row * (sw as int) + c] == v
@@ -1253,7 +1253,7 @@ fn dwt_vertical_strip_i32(
                 let v = plane@[(lh as int + row) * (stride as int) + (x0 as int + c)];
                 if irreversible {
                     -MAX_9_7_1D_INPUT <= v <= MAX_9_7_1D_INPUT
-                        && #[trigger] strip_h@[row * (sw as int) + c] == ((((v as i64) * K_HIGH + 32768i64) >> 16i64) as i32)
+                        && #[trigger] strip_h@[row * (sw as int) + c] == (((((v as i64) * K_HIGH + 32768i64) as i64) >> 16i64) as i32)
                 } else {
                     -MAX_5_3_1D_INPUT <= v <= MAX_5_3_1D_INPUT
                         && #[trigger] strip_h@[row * (sw as int) + c] == v
@@ -1560,7 +1560,7 @@ fn dwt_vertical_strip_i32(
                 let lh_band = (lw as u32, (out_h - lh) as u32, crate::specs::fast_dwt_region(old(plane)@, stride as nat, 0, lh as nat, lw as nat, (out_h - lh) as nat));
                 let hh_band = ((out_w - lw) as u32, (out_h - lh) as u32, crate::specs::fast_dwt_region(old(plane)@, stride as nat, lw as nat, lh as nat, (out_w - lw) as nat, (out_h - lh) as nat));
                 let lv = (ll_band, hl_band, lh_band, hh_band, out_w as u32, out_h as u32, true, true);
-                crate::specs::part1_level_rows_and_columns(lv, false, out_w * out_h)
+                crate::specs::part1_level_rows_and_columns(lv, false, (out_w * out_h) as usize)
                     == Ok::<crate::specs::Part1ReconstructedPlane, crate::DecodeError>(
                         (out_w as u32, out_h as u32, 0u8, crate::specs::fast_dwt_region(final(plane)@, stride as nat, 0, 0, out_w as nat, out_h as nat))
                     )
@@ -2007,7 +2007,7 @@ pub(crate) fn inverse_level_in_place_i32(
                 assert(hw > 0 && hh > 0) by(nonlinear_arith) requires 0 <= i < (hw as int) * (hh as int);
                 crate::specs::rowwise_coordinates(i, hw as int, hh as int);
             }
-            crate::specs::fast_dwt_all_zero_level(lv, out_w * out_h, irreversible, max_decoded_bytes);
+            crate::specs::fast_dwt_all_zero_level(lv, (out_w * out_h) as usize, irreversible, max_decoded_bytes);
             assert(crate::specs::fast_dwt_region_zero(plane@, stride as nat, 0, 0, out_w as nat, out_h as nat)) by {
                 assert forall|r: int, c: int| 0 <= r < out_h && 0 <= c < out_w implies
                     #[trigger] plane@[r * (stride as int) + c] == 0i32 by {

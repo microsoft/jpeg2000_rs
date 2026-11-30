@@ -97,7 +97,7 @@ pub(crate) proof fn fast_dwt_q16_mul_bound(value: i64, factor: i64, in_bound: i6
         ({
             let p = part1_fixed_product(value, factor).get_Ok_0();
             -out_bound <= p && p <= out_bound
-                && p == ((value * factor + 32768i64) >> 16i64)
+                && p == (((value * factor + 32768i64) as i64) >> 16i64)
         }),
 {
     let prod = (value as int) * (factor as int);
@@ -346,10 +346,10 @@ pub(crate) proof fn fast_dwt_9_7_scale_steps(
         h_sc.len() == h_in.len(),
         forall|i: int| 0 <= i < l_in.len() ==>
             -67_108_864i32 <= #[trigger] l_in[i] <= 67_108_864i32
-                && l_sc[i] == ((((l_in[i] as i64) * 80621i64 + 32768i64) >> 16i64) as i32),
+                && l_sc[i] == (((((l_in[i] as i64) * 80621i64 + 32768i64) as i64) >> 16i64) as i32),
         forall|i: int| 0 <= i < h_in.len() ==>
             -67_108_864i32 <= #[trigger] h_in[i] <= 67_108_864i32
-                && h_sc[i] == ((((h_in[i] as i64) * 53274i64 + 32768i64) >> 16i64) as i32),
+                && h_sc[i] == (((((h_in[i] as i64) * 53274i64 + 32768i64) as i64) >> 16i64) as i32),
     ensures
         part1_scaling_prefix(
             fast_dwt_interleave_i32(l_in, h_in, low_first),
@@ -444,7 +444,7 @@ pub(crate) proof fn fast_dwt_9_7_lift_step(
                         if i + 1 < h_cur.len() { h_cur[i + 1] } else { h_cur[h_cur.len() - 1] }
                     };
                     #[trigger] l_next[i] == (l_cur[i] as int
-                        - ((((left as int + right as int) as i64 * factor + 32768i64) >> 16i64) as int)) as i32
+                        - (((((left as int + right as int) as i64 * factor + 32768i64) as i64) >> 16i64) as int)) as i32
                 })
         ),
         !update_low ==> (
@@ -463,7 +463,7 @@ pub(crate) proof fn fast_dwt_9_7_lift_step(
                         if i < l_cur.len() { l_cur[i] } else { l_cur[l_cur.len() - 1] }
                     };
                     #[trigger] h_next[i] == (h_cur[i] as int
-                        - ((((left as int + right as int) as i64 * factor + 32768i64) >> 16i64) as int)) as i32
+                        - (((((left as int + right as int) as i64 * factor + 32768i64) as i64) >> 16i64) as int)) as i32
                 })
         ),
     ensures
@@ -486,14 +486,14 @@ pub(crate) proof fn fast_dwt_9_7_lift_step(
             let left = if low_first { if i == 0 { h_cur[0] } else { h_cur[i - 1] } } else { h_cur[i] };
             let right = if low_first { if i < h_cur.len() { h_cur[i] } else { h_cur[h_cur.len() - 1] } }
                 else { if i + 1 < h_cur.len() { h_cur[i + 1] } else { h_cur[h_cur.len() - 1] } };
-            fast_dwt_q16_mul_bound((left as int + right as int) as i64, factor, 2 * src_bound, delta_bound);
+            fast_dwt_q16_mul_bound((left as int + right as int) as i64, factor, (2 * src_bound) as i64, delta_bound);
         }
     } else {
         assert forall|i: int| 0 <= i < h_next.len() implies -out_bound <= #[trigger] h_next[i] <= out_bound by {
             let left = if low_first { l_cur[i] } else { if i == 0 { l_cur[0] } else { l_cur[i - 1] } };
             let right = if low_first { if i + 1 < l_cur.len() { l_cur[i + 1] } else { l_cur[l_cur.len() - 1] } }
                 else { if i < l_cur.len() { l_cur[i] } else { l_cur[l_cur.len() - 1] } };
-            fast_dwt_q16_mul_bound((left as int + right as int) as i64, factor, 2 * src_bound, delta_bound);
+            fast_dwt_q16_mul_bound((left as int + right as int) as i64, factor, (2 * src_bound) as i64, delta_bound);
         }
     }
     assert forall|k: int| 0 <= k < n implies
@@ -502,7 +502,7 @@ pub(crate) proof fn fast_dwt_9_7_lift_step(
             let li = if k == 0 { 1int } else { k - 1 };
             let ri = if k + 1 < n { k + 1 } else { k - 1 };
             let sum = (s0[li] as int + s0[ri] as int) as i64;
-            fast_dwt_q16_mul_bound(sum, factor, 2 * src_bound, delta_bound);
+            fast_dwt_q16_mul_bound(sum, factor, (2 * src_bound) as i64, delta_bound);
         }
     }
     fast_dwt_lifting_prefix_spec(s0, s1, target_even, 2, factor, n);
