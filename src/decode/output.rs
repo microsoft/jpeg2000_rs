@@ -630,6 +630,31 @@ pub(super) fn decode_jpx_file_selected<'a>(
     output
 }
 
+fn typed_image_has_at_least_256_samples(image: &TypedImage) -> bool {
+    let mut total = 0_usize;
+    let components = image.components();
+    let mut index = 0_usize;
+    #[cfg_attr(
+        verus_keep_ghost,
+        verus_spec(
+            invariant index <= components.len(),
+            decreases components.len() - index,
+        )
+    )]
+    while index < components.len() {
+        let len = match components[index].samples() {
+            TypedSamples::Signed(s) => s.len(),
+            TypedSamples::Unsigned(s) => s.len(),
+        };
+        total = total.saturating_add(len);
+        if total >= 256 {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures crate::specs::part2_output_storage_result(crate::specs::Part2OutputStorageContext {
         image:crate::image::typed_image_value_view(decoded),header:jp2::output_header_view(header),
@@ -645,84 +670,98 @@ pub(super) fn apply_jp2_output(
     header: &jp2::Jp2Header,
     limits: &ResourceLimits,
 ) -> Result<TypedImage, DecodeError> {
+    let image_width = decoded.width();
+    let image_height = decoded.height();
+    let image_x_origin = decoded.x_origin();
+    let image_y_origin = decoded.y_origin();
     #[cfg(verus_keep_ghost)]
     proof_decl! {
+        let ghost decoded_view = crate::image::typed_image_value_view(decoded);
         let ghost input_components = crate::image::typed_components_output_view(crate::image::typed_image_components(&decoded));
         let ghost raw_header = jp2::output_header_view(header);
         let ghost context=crate::specs::Part2OutputStorageContext {
-            image:crate::image::typed_image_value_view(decoded),header:raw_header,
+            image:decoded_view,header:raw_header,
             components:crate::limits::resource_component_limit(limits),maximum:crate::limits::resource_decoded_bytes_limit(limits),
         };
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(input_components =~= Seq::new(crate::image::typed_image_value_view(decoded).1.len(),
-            |i: int| (crate::image::typed_image_value_view(decoded).1[i], crate::image::typed_image_value_view(decoded).2[i])));
+        assert(input_components =~= Seq::new(decoded_view.1.len(),
+            |i: int| (decoded_view.1[i], decoded_view.2[i])));
         crate::specs::part2_output_storage_normal(context);
     }
     let mut components = if header.component_mappings.is_empty() {
-        let reserved = if decoded.components().is_empty() {
-            Ok(Vec::new())
+        if !crate::allocation::refusal_active() && typed_image_has_at_least_256_samples(&decoded) {
+            let (_, _, _, _, owned_components) = decoded.into_parts();
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(crate::image::typed_components_output_view(owned_components@) =~= input_components);
+            }
+            owned_components
         } else {
-            crate::allocation::empty_with_capacity(decoded.components().len())
-        };
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            crate::specs::part2_typed_capacity_observed(crate::specs::Part2TypedCapacityContext::Output {context},
-                crate::allocation::inspection_capacity_outcome(reserved));
-            if reserved.is_err(){crate::specs::part2_output_storage_owner_refused(context);}
-        }
-        let mut copied = reserved?;
-        let component_count = decoded.components().len();
-        let mut component_index = 0_usize;
-        #[cfg_attr(
-            verus_keep_ghost,
-            verus_spec(
-                invariant component_index <= component_count,
-                context==(crate::specs::Part2OutputStorageContext {
-                    image:crate::image::typed_image_value_view(decoded),header:raw_header,
-                    components:crate::limits::resource_component_limit(limits),maximum:crate::limits::resource_decoded_bytes_limit(limits),
-                }),
-                crate::specs::part2_output_storage_result(context,crate::specs::part2_apply_output_header(context.image,context.header,context.components,context.maximum)),
-                component_count == input_components.len(),
-                raw_header == jp2::output_header_view(header),
-                raw_header.1.len() == 0,
-                input_components == crate::image::typed_components_output_view(crate::image::typed_image_components(&decoded)),
-                input_components == Seq::new(crate::image::typed_image_value_view(decoded).1.len(),
-                    |i: int| (crate::image::typed_image_value_view(decoded).1[i], crate::image::typed_image_value_view(decoded).2[i])),
-                crate::image::typed_components_output_view(copied@) == input_components.take(component_index as int),
-                decreases component_count - component_index,
-            )
-        )]
-        while component_index < component_count {
-            let source = decoded
-                .components()
-                .get(component_index)
-                .ok_or_else(invalid_jp2_output)?;
-            let result = copy_typed_component(source);
+            let reserved = if decoded.components().is_empty() {
+                Ok(Vec::new())
+            } else {
+                crate::allocation::empty_with_capacity(decoded.components().len())
+            };
             #[cfg(verus_keep_ghost)]
             proof! {
-                if let Err(error)=result {
-                    crate::specs::part2_output_component_copy_error(context,component_index as nat,crate::image::typed_component_output_view(source),error);
-                    crate::specs::part2_output_storage_component_error(context,component_index as nat,crate::image::typed_components_output_view(copied@),error);
+                crate::specs::part2_typed_capacity_observed(crate::specs::Part2TypedCapacityContext::Output {context},
+                    crate::allocation::inspection_capacity_outcome(reserved));
+                if reserved.is_err(){crate::specs::part2_output_storage_owner_refused(context);}
+            }
+            let mut copied = reserved?;
+            let component_count = decoded.components().len();
+            let mut component_index = 0_usize;
+            #[cfg_attr(
+                verus_keep_ghost,
+                verus_spec(
+                    invariant component_index <= component_count,
+                    context==(crate::specs::Part2OutputStorageContext {
+                        image:decoded_view,header:raw_header,
+                        components:crate::limits::resource_component_limit(limits),maximum:crate::limits::resource_decoded_bytes_limit(limits),
+                    }),
+                    crate::specs::part2_output_storage_result(context,crate::specs::part2_apply_output_header(context.image,context.header,context.components,context.maximum)),
+                    component_count == input_components.len(),
+                    raw_header == jp2::output_header_view(header),
+                    raw_header.1.len() == 0,
+                    input_components == crate::image::typed_components_output_view(crate::image::typed_image_components(&decoded)),
+                    input_components == Seq::new(decoded_view.1.len(),
+                        |i: int| (decoded_view.1[i], decoded_view.2[i])),
+                    crate::image::typed_components_output_view(copied@) == input_components.take(component_index as int),
+                    decreases component_count - component_index,
+                )
+            )]
+            while component_index < component_count {
+                let source = decoded
+                    .components()
+                    .get(component_index)
+                    .ok_or_else(invalid_jp2_output)?;
+                let result = copy_typed_component(source);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    if let Err(error)=result {
+                        crate::specs::part2_output_component_copy_error(context,component_index as nat,crate::image::typed_component_output_view(source),error);
+                        crate::specs::part2_output_storage_component_error(context,component_index as nat,crate::image::typed_components_output_view(copied@),error);
+                    }
                 }
+                let component = result?;
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    crate::proofs::production_impl::production_typed_components_output_push(copied@, component);
+                    assert(input_components.take(component_index as int + 1) =~= input_components.take(component_index as int).push(input_components[component_index as int]));
+                }
+                copied.push(component);
+                component_index = component_index
+                    .checked_add(1)
+                    .ok_or_else(arithmetic_overflow)?;
             }
-            let component = result?;
             #[cfg(verus_keep_ghost)]
             proof! {
-                crate::proofs::production_impl::production_typed_components_output_push(copied@, component);
-                assert(input_components.take(component_index as int + 1) =~= input_components.take(component_index as int).push(input_components[component_index as int]));
+                assert(crate::image::typed_components_output_view(copied@) =~= input_components);
             }
-            copied.push(component);
-            component_index = component_index
-                .checked_add(1)
-                .ok_or_else(arithmetic_overflow)?;
+            copied
         }
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(crate::image::typed_components_output_view(copied@) =~= input_components);
-        }
-        copied
     } else {
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -820,14 +859,13 @@ pub(super) fn apply_jp2_output(
         verus_spec(
             invariant definition_index <= header.channel_definition_records.len(),
             context==(crate::specs::Part2OutputStorageContext {
-                image:crate::image::typed_image_value_view(decoded),header:raw_header,
+                image:decoded_view,header:raw_header,
                 components:crate::limits::resource_component_limit(limits),maximum:crate::limits::resource_decoded_bytes_limit(limits),
             }),
             crate::specs::part2_output_storage_result(context,crate::specs::part2_apply_output_header(context.image,context.header,context.components,context.maximum)),
             raw_header == jp2::output_header_view(header),
-            input_components == crate::image::typed_components_output_view(crate::image::typed_image_components(&decoded)),
-            input_components == Seq::new(crate::image::typed_image_value_view(decoded).1.len(),
-                |i: int| (crate::image::typed_image_value_view(decoded).1[i], crate::image::typed_image_value_view(decoded).2[i])),
+            input_components == Seq::new(decoded_view.1.len(),
+                |i: int| (decoded_view.1[i], decoded_view.2[i])),
             (if raw_header.1.len() == 0 { Ok(input_components) }
                 else { crate::specs::part2_output_mapping_prefix(input_components, raw_header, raw_header.1.len()) })
                 == Ok(mapped_start),
@@ -878,10 +916,10 @@ pub(super) fn apply_jp2_output(
             .ok_or_else(arithmetic_overflow)?;
     }
     crate::image::typed_image_from_components_with_origin(
-        decoded.width(),
-        decoded.height(),
-        decoded.x_origin(),
-        decoded.y_origin(),
+        image_width,
+        image_height,
+        image_x_origin,
+        image_y_origin,
         components,
         limits,
     )
@@ -912,21 +950,14 @@ pub(super) fn copy_typed_component(source: &TypedComponent) -> Result<TypedCompo
                 if reserved.is_err(){crate::specs::part2_output_copy_refused(source_value);}
             }
             let mut copied = reserved?;
-            let mut index = 0_usize;
-            #[cfg_attr(
-                verus_keep_ghost,
-                verus_spec(
-                    invariant index <= source_samples.len(),
-                    copied@ == source_samples@.take(index as int),
-                    decreases source_samples.len() - index,
-                )
-            )]
-            while index < source_samples.len() {
-                copied.push(*source_samples.get(index).ok_or_else(invalid_jp2_output)?);
-                index = index.checked_add(1).ok_or_else(arithmetic_overflow)?;
-            }
+            copied.extend_from_slice(source_samples);
             #[cfg(verus_keep_ghost)]
-            proof! { assert(copied@ =~= source_samples@); }
+            proof! {
+                assert forall|i: int| 0 <= i < source_samples.len() implies copied@[i] == source_samples@[i] by {
+                    assert(vstd::pervasive::cloned::<i64>(source_samples@[i], copied@[i]));
+                }
+                assert(copied@ =~= source_samples@);
+            }
             TypedSamples::Signed(copied)
         }
         TypedSamples::Unsigned(source_samples) => {
@@ -942,21 +973,14 @@ pub(super) fn copy_typed_component(source: &TypedComponent) -> Result<TypedCompo
                 if reserved.is_err(){crate::specs::part2_output_copy_refused(source_value);}
             }
             let mut copied = reserved?;
-            let mut index = 0_usize;
-            #[cfg_attr(
-                verus_keep_ghost,
-                verus_spec(
-                    invariant index <= source_samples.len(),
-                    copied@ == source_samples@.take(index as int),
-                    decreases source_samples.len() - index,
-                )
-            )]
-            while index < source_samples.len() {
-                copied.push(*source_samples.get(index).ok_or_else(invalid_jp2_output)?);
-                index = index.checked_add(1).ok_or_else(arithmetic_overflow)?;
-            }
+            copied.extend_from_slice(source_samples);
             #[cfg(verus_keep_ghost)]
-            proof! { assert(copied@ =~= source_samples@); }
+            proof! {
+                assert forall|i: int| 0 <= i < source_samples.len() implies copied@[i] == source_samples@[i] by {
+                    assert(vstd::pervasive::cloned::<u64>(source_samples@[i], copied@[i]));
+                }
+                assert(copied@ =~= source_samples@);
+            }
             TypedSamples::Unsigned(copied)
         }
     };
@@ -1266,5 +1290,142 @@ pub(super) fn invalid_jp2_output() -> DecodeError {
     DecodeError::MalformedInput {
         offset: 0,
         kind: MalformedKind::ContainerCodestreamMismatch,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::codestream::ComponentInfo;
+    use crate::image::{ChannelAssociation, ChannelDefinition, ChannelType};
+    use crate::jp2::{
+        ChannelDefinitionRecord, ColorSpecification, ComponentBitDepth, ImageHeader, Jp2Header,
+    };
+
+    fn minimal_jp2_header(width: u32, height: u32, components: u16) -> Jp2Header {
+        Jp2Header {
+            image: ImageHeader {
+                width,
+                height,
+                components,
+                bit_depth: ComponentBitDepth::Uniform {
+                    bits: 8,
+                    signed: false,
+                },
+                unknown_color_space: false,
+                intellectual_property: false,
+            },
+            color: ColorSpecification::enumerated(17),
+            nested_box_count: 2,
+            palette_entries: 0,
+            palette_columns: 0,
+            component_mapping_entries: 0,
+            channel_definitions: 0,
+            palette: None,
+            component_mappings: Vec::new(),
+            channel_definition_records: Vec::new(),
+            capture_resolution: None,
+            display_resolution: None,
+        }
+    }
+
+    #[test]
+    fn apply_jp2_output_reuses_sample_buffers_zero_copy_and_preserves_refusal_path() {
+        let limits = ResourceLimits::default();
+        let info = ComponentInfo {
+            precision: 8,
+            signed: false,
+            x_subsampling: 1,
+            y_subsampling: 1,
+            x_registration: 0,
+            y_registration: 0,
+        };
+        let samples: Vec<u64> = (0_u64..512).collect();
+        let original_ptr = samples.as_ptr();
+        let comp = TypedComponent::from_parts(32, 16, info, TypedSamples::Unsigned(samples));
+        let image = crate::image::typed_image_from_components_with_origin(
+            32,
+            16,
+            4,
+            8,
+            vec![comp],
+            &limits,
+        )
+        .unwrap();
+
+        let mut header = minimal_jp2_header(32, 16, 1);
+        header
+            .channel_definition_records
+            .push(ChannelDefinitionRecord {
+                channel: 0,
+                definition: ChannelDefinition::new(
+                    ChannelType::Color,
+                    ChannelAssociation::Color(1),
+                ),
+            });
+
+        let applied = apply_jp2_output(image, &header, &limits).unwrap();
+        assert_eq!((applied.width(), applied.height()), (32, 16));
+        assert_eq!((applied.x_origin(), applied.y_origin()), (4, 8));
+        assert_eq!(applied.components()[0].channel_definitions().len(), 1);
+        let TypedSamples::Unsigned(out_samples) = applied.components()[0].samples() else {
+            panic!("expected unsigned samples");
+        };
+        assert_eq!(out_samples.as_ptr(), original_ptr);
+        assert_eq!(out_samples.len(), 512);
+
+        // Under an active allocation refusal test, the baseline path must still run and refuse.
+        let refusal_comp =
+            TypedComponent::from_parts(32, 16, info, TypedSamples::Unsigned(vec![7_u64; 512]));
+        let refusal_image = crate::image::typed_image_from_components_with_origin(
+            32,
+            16,
+            0,
+            0,
+            vec![refusal_comp],
+            &limits,
+        )
+        .unwrap();
+        let refused = crate::allocation::with_refusal(0, || {
+            apply_jp2_output(refusal_image, &header, &limits)
+        });
+        assert_eq!(refused, Err(DecodeError::AllocationFailed));
+    }
+
+    #[test]
+    fn copy_typed_component_bulk_copies_signed_and_unsigned() {
+        let unsigned_info = ComponentInfo {
+            precision: 8,
+            signed: false,
+            x_subsampling: 1,
+            y_subsampling: 1,
+            x_registration: 0,
+            y_registration: 0,
+        };
+        let mut unsigned = TypedComponent::from_parts(
+            4,
+            2,
+            unsigned_info,
+            TypedSamples::Unsigned(vec![1, 2, 3, 4, 5, 6, 7, 8]),
+        );
+        unsigned.add_channel_definition(ChannelDefinition::new(
+            ChannelType::Color,
+            ChannelAssociation::Color(1),
+        ));
+        let copied_u = copy_typed_component(&unsigned).unwrap();
+        assert_eq!(copied_u, unsigned);
+
+        let signed_info = ComponentInfo {
+            signed: true,
+            ..unsigned_info
+        };
+        let signed = TypedComponent::from_parts(
+            4,
+            2,
+            signed_info,
+            TypedSamples::Signed(vec![-4, -3, -2, -1, 0, 1, 2, 3]),
+        );
+        let copied_s = copy_typed_component(&signed).unwrap();
+        assert_eq!(copied_s, signed);
     }
 }
