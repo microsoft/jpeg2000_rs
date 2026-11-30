@@ -730,13 +730,13 @@ proof fn legacy_sign_mark_stat_total(
         !f.plane.coefficients[(y as nat * f.plane.width as nat + x as nat) as int].significant,
         summary.horizontal_significant <= 2 && summary.vertical_significant <= 2 && summary.diagonal_significant <= 4,
         cap + 0x8000_0000nat <= 0x0100_0000_0000_0000nat,
-        stat_bound + 2 <= u32::MAX,
+        stat_bound + 1 <= u32::MAX,
         f.symbols->Mq_0.work_units + 16 <= f.symbols->Mq_0.maximum_work_units,
     ensures
         ({
             let r = part1_legacy_sign_mark_stat(f, x, y, summary);
             r.0.is_ok()
-                && legacy_frame_valid(r.1, cap + 0x8000_0000nat, stat_bound + 2)
+                && legacy_frame_valid(r.1, cap + 0x8000_0000nat, stat_bound + 1)
                 && r.1.plane.width == f.plane.width && r.1.plane.height == f.plane.height
                 && r.1.state == f.state
                 && r.1.symbols->Mq_0.maximum_work_units == f.symbols->Mq_0.maximum_work_units
@@ -1048,6 +1048,57 @@ proof fn legacy_rows_total(
 }
 
 #[verifier::spinoff_prover]
+proof fn cleanup_run_sound(
+    plane: Tier1RawPlane,
+    state: Part1LegacyBitplane,
+    x: u16,
+    stripe: u16,
+    rows: u16,
+    causal: bool,
+    cap: nat,
+)
+    requires
+        legacy_plane_valid(plane, cap),
+        state.width == plane.width && state.height == plane.height,
+        state.significant_before.len() == plane.coefficients.len(),
+        state.significance_visited.len() == plane.coefficients.len(),
+        x < plane.width,
+        1 <= rows && rows <= 4,
+        stripe as nat + rows as nat <= plane.height as nat,
+    ensures
+        part1_legacy_cleanup_run(plane, state, x, stripe, rows, causal).is_ok(),
+        part1_legacy_cleanup_run(plane, state, x, stripe, rows, causal) == Ok::<bool, crate::DecodeError>(true) ==> (
+            rows == 4
+                && !plane.coefficients[(stripe as nat * plane.width as nat + x as nat) as int].significant
+                && !plane.coefficients[((stripe + 1) as nat * plane.width as nat + x as nat) as int].significant
+                && !plane.coefficients[((stripe + 2) as nat * plane.width as nat + x as nat) as int].significant
+                && !plane.coefficients[((stripe + 3) as nat * plane.width as nat + x as nat) as int].significant
+        ),
+{
+    reveal(part1_legacy_cleanup_run);
+    reveal(part1_legacy_cleanup_candidate);
+    assert(plane.height <= 4096) by(nonlinear_arith)
+        requires plane.width >= 1, (plane.width as nat) * (plane.height as nat) <= 4096;
+    if rows == 4 {
+        assert forall|dy: u16| dy < 4 implies ({
+            let c = #[trigger] part1_legacy_cleanup_candidate(plane, state, x, (stripe + dy) as u16, causal);
+            c.is_ok()
+                && (c == Ok::<bool, crate::DecodeError>(true) ==>
+                    !plane.coefficients[(((stripe + dy) as nat) * (plane.width as nat) + (x as nat)) as int].significant)
+        }) by {
+            ht_neighbors_total(plane, x, (stripe + dy) as u16, causal);
+            assert(((stripe + dy) as nat) * (plane.width as nat) + (x as nat) < (plane.width as nat) * (plane.height as nat)) by(nonlinear_arith)
+                requires x < plane.width, stripe + dy < plane.height;
+        }
+        assert((stripe + 0u16) as u16 == stripe);
+        assert(part1_legacy_cleanup_candidate(plane, state, x, stripe, causal).is_ok());
+        assert(part1_legacy_cleanup_candidate(plane, state, x, (stripe + 1) as u16, causal).is_ok());
+        assert(part1_legacy_cleanup_candidate(plane, state, x, (stripe + 2) as u16, causal).is_ok());
+        assert(part1_legacy_cleanup_candidate(plane, state, x, (stripe + 3) as u16, causal).is_ok());
+    }
+}
+
+#[verifier::spinoff_prover]
 proof fn legacy_cleanup_interrupt_total(
     s0: Part1LegacyFrame,
     x: u16,
@@ -1061,8 +1112,10 @@ proof fn legacy_cleanup_interrupt_total(
         legacy_frame_valid(s0, cap, stat_bound),
         x < s0.plane.width,
         stripe as nat + 4 <= s0.plane.height as nat,
-        forall|dy: u16| dy < 4 ==>
-            #[trigger] part1_legacy_cleanup_candidate(s0.plane, s0.state, x, (stripe + dy) as u16, causal) == Ok::<bool, crate::DecodeError>(true),
+        !s0.plane.coefficients[(stripe as nat * s0.plane.width as nat + x as nat) as int].significant,
+        !s0.plane.coefficients[((stripe + 1) as nat * s0.plane.width as nat + x as nat) as int].significant,
+        !s0.plane.coefficients[((stripe + 2) as nat * s0.plane.width as nat + x as nat) as int].significant,
+        !s0.plane.coefficients[((stripe + 3) as nat * s0.plane.width as nat + x as nat) as int].significant,
         cap + 4 * 0x8000_0000nat <= 0x0100_0000_0000_0000nat,
         stat_bound + 12 <= u32::MAX,
         s0.symbols->Mq_0.work_units + 144 <= s0.symbols->Mq_0.maximum_work_units,
@@ -1078,7 +1131,6 @@ proof fn legacy_cleanup_interrupt_total(
         }),
 {
     reveal(part1_legacy_cleanup_interrupt);
-    reveal(part1_legacy_cleanup_candidate);
     legacy_symbol_sound(s0.symbols, 18);
     let hbit = part1_legacy_symbol(s0.symbols, 18);
     legacy_symbol_sound(hbit.1, 18);
@@ -1092,11 +1144,11 @@ proof fn legacy_cleanup_interrupt_total(
     assert((y as nat) * (s2.plane.width as nat) + (x as nat) < (s2.plane.width as nat) * (s2.plane.height as nat)) by(nonlinear_arith)
         requires x < s2.plane.width, y < s2.plane.height;
     assert(!s2.plane.coefficients[(y as nat * s2.plane.width as nat + x as nat) as int].significant) by {
-        assert(part1_legacy_cleanup_candidate(s0.plane, s0.state, x, (stripe + (run as u16)) as u16, causal) == Ok::<bool, crate::DecodeError>(true));
+        assert((stripe + (run as u16)) as u16 == y);
     }
     legacy_sign_mark_stat_total(s2, x, y, summary, cap, stat_bound + 2);
     let marked = part1_legacy_sign_mark_stat(s2, x, y, summary);
-    legacy_cleanup_rows_total(marked.1, x, stripe, run + 1, 4, orientation, causal, cap + 0x8000_0000nat, stat_bound + 4);
+    legacy_cleanup_rows_total(marked.1, x, stripe, run + 1, 4, orientation, causal, cap + 0x8000_0000nat, stat_bound + 3);
 }
 
 #[verifier::spinoff_prover]
@@ -1130,39 +1182,17 @@ proof fn legacy_cleanup_column_total(
         }),
 {
     reveal(part1_legacy_cleanup_column);
-    reveal(part1_legacy_cleanup_run);
-    reveal(part1_legacy_cleanup_candidate);
-    assert(f.plane.height <= 4096) by(nonlinear_arith)
-        requires f.plane.width >= 1, (f.plane.width as nat) * (f.plane.height as nat) <= 4096;
-    if rows == 4 {
-        assert forall|dy: u16| dy < 4 implies
-            #[trigger] part1_legacy_cleanup_candidate(f.plane, f.state, x, (stripe + dy) as u16, causal).is_ok() by {
-            ht_neighbors_total(f.plane, x, (stripe + dy) as u16, causal);
-            assert(((stripe + dy) as nat) * (f.plane.width as nat) + (x as nat) < (f.plane.width as nat) * (f.plane.height as nat)) by(nonlinear_arith)
-                requires x < f.plane.width, stripe + dy < f.plane.height;
-        }
-        assert((stripe + 0u16) as u16 == stripe);
-        assert(part1_legacy_cleanup_candidate(f.plane, f.state, x, stripe, causal).is_ok());
-        assert(part1_legacy_cleanup_candidate(f.plane, f.state, x, (stripe + 1) as u16, causal).is_ok());
-        assert(part1_legacy_cleanup_candidate(f.plane, f.state, x, (stripe + 2) as u16, causal).is_ok());
-        assert(part1_legacy_cleanup_candidate(f.plane, f.state, x, (stripe + 3) as u16, causal).is_ok());
-    }
+    cleanup_run_sound(f.plane, f.state, x, stripe, rows, causal, cap);
     let run_res = part1_legacy_cleanup_run(f.plane, f.state, x, stripe, rows, causal);
-    assert(run_res.is_ok());
     if !run_res.get_Ok_0() {
         legacy_rows_total(f, x, stripe, 0, rows as nat, orientation, causal, 2, cap, stat_bound);
     } else {
-        assert(rows == 4);
         let c1 = part1_legacy_stat_then(part1_legacy_stat(f, 0, 4), 4, 1);
         assert(c1.0.is_ok());
         legacy_symbol_sound(c1.1.symbols, 17);
         let inter = part1_legacy_symbol(c1.1.symbols, 17);
         let c2 = part1_legacy_stat(Part1LegacyFrame { symbols: inter.1, ..c1.1 }, 1, 1);
         if inter.0.get_Ok_0() {
-            assert forall|dy: u16| dy < 4 implies
-                #[trigger] part1_legacy_cleanup_candidate(c2.1.plane, c2.1.state, x, (stripe + dy) as u16, causal) == Ok::<bool, crate::DecodeError>(true) by {
-                if dy == 0 { assert((stripe + 0u16) as u16 == stripe); }
-            }
             legacy_cleanup_interrupt_total(c2.1, x, stripe, orientation, causal, cap, stat_bound + 4);
         }
     }
