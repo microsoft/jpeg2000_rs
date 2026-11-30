@@ -1543,11 +1543,11 @@ fn run_mallat_dwt_levels(
                 })
                 && crate::specs::part1_prepare_placement(
                     (mallat_working_bands(old(plane)@, stride as nat, old(bands)@, frac), init_bytes),
-                    super::prepare_plan_view(plan),
+                    plan.subbands@,
                     planes,
+                    placement,
                     reversible,
                     crate::limits::resource_decoded_bytes_limit(limits),
-                    placement,
                 ) == (Ok::<(), crate::DecodeError>(()), (mallat_working_bands(final(plane)@, stride as nat, final(bands)@, frac), init_bytes))
         }),
 ))]
