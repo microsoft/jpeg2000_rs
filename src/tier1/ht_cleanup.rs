@@ -1369,6 +1369,7 @@ verus! {
             vstd::arithmetic::power2::lemma_pow2_strictly_increases(64, 320);
         }
         let vn = value as nat;
+        assert(vn / 1nat == vn && vn % 18446744073709551616nat == vn);
         assert(vn / vstd::arithmetic::power2::pow2(64) == 0) by (nonlinear_arith)
             requires vn < 18446744073709551616nat, vstd::arithmetic::power2::pow2(64) == 18446744073709551616nat;
         assert(vn / vstd::arithmetic::power2::pow2(128) == 0) by (nonlinear_arith)
@@ -1505,9 +1506,8 @@ fn ht_compact_sample(
                 return false;
             }
             if sample == 1 {
-                if curr_exp[column] < exponent {
-                    curr_exp[column] = exponent;
-                }
+                let next_exp = curr_exp[column].max(exponent);
+                curr_exp[column] = next_exp;
             } else if sample == 3 {
                 curr_exp[next_column] = exponent;
             }
@@ -1639,6 +1639,8 @@ fn ht_compact_quad(
         let mut sample = 0_u8;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant sample <= 4,
+                width > 0 && height > 0,
+                words.len() == old(words).len(),
                 words.len() == (width as nat) * (height as nat),
                 words.len() <= 4096,
                 column < quads_per_row,
@@ -1680,21 +1682,38 @@ fn ht_compact_quad(
         }
     }
     if next_column == quads_per_row {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost before_prev = prev_exp@;
+            let ghost before_curr = curr_exp@;
+        }
         let mut ci = 0_usize;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant ci <= prev_exp.len(),
                 prev_exp.len() == quads_per_row + 1,
                 curr_exp.len() == quads_per_row + 1,
-                forall|k: int| 0 <= k < ci ==> prev_exp@[k] == curr_exp@[k],
+                before_prev.len() == quads_per_row + 1,
+                before_curr.len() == quads_per_row + 1,
+                forall|k: int| 0 <= k < prev_exp.len() ==> prev_exp@[k] == if k < ci { before_curr[k] } else { before_prev[k] },
+                forall|k: int| 0 <= k < curr_exp.len() ==> curr_exp@[k] == if k < ci { before_prev[k] } else { before_curr[k] },
             decreases prev_exp.len() - ci,
         ))]
         while ci < prev_exp.len() {
-            prev_exp[ci] = curr_exp[ci];
+            #[allow(
+                clippy::manual_swap,
+                reason = "Explicit swap avoids std::mem::swap on slice elements under Verus."
+            )]
+            {
+                let p = prev_exp[ci];
+                prev_exp[ci] = curr_exp[ci];
+                curr_exp[ci] = p;
+            }
             ci += 1;
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(prev_exp@ =~= curr_exp@);
+            assert(prev_exp@ =~= before_curr);
+            assert(curr_exp@ =~= before_prev);
         }
     }
     true
@@ -1847,6 +1866,7 @@ pub(crate) fn decode_compact_ht_cleanup_scratch(
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             quad_index <= scratch.quads.len(),
+            width > 0 && height > 0,
             0 < quads_per_row <= 32768,
             quads_per_row == (width as nat + 1) / 2,
             column == (quad_index as nat) % (quads_per_row as nat),

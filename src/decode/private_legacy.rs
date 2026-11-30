@@ -1935,6 +1935,10 @@ fn place_private_legacy_block(
                     let ht_words = ht_scratch.words();
                     #[cfg(verus_keep_ghost)]
                     proof! {
+                        assert(crate::specs::tier1_empty_plane(block.width, block.height).get_Ok_0().coefficients
+                            =~= crate::specs::private_legacy_empty_plane(block.width, block.height).coefficients);
+                        assert(crate::specs::tier1_empty_plane(block.width, block.height).get_Ok_0()
+                            == crate::specs::private_legacy_empty_plane(block.width, block.height));
                         assert(crate::specs::private_legacy_block_segment_ok(
                             b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
                         ));
@@ -2045,6 +2049,16 @@ fn place_private_legacy_block(
                 limits,
             ) {
                 return (false, scratch);
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(crate::specs::tier1_empty_plane(block.width, block.height).get_Ok_0().coefficients
+                    =~= crate::specs::private_legacy_empty_plane(block.width, block.height).coefficients);
+                assert(crate::specs::tier1_empty_plane(block.width, block.height).get_Ok_0()
+                    == crate::specs::private_legacy_empty_plane(block.width, block.height));
+                assert(crate::specs::private_legacy_block_segment_ok(
+                    b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
+                ));
             }
         } else {
             let eff_bp = block.significant_bitplanes - first_contrib.zero_bitplanes;

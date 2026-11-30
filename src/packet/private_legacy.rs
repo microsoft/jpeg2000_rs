@@ -679,6 +679,7 @@ proof fn record_extra_contribution_proof(
     limits: &ResourceLimits,
 )
     requires
+        crate::specs::private_legacy_style_ok(before_view.style),
         crate::specs::private_legacy_block_valid(
             before_view,
             crate::limits::resource_code_block_pass_limit(limits),
