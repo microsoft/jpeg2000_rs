@@ -42,7 +42,7 @@ struct MallatBand {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-open spec fn mallat_rects_disjoint(a: MallatBand, b: MallatBand) -> bool {
+spec fn mallat_rects_disjoint(a: MallatBand, b: MallatBand) -> bool {
     a.width == 0 || a.height == 0 || b.width == 0 || b.height == 0
         || a.x as nat + a.width as nat <= b.x as nat
         || b.x as nat + b.width as nat <= a.x as nat
@@ -50,12 +50,12 @@ open spec fn mallat_rects_disjoint(a: MallatBand, b: MallatBand) -> bool {
         || b.y as nat + b.height as nat <= a.y as nat
 }
 
-open spec fn mallat_cursor_fresh(b: MallatBand) -> bool {
+spec fn mallat_cursor_fresh(b: MallatBand) -> bool {
     b.prec_x == 0 && b.prec_y == 0 && b.prec_w == 0 && b.prec_h == 0
         && b.cur_x == 0 && b.cur_y == 0 && b.row_h == 0
 }
 
-open spec fn mallat_cursor_valid(b: MallatBand) -> bool {
+spec fn mallat_cursor_valid(b: MallatBand) -> bool {
     if b.width == 0 || b.height == 0 {
         mallat_cursor_fresh(b)
     } else {
@@ -78,14 +78,14 @@ open spec fn mallat_cursor_valid(b: MallatBand) -> bool {
     }
 }
 
-open spec fn mallat_cell_visited(b: MallatBand, r: int, c: int) -> bool {
+spec fn mallat_cell_visited(b: MallatBand, r: int, c: int) -> bool {
     r < b.prec_y as int
         || (r < b.prec_y as int + b.prec_h as int && c < b.prec_x as int)
         || (r < b.cur_y as int && b.prec_x as int <= c && c < b.prec_x as int + b.prec_w as int)
         || (r < b.cur_y as int + b.row_h as int && b.prec_x as int <= c && c < b.cur_x as int)
 }
 
-open spec fn mallat_band_complete(b: MallatBand) -> bool {
+spec fn mallat_band_complete(b: MallatBand) -> bool {
     b.width == 0 || b.height == 0
         || (b.cur_x == b.width
             && (b.cur_y == b.prec_y || b.prec_x as nat + b.prec_w as nat == b.width as nat)
@@ -93,7 +93,7 @@ open spec fn mallat_band_complete(b: MallatBand) -> bool {
             && b.cur_y as nat + b.row_h as nat == b.height as nat)
 }
 
-open spec fn mallat_visited(b: MallatBand) -> Seq<bool> {
+spec fn mallat_visited(b: MallatBand) -> Seq<bool> {
     Seq::new((b.width as nat) * (b.height as nat), |idx: int| {
         let r = idx / (b.width as int);
         let c = idx % (b.width as int);
@@ -101,7 +101,7 @@ open spec fn mallat_visited(b: MallatBand) -> Seq<bool> {
     })
 }
 
-open spec fn mallat_working_band(
+spec fn mallat_working_band(
     plane: Seq<i32>,
     stride: nat,
     b: MallatBand,
@@ -116,7 +116,7 @@ open spec fn mallat_working_band(
     )
 }
 
-open spec fn mallat_working_bands(
+spec fn mallat_working_bands(
     plane: Seq<i32>,
     stride: nat,
     bands: Seq<MallatBand>,
@@ -125,13 +125,13 @@ open spec fn mallat_working_bands(
     Seq::new(bands.len(), |i: int| mallat_working_band(plane, stride, bands[i], fraction))
 }
 
-open spec fn mallat_unvisited_zero(plane: Seq<i32>, stride: nat, b: MallatBand) -> bool {
+spec fn mallat_unvisited_zero(plane: Seq<i32>, stride: nat, b: MallatBand) -> bool {
     forall|r: int, c: int|
         0 <= r < b.height && 0 <= c < b.width && !mallat_cell_visited(b, r, c) ==>
             #[trigger] plane[(b.y as int + r) * (stride as int) + (b.x as int + c)] == 0i32
 }
 
-open spec fn mallat_layout_valid(
+spec fn mallat_layout_valid(
     bands: Seq<MallatBand>,
     subbands: Seq<SubbandGeometry>,
     style: codestream::CodingStyle,
