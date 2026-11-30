@@ -913,7 +913,8 @@ proof fn fast_dwt_all_zero_horiz(
         assert(z.subrange(r * (w as int), (r + 1) * (w as int)) =~= Seq::new(w, |_i: int| 0i64));
     }
     fast_dwt_horizontal_prefix_from_rows(low, high, low_first, irreversible, z, h);
-    assert(z.subrange(0, (w * h) as int) =~= z);
+    assert(h * w == w * h) by(nonlinear_arith);
+    assert(z.subrange(0, (h * w) as int) =~= z);
 }
 
 #[verifier::spinoff_prover]

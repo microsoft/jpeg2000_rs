@@ -311,6 +311,7 @@ proof fn mallat_layout_valid_cursor_update(
 }
 
 #[verifier::spinoff_prover]
+#[verifier::rlimit(40)]
 proof fn mallat_dwt_step_proof(
     before_plane: Seq<i32>,
     after_plane: Seq<i32>,
@@ -1031,6 +1032,11 @@ fn place_compact_words_to_mallat_i32(
             assert(r * (w as int) + c < count as int) by(nonlinear_arith) requires 0 <= r < h, 0 <= c < w, count == w * h;
             assert(raw_plane.coefficients[r * (w as int) + c] == crate::specs::compact_coefficient(words@[r * (w as int) + c]));
             let idx_b = (y as int + r) * (band.width as int) + (x as int + c);
+            assert(0 <= idx_b < (band.width as int) * (band.height as int)) by(nonlinear_arith)
+                requires idx_b == (y as int + r) * (band.width as int) + (x as int + c),
+                    0 <= r < h, 0 <= c < w,
+                    x as int + w as int <= band.width as int,
+                    y as int + h as int <= band.height as int;
             crate::specs::rowwise_index(y as int + r, x as int + c, band.width as int);
             assert(idx_b / (band.width as int) == y as int + r && idx_b % (band.width as int) == x as int + c);
             assert(!mallat_cell_visited(*band, y as int + r, x as int + c));
@@ -1068,20 +1074,20 @@ fn place_compact_words_to_mallat_i32(
                     && crate::specs::part1_maxshift_restore(mv.get_Some_0(), geometry.roi_shift) <= limit_max
                     && -max_in <= values[k] <= max_in
             },
-            forall|pr: int, pc: int| 0 <= pr < plan_h && 0 <= pc < plan_w ==> {
+            forall|pr: int, pc: int| #![trigger orig_plane[pr * (stride as int) + pc]]
+                0 <= pr < plan_h && 0 <= pc < plan_w ==> {
                 let in_written = (by + py) as int <= pr && pr < (by + py + row) as int
                     && (bx + px) as int <= pc && pc < (bx + px + w) as int;
                 plane@[pr * (stride as int) + pc] == if in_written {
                     values[(pr - (by + py) as int) * (w as int) + (pc - (bx + px) as int)] as i32
                 } else {
-                    #[trigger] orig_plane[pr * (stride as int) + pc]
+                    orig_plane[pr * (stride as int) + pc]
                 }
             },
-            !nz ==> forall|pr: int, pc: int|
+            !nz ==> forall|pr: int, pc: int| #![trigger orig_plane[pr * (stride as int) + pc]]
                 (by + py) as int <= pr && pr < (by + py + row) as int
                     && (bx + px) as int <= pc && pc < (bx + px + w) as int ==>
-                    plane@[pr * (stride as int) + pc] == 0i32
-                        && (orig_plane[pr * (stride as int) + pc] == #[trigger] orig_plane[pr * (stride as int) + pc]),
+                    plane@[pr * (stride as int) + pc] == 0i32,
         decreases h - row,
     ))]
     while row < h {
@@ -1090,6 +1096,7 @@ fn place_compact_words_to_mallat_i32(
             assert((row + 1) * w == row * w + w && (row + 1) * w <= count
                 && (by + py + row) <= plan_h as usize
                 && (by + py + row) * stride <= (plan_h as nat) * (stride as nat)
+                && (by + py + row) * stride + bx <= (by + py + row) * stride + bx + px
                 && (by + py + row) * stride + bx + px <= (by + py + row) * stride + bx + px + w
                 && (by + py + row) * stride + bx + px + w <= (by + py + row + 1) * stride
                 && (by + py + row + 1) * stride <= (plan_h as nat) * (stride as nat)) by(nonlinear_arith)
@@ -1101,7 +1108,7 @@ fn place_compact_words_to_mallat_i32(
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 col <= w,
-                row < h && w == width as usize && h == height as usize && count == w * h,
+                row < h && w == width as usize && h == height as usize && count == w * h && count == words.len(),
                 stride == plan_w as usize && bx == band.x as usize && by == band.y as usize && px == x as usize && py == y as usize,
                 bx + px + w <= stride && by + py + h <= plan_h as usize,
                 (row + 1) * w == row * w + w && (row + 1) * w <= count,
@@ -1123,22 +1130,22 @@ fn place_compact_words_to_mallat_i32(
                         && crate::specs::part1_maxshift_restore(mv.get_Some_0(), geometry.roi_shift) <= limit_max
                         && -max_in <= values[k] <= max_in
                 },
-                forall|pr: int, pc: int| 0 <= pr < plan_h && 0 <= pc < plan_w ==> {
+                forall|pr: int, pc: int| #![trigger orig_plane[pr * (stride as int) + pc]]
+                    0 <= pr < plan_h && 0 <= pc < plan_w ==> {
                     let in_written = ((by + py) as int <= pr && pr < (by + py + row) as int
                         && (bx + px) as int <= pc && pc < (bx + px + w) as int)
                         || (pr == (by + py + row) as int && (bx + px) as int <= pc && pc < (bx + px + col) as int);
                     plane@[pr * (stride as int) + pc] == if in_written {
                         values[(pr - (by + py) as int) * (w as int) + (pc - (bx + px) as int)] as i32
                     } else {
-                        #[trigger] orig_plane[pr * (stride as int) + pc]
+                        orig_plane[pr * (stride as int) + pc]
                     }
                 },
-                !nz ==> forall|pr: int, pc: int|
+                !nz ==> forall|pr: int, pc: int| #![trigger orig_plane[pr * (stride as int) + pc]]
                     (((by + py) as int <= pr && pr < (by + py + row) as int
                         && (bx + px) as int <= pc && pc < (bx + px + w) as int)
                         || (pr == (by + py + row) as int && (bx + px) as int <= pc && pc < (bx + px + col) as int)) ==>
-                        plane@[pr * (stride as int) + pc] == 0i32
-                            && (orig_plane[pr * (stride as int) + pc] == #[trigger] orig_plane[pr * (stride as int) + pc]),
+                        plane@[pr * (stride as int) + pc] == 0i32,
             decreases w - col,
         ))]
         while col < w {
@@ -1183,6 +1190,13 @@ fn place_compact_words_to_mallat_i32(
                 assert(r * (band.width as int) + c == idx);
                 let _ = expected_wb.3[r * (band.width as int) + c];
                 let _ = orig_plane[(band.y as int + r) * (stride as int) + (band.x as int + c)];
+                if y as int <= r && r < y as int + h as int && x as int <= c && c < x as int + w as int {
+                    let k = (r - y as int) * (w as int) + (c - x as int);
+                    assert(0 <= k < count as int) by(nonlinear_arith)
+                        requires k == (r - y as int) * (w as int) + (c - x as int),
+                            0 <= r - y as int < h, 0 <= c - x as int < w, count == w * h;
+                    let _ = words@[k];
+                }
             }
         }
         assert(after_wb.4 =~= expected_wb.4) by {
@@ -1326,6 +1340,11 @@ fn skip_empty_block_mallat(
             assert(r * (width as int) + c < count as int) by(nonlinear_arith) requires 0 <= r < height, 0 <= c < width, count == (width as int) * (height as int);
             assert(raw_plane.coefficients[r * (width as int) + c] == crate::specs::tier1_empty_coefficient());
             let idx_b = (y as int + r) * (b0.width as int) + (x as int + c);
+            assert(0 <= idx_b < (b0.width as int) * (b0.height as int)) by(nonlinear_arith)
+                requires idx_b == (y as int + r) * (b0.width as int) + (x as int + c),
+                    0 <= r < height, 0 <= c < width,
+                    x as int + width as int <= b0.width as int,
+                    y as int + height as int <= b0.height as int;
             crate::specs::rowwise_index(y as int + r, x as int + c, b0.width as int);
             assert(idx_b / (b0.width as int) == y as int + r && idx_b % (b0.width as int) == x as int + c);
             assert(!mallat_cell_visited(b0, y as int + r, x as int + c));
@@ -1351,6 +1370,10 @@ fn skip_empty_block_mallat(
                     let r0 = r - y as int;
                     let c0 = c - x as int;
                     assert(!mallat_cell_visited(b0, y as int + r0, x as int + c0));
+                    assert(0 <= r0 * (width as int) + c0 < count as int) by(nonlinear_arith)
+                        requires 0 <= r0 < height, 0 <= c0 < width, count == (width as int) * (height as int);
+                    assert(raw_plane.coefficients[r0 * (width as int) + c0] == crate::specs::tier1_empty_coefficient());
+                    assert(values[r0 * (width as int) + c0] == 0i64);
                     assert(0 <= (b0.y as int + r) * (stride as int) + (b0.x as int + c) < plane.len()) by(nonlinear_arith)
                         requires 0 <= r < b0.height, 0 <= c < b0.width,
                             b0.x as nat + b0.width as nat <= plan_w as nat,
@@ -1652,6 +1675,11 @@ fn place_one_private_legacy_block_mallat(
                     assert(crate::specs::private_legacy_block_segment_ok(
                         b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
                     ));
+                    assert(crate::specs::tier1_empty_plane(block.width, block.height).get_Ok_0().coefficients
+                        =~= crate::specs::private_legacy_empty_plane(block.width, block.height).coefficients);
+                    assert(crate::specs::private_legacy_block_logical(
+                        b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
+                    ).plane == crate::specs::private_legacy_empty_plane(block.width, block.height));
                 }
             }
             Some(first_contrib) => {
