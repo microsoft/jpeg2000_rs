@@ -1252,12 +1252,21 @@ const HT_COMPACT_SIG: u64 = 1_u64 << 38;
 const HT_COMPACT_NEG: u64 = 1_u64 << 39;
 
 pub(crate) struct HtCompactScratch {
-    pub(crate) words: Vec<u64>,
+    words: Vec<u64>,
     quads: Vec<HtQuadMetadata>,
     prev_patterns: Vec<u8>,
     curr_patterns: Vec<u8>,
     prev_exponents: Vec<u8>,
     curr_exponents: Vec<u8>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl HtCompactScratch {
+        pub(crate) closed spec fn words_view(&self) -> Seq<u64> {
+            self.words@
+        }
+    }
 }
 
 impl HtCompactScratch {
@@ -1270,6 +1279,13 @@ impl HtCompactScratch {
             prev_exponents: Vec::new(),
             curr_exponents: Vec::new(),
         }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result@ == self.words_view(),
+    ))]
+    pub(crate) fn words(&self) -> &[u64] {
+        self.words.as_slice()
     }
 }
 
@@ -1697,7 +1713,7 @@ fn ht_compact_quad(
             (width as nat) * (height as nat) <= 4096,
             significant_bitplanes > 0 && significant_bitplanes <= 31,
             zero_bitplanes < significant_bitplanes,
-            ht_magnitude_bound > 0 && ht_magnitude_bound <= MAX_HT_MAGSGN_BITS,
+            ht_magnitude_bound > 0 && ht_magnitude_bound <= crate::tier1::tier1_max_ht_magnitude_bits(),
         ensures
             result ==> ({
                 let work = crate::limits::resource_work_limit(limits);
@@ -1707,12 +1723,12 @@ fn ht_compact_quad(
                 let empty = crate::specs::tier1_empty_plane(width, height).get_Ok_0();
                 let seg = crate::specs::ht_parse_block_segments(body@, None, byte_limit);
                 let prep = crate::specs::ht_cleanup_prepare(empty, seg.get_Ok_0().cleanup, max_passes, max_u, 0, work);
-                final(scratch).words.len() == (width as nat) * (height as nat)
+                final(scratch).words_view().len() == (width as nat) * (height as nat)
                     && seg.is_ok()
                     && seg.get_Ok_0().refinement.is_none()
                     && prep.is_ok()
-                    && prep.get_Ok_0().0 == crate::specs::compact_plane(width as usize, height as usize, final(scratch).words@)
-                    && prep.get_Ok_0().1 == crate::specs::compact_plane(width as usize, height as usize, final(scratch).words@)
+                    && prep.get_Ok_0().0 == crate::specs::compact_plane(width as usize, height as usize, final(scratch).words_view())
+                    && prep.get_Ok_0().1 == crate::specs::compact_plane(width as usize, height as usize, final(scratch).words_view())
                     && prep.get_Ok_0().3 == (significant_bitplanes - zero_bitplanes) as u16
             }),
     )

@@ -1932,6 +1932,7 @@ fn place_private_legacy_block(
                     ) {
                         return (false, scratch);
                     }
+                    let ht_words = ht_scratch.words();
                     #[cfg(verus_keep_ghost)]
                     proof! {
                         assert(crate::specs::private_legacy_block_segment_ok(
@@ -1940,12 +1941,12 @@ fn place_private_legacy_block(
                         crate::specs::private_ht_block_characterize(
                             b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
                         );
-                        assert(ht_scratch.words@.subrange(0, count as int) =~= ht_scratch.words@);
+                        assert(ht_words@.subrange(0, count as int) =~= ht_words@);
                     }
                     if !fused::place_compact_words(
                         block.width,
                         block.height,
-                        &ht_scratch.words[..count],
+                        &ht_words[..count],
                         destination,
                         geometry,
                         placement.x,
