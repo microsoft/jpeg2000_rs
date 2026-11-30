@@ -65,6 +65,8 @@ mod private_legacy;
 pub(crate) use private_legacy::*;
 mod private_legacy_total;
 pub(crate) use private_legacy_total::*;
+mod fast_dwt;
+pub(crate) use fast_dwt::*;
 mod packet;
 pub use packet::*;
 mod packet_orchestration;

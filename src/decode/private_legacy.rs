@@ -31,6 +31,7 @@ use crate::tier1::{
     HtCompactScratch, Tier1BlockCoding, Tier1CodingStyle, decode_compact_ht_cleanup_scratch,
     decode_compact_legacy_scratch,
 };
+use crate::transform::FastDwtScratch;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -1779,7 +1780,10 @@ fn plan_private_legacy_tile<'data>(
                 crate::packet::private_legacy_block_view(block).contributions,
             ),
 ))]
-fn gather_private_legacy_body(block: &PrivateLegacyBlock<'_>, concat_buf: &mut Vec<u8>) -> bool {
+pub(super) fn gather_private_legacy_body(
+    block: &PrivateLegacyBlock<'_>,
+    concat_buf: &mut Vec<u8>,
+) -> bool {
     let Some(first) = block.first else {
         return false;
     };
@@ -2153,8 +2157,28 @@ fn reconstruct_private_legacy_component(
     mut scratch: Vec<u64>,
     concat_buf: &mut Vec<u8>,
     ht_scratch: &mut HtCompactScratch,
+    dwt_scratch: &mut FastDwtScratch,
     limits: &ResourceLimits,
 ) -> (Option<PreparedTileComponent>, Vec<u64>) {
+    if !crate::allocation::refusal_active() {
+        let (fast_comp, next_scratch) =
+            super::private_legacy_mallat::reconstruct_private_legacy_component_mallat(
+                plan,
+                comp_block_start,
+                first,
+                precincts,
+                blocks,
+                scratch,
+                concat_buf,
+                ht_scratch,
+                dwt_scratch,
+                limits,
+            );
+        scratch = next_scratch;
+        if let Some(prepared_comp) = fast_comp {
+            return (Some(prepared_comp), scratch);
+        }
+    }
     let Ok(coding_style) = first.component_coding_styles.style(plan.component) else {
         return (None, scratch);
     };
@@ -2420,6 +2444,7 @@ fn reconstruct_private_legacy_tile_components(
     let mut scratch: Vec<u64> = Vec::new();
     let mut concat_buf: Vec<u8> = Vec::new();
     let mut ht_scratch = HtCompactScratch::new();
+    let mut dwt_scratch = FastDwtScratch::new();
     let mut comp_idx = 0_usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant comp_idx <= plan.components.len(),
@@ -2471,6 +2496,7 @@ fn reconstruct_private_legacy_tile_components(
             scratch,
             &mut concat_buf,
             &mut ht_scratch,
+            &mut dwt_scratch,
             limits,
         );
         scratch = next_scratch;
@@ -3038,6 +3064,169 @@ mod tests {
             )
             .unwrap();
             assert_eq!(fast.prepared, baseline.prepared);
+        }
+    }
+
+    #[test]
+    fn private_legacy_mallat_matches_baseline_across_5_3_and_9_7_and_discard() {
+        let build_codestream = |reversible: bool| -> Vec<u8> {
+            let mut bytes = Vec::new();
+            bytes.extend_from_slice(&[0xff, 0x4f]); // SOC
+            bytes.extend_from_slice(&[0xff, 0x51, 0x00, 0x29]); // SIZ: 32x32, 1 comp, 8-bit
+            bytes.extend_from_slice(&0_u16.to_be_bytes());
+            bytes.extend_from_slice(&32_u32.to_be_bytes());
+            bytes.extend_from_slice(&32_u32.to_be_bytes());
+            bytes.extend_from_slice(&0_u32.to_be_bytes());
+            bytes.extend_from_slice(&0_u32.to_be_bytes());
+            bytes.extend_from_slice(&32_u32.to_be_bytes());
+            bytes.extend_from_slice(&32_u32.to_be_bytes());
+            bytes.extend_from_slice(&0_u32.to_be_bytes());
+            bytes.extend_from_slice(&0_u32.to_be_bytes());
+            bytes.extend_from_slice(&1_u16.to_be_bytes());
+            bytes.extend_from_slice(&[0x07, 0x01, 0x01]);
+            // COD: LRCP, 1 layer, no MCT, 2 decomp levels, 32x32 cb, style=0, transform=1(5/3) or 0(9/7)
+            let transform = if reversible { 0x01_u8 } else { 0x00_u8 };
+            bytes.extend_from_slice(&[
+                0xff, 0x52, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x03, 0x03, 0x00,
+                transform,
+            ]);
+            if reversible {
+                // QCD: reversible, 1 guard bit, 7 subbands (LL2 + 3*2)
+                bytes.extend_from_slice(&[
+                    0xff, 0x5c, 0x00, 0x0a, 0x20, 0x40, 0x48, 0x48, 0x50, 0x48, 0x48, 0x50,
+                ]);
+            } else {
+                // QCD: scalar expounded (0x22 = 1 guard bit, style 2), 7 subbands * 2 bytes
+                bytes.extend_from_slice(&[0xff, 0x5c, 0x00, 0x11, 0x22]);
+                for &(exp, mant) in &[
+                    (9_u16, 128_u16),
+                    (9, 256),
+                    (9, 256),
+                    (8, 512),
+                    (8, 256),
+                    (8, 256),
+                    (7, 512),
+                ] {
+                    let word = (exp << 11) | mant;
+                    bytes.extend_from_slice(&word.to_be_bytes());
+                }
+            }
+            // 3 packets (res 0 LL2, res 1 HL2/LH2/HH2, res 2 HL1/LH1/HH1):
+            // Res 0 packet: present=1, incl=1, zbp=0(1), passes=1(0), lblock+0(0), len=2(010) => 0xe2 + [0x2a, 0x55]
+            // Res 1 packet: present=1, HL2 incl=1 zbp=0 passes=1 lblock+0 len=2, LH2 incl=0, HH2 incl=0 =>
+            //   bits: 1 (present) 1 (HL2 incl) 1 (zbp=0) 0 (1 pass) 0 (lblock+0) 010 (len=2) | 0 (LH2) 0 (HH2) 000000 => 0xe2, 0x00 + [0x11, 0x33]
+            // Res 2 packet: empty packet (0x00) so res 2 detail bands are all zero!
+            let tile_data = [0xe2_u8, 0x2a, 0x55, 0xe2, 0x00, 0x11, 0x33, 0x00];
+            let psot = (12 + 2 + tile_data.len()) as u32;
+            bytes.extend_from_slice(&[0xff, 0x90, 0x00, 0x0a, 0x00, 0x00]);
+            bytes.extend_from_slice(&psot.to_be_bytes());
+            bytes.extend_from_slice(&[0x00, 0x01, 0xff, 0x93]);
+            bytes.extend_from_slice(&tile_data);
+            bytes.extend_from_slice(&[0xff, 0xd9]);
+            bytes
+        };
+
+        let options = crate::DecodeOptions::default();
+        let limits = options.limits();
+        for reversible in [true, false] {
+            let cs = build_codestream(reversible);
+            let layout = codestream::parse_layout(&cs, limits).unwrap();
+            let size = &layout.info.image_size;
+            let profile = &layout.info.profile;
+            let parts = &layout.tile_parts;
+
+            for discard in [None, Some(0_u8), Some(1_u8)] {
+                assert!(eligible(size, 0, parts, profile, discard));
+                let metadata = crate::decode::execution::prepare_tile_decode_metadata(
+                    parts,
+                    size.components,
+                    discard,
+                )
+                .unwrap();
+                let mut plan = plan_private_legacy_tile(
+                    size,
+                    0,
+                    metadata.first,
+                    discard.unwrap_or(0),
+                    profile.part15_allows_multiple_ht_sets(),
+                    profile.part15_magnitude_bound(),
+                    profile.part15_requires_all_ht_blocks(),
+                    limits,
+                )
+                .expect("tile must plan for private legacy Mallat path");
+                let max_res = discard.map(|_| metadata.resolution_counts.as_slice());
+                assert!(collect_private_legacy_packets(
+                    parts,
+                    &plan.grid,
+                    &mut plan.precincts,
+                    &mut plan.blocks,
+                    max_res,
+                    limits,
+                ));
+
+                let mut scratch = Vec::new();
+                let mut concat_buf = Vec::new();
+                let mut ht_scratch = HtCompactScratch::new();
+                let mut dwt_scratch = FastDwtScratch::new();
+                let mut mallat_prepared = Vec::new();
+                for (ci, comp) in plan.components.iter().enumerate() {
+                    let (fast_comp, next_scratch) =
+                        crate::decode::private_legacy_mallat::reconstruct_private_legacy_component_mallat(
+                            comp,
+                            plan.component_block_starts[ci],
+                            metadata.first,
+                            &plan.precincts,
+                            &plan.blocks,
+                            scratch,
+                            &mut concat_buf,
+                            &mut ht_scratch,
+                            &mut dwt_scratch,
+                            limits,
+                        );
+                    scratch = next_scratch;
+                    mallat_prepared
+                        .push(fast_comp.expect("Mallat i32 path must succeed on standard tile"));
+                }
+
+                let baseline_plan = crate::decode::planning::plan_progression_tile_at_selected(
+                    size,
+                    0,
+                    metadata.first.coding_style,
+                    &metadata.first.component_coding_styles,
+                    &metadata.first.component_quantizations,
+                    &metadata.first.roi_shifts,
+                    discard.unwrap_or(0),
+                    profile.part15_allows_multiple_ht_sets(),
+                    profile.part15_magnitude_bound(),
+                    profile.part15_requires_all_ht_blocks(),
+                    true,
+                    limits,
+                )
+                .unwrap();
+                let baseline = crate::decode::execution::decode_planned_tile_components(
+                    baseline_plan,
+                    parts,
+                    metadata.first,
+                    size,
+                    metadata.standard,
+                    max_res,
+                    limits,
+                    Vec::new(),
+                    0,
+                )
+                .unwrap();
+                let mut mct_work = 0_u64;
+                finish_prepared_tile(
+                    &mut mallat_prepared,
+                    size,
+                    None,
+                    metadata.standard,
+                    limits,
+                    &mut mct_work,
+                )
+                .unwrap();
+                assert_eq!(mallat_prepared, baseline.prepared);
+            }
         }
     }
 }
