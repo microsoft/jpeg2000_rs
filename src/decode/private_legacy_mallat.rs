@@ -1060,8 +1060,7 @@ fn skip_empty_block_mallat(
         let values = crate::specs::part2_fused_values(raw_plane, geometry.roi_shift, step, reversible);
         crate::specs::fast_dwt_fused_rows_closed_form(orig_band, values, w_u32, x, y, height as nat);
         crate::specs::part2_fused_limit_bounds(0, step, reversible);
-        let zero_val = quantize_bounded_magnitude(0, false, step, reversible);
-        assert(zero_val == 0i64);
+        assert(crate::specs::part2_fused_sample(crate::specs::tier1_empty_coefficient(), geometry.roi_shift, step, reversible) == 0i64);
         let after_wb = mallat_working_band(plane@, stride as nat, *band, frac);
         let expected_wb = crate::specs::part2_fused_rows(orig_band, values, w_u32, x, y, height as nat);
         assert(after_wb.3 =~= expected_wb.3) by {
