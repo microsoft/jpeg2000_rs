@@ -1194,7 +1194,9 @@ fn place_compact_words_to_mallat_i32(
                     let k = (r - y as int) * (w as int) + (c - x as int);
                     assert(0 <= k < count as int) by(nonlinear_arith)
                         requires k == (r - y as int) * (w as int) + (c - x as int),
-                            0 <= r - y as int < h, 0 <= c - x as int < w, count == w * h;
+                            0 <= r - (y as int), r - (y as int) < h,
+                            0 <= c - (x as int), c - (x as int) < w,
+                            count == w * h;
                     let _ = words@[k];
                 }
             }
