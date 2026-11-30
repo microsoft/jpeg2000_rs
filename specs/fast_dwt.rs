@@ -574,7 +574,7 @@ proof fn fast_dwt_collect_column_eq(band: Part1WaveletBand, x: u32, y: nat)
         (band.0 as nat) * (band.1 as nat) <= usize::MAX,
         band.2.len() == (band.0 as nat) * (band.1 as nat),
     ensures
-        part1_collect_column_prefix(band, x, y)
+        part1_column_prefix(band.2, band.0, x, y)
             == Ok::<Seq<i64>, crate::DecodeError>(Seq::new(y, |r: int| band.2[r * (band.0 as int) + (x as int)])),
     decreases y,
 {

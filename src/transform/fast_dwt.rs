@@ -1159,11 +1159,10 @@ fn strip_lift_9_7(
         stride > 0,
         x0 + sw <= out_w && out_w <= stride,
         sw > 0,
-        lh + hh == out_h,
-        out_h >= 2,
-        out_h <= u32::MAX,
-        lh == crate::specs::part1_low_count(out_h as u32, low_first) as nat,
-        (out_h as nat) * (stride as nat) <= old(plane).len(),
+        lh + hh >= 2,
+        lh + hh <= u32::MAX,
+        lh == crate::specs::part1_low_count((lh + hh) as u32, low_first) as nat,
+        ((lh + hh) as nat) * (stride as nat) <= old(plane).len(),
         strip_l.len() == lh * sw,
         strip_h.len() == hh * sw,
     ensures
@@ -1173,13 +1172,13 @@ fn strip_lift_9_7(
         result ==> (
             (forall|r: int, c: int|
                 0 <= r && 0 <= c < stride && (r * (stride as int) + c) < old(plane).len()
-                    && (r >= out_h || c < x0 || c >= x0 + sw) ==>
+                    && (r >= lh + hh || c < x0 || c >= x0 + sw) ==>
                     final(plane)[r * (stride as int) + c] == old(plane)[r * (stride as int) + c])
             && (forall|c: int| 0 <= c < sw ==> {
                 let x = x0 as int + c;
                 let lcol = Seq::new(lh as nat, |r: int| old(plane)[r * (stride as int) + x] as i64);
                 let hcol = Seq::new(hh as nat, |r: int| old(plane)[(lh as int + r) * (stride as int) + x] as i64);
-                let ocol = Seq::new(out_h as nat, |r: int| final(plane)[r * (stride as int) + x] as i64);
+                let ocol = Seq::new((lh + hh) as nat, |r: int| final(plane)[r * (stride as int) + x] as i64);
                 #[trigger] crate::specs::part1_inverse_sequence(lcol, hcol, low_first, irreversible)
                     == Ok::<Seq<i64>, crate::DecodeError>(ocol)
             })
