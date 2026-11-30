@@ -907,6 +907,9 @@ proof fn fast_dwt_all_zero_horiz(
             }
         }
         fast_dwt_zero_1d(l32, h32, low_first, irreversible);
+        assert((r + 1) * (w as int) == r * (w as int) + w
+            && (r + 1) * (w as int) <= z.len()) by(nonlinear_arith)
+            requires 0 <= r < h, z.len() == w * h;
         assert(z.subrange(r * (w as int), (r + 1) * (w as int)) =~= Seq::new(w, |_i: int| 0i64));
     }
     fast_dwt_horizontal_prefix_from_rows(low, high, low_first, irreversible, z, h);

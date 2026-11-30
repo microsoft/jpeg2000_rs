@@ -413,6 +413,7 @@ proof fn mallat_dwt_step_proof(
 {
     let d = 1 + 3 * ((res - 1) as int);
     let _ = subbands[d];
+    reveal_with_fuel(crate::specs::part2_prepare_fold, 2);
     reveal(crate::specs::part2_prepare_resolution);
     reveal(crate::specs::part2_kernel_inverse_level);
     assert(placed_wb[d].3 == crate::specs::fast_dwt_region(before_plane, stride, cur_w as nat, 0, (out_w - cur_w) as nat, cur_h as nat));
@@ -1029,8 +1030,11 @@ fn place_compact_words_to_mallat_i32(
             #[trigger] crate::specs::part2_fused_cell_valid(orig_band, raw_plane, x, y, geometry.roi_shift, step, reversible, r, c) by {
             assert(r * (w as int) + c < count as int) by(nonlinear_arith) requires 0 <= r < h, 0 <= c < w, count == w * h;
             assert(raw_plane.coefficients[r * (w as int) + c] == crate::specs::compact_coefficient(words@[r * (w as int) + c]));
+            let idx_b = (y as int + r) * (band.width as int) + (x as int + c);
             crate::specs::rowwise_index(y as int + r, x as int + c, band.width as int);
-            assert(!orig_band.4[(y as int + r) * (band.width as int) + (x as int + c)]);
+            assert(idx_b / (band.width as int) == y as int + r && idx_b % (band.width as int) == x as int + c);
+            assert(!mallat_cell_visited(*band, y as int + r, x as int + c));
+            assert(!orig_band.4[idx_b]);
         }
         assert(crate::specs::part2_fused_eligible(orig_band, raw_plane, geometry, x, y, reversible, crate::limits::resource_decoded_bytes_limit(limits)));
         crate::specs::part2_fused_band_equivalent(orig_band, raw_plane, geometry, x, y, reversible, crate::limits::resource_decoded_bytes_limit(limits));
@@ -1084,6 +1088,9 @@ fn place_compact_words_to_mallat_i32(
         #[cfg(verus_keep_ghost)]
         proof! {
             assert((row + 1) * w == row * w + w && (row + 1) * w <= count
+                && (by + py + row) <= plan_h as usize
+                && (by + py + row) * stride <= (plan_h as nat) * (stride as nat)
+                && (by + py + row) * stride + bx + px <= (by + py + row) * stride + bx + px + w
                 && (by + py + row) * stride + bx + px + w <= (by + py + row + 1) * stride
                 && (by + py + row + 1) * stride <= (plan_h as nat) * (stride as nat)) by(nonlinear_arith)
                 requires row < h, count == w * h, bx + px + w <= stride, by + py + h <= plan_h as usize;
@@ -1095,6 +1102,8 @@ fn place_compact_words_to_mallat_i32(
             invariant
                 col <= w,
                 row < h && w == width as usize && h == height as usize && count == w * h,
+                stride == plan_w as usize && bx == band.x as usize && by == band.y as usize && px == x as usize && py == y as usize,
+                bx + px + w <= stride && by + py + h <= plan_h as usize,
                 (row + 1) * w == row * w + w && (row + 1) * w <= count,
                 dst_start == (by + py + row) * stride + bx + px,
                 dst_start + w <= plane.len() && plane.len() == orig_plane.len(),
@@ -1139,15 +1148,15 @@ fn place_compact_words_to_mallat_i32(
             let magnitude = crate::refinement::maxshift_restore(value, geometry.roi_shift);
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(word == src_row@[col as int]);
                 assert(words@[(row * w) as int + col as int] == word);
                 crate::specs::part2_fused_limit_bounds(magnitude, step, reversible);
                 assert forall|pr: int, pc: int| #![trigger orig_plane[pr * (stride as int) + pc]]
                     0 <= pr < plan_h && 0 <= pc < plan_w
                     && !(pr == (by + py + row) as int && pc == (bx + px + col) as int) implies
                     pr * (stride as int) + pc != dst_start as int + col as int by {
-                    assert(pr * (stride as int) + pc != ((by + py + row) as int) * (stride as int) + (bx + px + col) as int) by(nonlinear_arith)
-                        requires 0 <= pc < stride, 0 <= bx + px + col < stride,
-                            !(pr == (by + py + row) as int && pc == (bx + px + col) as int);
+                    crate::specs::rowwise_index(pr, pc, stride as int);
+                    crate::specs::rowwise_index((by + py + row) as int, (bx + px + col) as int, stride as int);
                 }
             }
             let sample = quantize_bounded_magnitude(magnitude, negative, step, reversible) as i32;
@@ -1172,6 +1181,8 @@ fn place_compact_words_to_mallat_i32(
                 let r = idx / (band.width as int);
                 let c = idx % (band.width as int);
                 assert(r * (band.width as int) + c == idx);
+                let _ = expected_wb.3[r * (band.width as int) + c];
+                let _ = orig_plane[(band.y as int + r) * (stride as int) + (band.x as int + c)];
             }
         }
         assert(after_wb.4 =~= expected_wb.4) by {
@@ -1185,6 +1196,24 @@ fn place_compact_words_to_mallat_i32(
             }
         }
         assert(after_wb == expected_wb);
+        assert forall|r: int, c: int|
+            0 <= r < band.height && 0 <= c < band.width && !mallat_cell_visited(*band, r, c) implies
+            #[trigger] plane@[(band.y as int + r) * (stride as int) + (band.x as int + c)] == 0i32 by {
+            let _ = orig_plane[(band.y as int + r) * (stride as int) + (band.x as int + c)];
+            assert(mallat_cell_visited(*band, r, c) == ((y as int <= r && r < y as int + h as int && x as int <= c && c < x as int + w as int) || mallat_cell_visited(*old(band), r, c)));
+        }
+        if !band.nonzero {
+            assert forall|r: int, c: int| 0 <= r < band.height && 0 <= c < band.width implies
+                #[trigger] plane@[(band.y as int + r) * (stride as int) + (band.x as int + c)] == 0i32 by {
+                let _ = orig_plane[(band.y as int + r) * (stride as int) + (band.x as int + c)];
+            }
+        }
+        assert forall|r: int, c: int|
+            0 <= r < plan_h && 0 <= c < plan_w
+                && !(band.y as int <= r && r < band.y as int + band.height as int && band.x as int <= c && c < band.x as int + band.width as int) implies
+            #[trigger] plane@[r * (stride as int) + c] == orig_plane[r * (stride as int) + c] by {
+            let _ = orig_plane[r * (stride as int) + c];
+        }
     }
     true
 }
@@ -1296,9 +1325,11 @@ fn skip_empty_block_mallat(
             #[trigger] crate::specs::part2_fused_cell_valid(orig_band, raw_plane, x, y, geometry.roi_shift, step, reversible, r, c) by {
             assert(r * (width as int) + c < count as int) by(nonlinear_arith) requires 0 <= r < height, 0 <= c < width, count == (width as int) * (height as int);
             assert(raw_plane.coefficients[r * (width as int) + c] == crate::specs::tier1_empty_coefficient());
+            let idx_b = (y as int + r) * (b0.width as int) + (x as int + c);
             crate::specs::rowwise_index(y as int + r, x as int + c, b0.width as int);
+            assert(idx_b / (b0.width as int) == y as int + r && idx_b % (b0.width as int) == x as int + c);
             assert(!mallat_cell_visited(b0, y as int + r, x as int + c));
-            assert(!orig_band.4[(y as int + r) * (b0.width as int) + (x as int + c)]);
+            assert(!orig_band.4[idx_b]);
         }
         assert(crate::specs::part2_fused_eligible(orig_band, raw_plane, geometry, x, y, reversible, crate::limits::resource_decoded_bytes_limit(limits)));
         crate::specs::part2_fused_band_equivalent(orig_band, raw_plane, geometry, x, y, reversible, crate::limits::resource_decoded_bytes_limit(limits));
@@ -1317,7 +1348,9 @@ fn skip_empty_block_mallat(
                 assert(r * (b0.width as int) + c == idx);
                 let _ = expected_wb.3[r * (b0.width as int) + c];
                 if y as int <= r && r < y as int + height as int && x as int <= c && c < x as int + width as int {
-                    assert(!mallat_cell_visited(b0, r, c));
+                    let r0 = r - y as int;
+                    let c0 = c - x as int;
+                    assert(!mallat_cell_visited(b0, y as int + r0, x as int + c0));
                     assert(0 <= (b0.y as int + r) * (stride as int) + (b0.x as int + c) < plane.len()) by(nonlinear_arith)
                         requires 0 <= r < b0.height, 0 <= c < b0.width,
                             b0.x as nat + b0.width as nat <= plan_w as nat,
@@ -1454,6 +1487,10 @@ fn run_mallat_dwt_levels(
         }
         #[cfg(verus_keep_ghost)]
         proof! {
+            let _ = plan.subbands@[d as int];
+            assert(bands@[d as int].x == cur_w && bands@[d as int].y == 0
+                && bands@[d as int + 1].x == 0 && bands@[d as int + 1].y == cur_h
+                && bands@[d as int + 2].x == cur_w && bands@[d as int + 2].y == cur_h);
             assert((out_w as nat) * (out_h as nat) <= (plan.width as nat) * (plan.height as nat)
                 && ((out_w as nat) * (out_h as nat)) * 8 <= (area as nat) * 8
                 && (out_h as nat) * (stride as nat) <= area as nat) by(nonlinear_arith)
@@ -1608,6 +1645,13 @@ fn place_one_private_legacy_block_mallat(
                     limits,
                 ) {
                     return (false, scratch);
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(b_view[block_idx as int].contributions.len() == 0);
+                    assert(crate::specs::private_legacy_block_segment_ok(
+                        b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
+                    ));
                 }
             }
             Some(first_contrib) => {
@@ -1810,6 +1854,12 @@ fn place_one_private_legacy_block_mallat(
             if !ok {
                 return (false, scratch);
             }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(crate::specs::private_legacy_block_segment_ok(
+                    b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
+                ));
+            }
         }
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -1819,6 +1869,10 @@ fn place_one_private_legacy_block_mallat(
         #[cfg(verus_keep_ghost)]
         proof! {
             reveal(crate::specs::part1_prepare_placement);
+            assert(b_view[block_idx as int].contributions.len() == 0);
+            assert(crate::specs::private_legacy_block_segment_ok(
+                b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
+            ));
         }
     }
     (true, scratch)

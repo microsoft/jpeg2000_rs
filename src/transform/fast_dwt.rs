@@ -954,6 +954,7 @@ fn strip_lift_5_3_update(
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 c <= sw,
+                r < tn && sw > 0,
                 dst_off == r * sw && dst_off + sw <= target.len(),
                 target.len() == tn * sw && old(target).len() == tn * sw,
                 left_row.len() == sw && right_row.len() == sw,
@@ -995,8 +996,8 @@ fn strip_lift_5_3_update(
                 assert forall|row: int, col: int| #![trigger old(target)@[row * (sw as int) + col]]
                     0 <= row < tn && 0 <= col < sw && row != r as int implies
                     row * (sw as int) + col != dst_off as int + c as int by {
-                    assert(row * (sw as int) + col != (r as int) * (sw as int) + c as int) by(nonlinear_arith)
-                        requires 0 <= col < sw, 0 <= c < sw, row != r as int;
+                    crate::specs::rowwise_index(row, col, sw as int);
+                    crate::specs::rowwise_index(r as int, c as int, sw as int);
                 }
             }
             target[dst_off + c] -= (a + b + 2) >> 2;
@@ -1094,6 +1095,7 @@ fn strip_lift_5_3_predict(
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 c <= sw,
+                r < tn && sw > 0,
                 dst_off == r * sw && dst_off + sw <= target.len(),
                 target.len() == tn * sw && old(target).len() == tn * sw,
                 left_row.len() == sw && right_row.len() == sw,
@@ -1133,8 +1135,8 @@ fn strip_lift_5_3_predict(
                 assert forall|row: int, col: int| #![trigger old(target)@[row * (sw as int) + col]]
                     0 <= row < tn && 0 <= col < sw && row != r as int implies
                     row * (sw as int) + col != dst_off as int + c as int by {
-                    assert(row * (sw as int) + col != (r as int) * (sw as int) + c as int) by(nonlinear_arith)
-                        requires 0 <= col < sw, 0 <= c < sw, row != r as int;
+                    crate::specs::rowwise_index(row, col, sw as int);
+                    crate::specs::rowwise_index(r as int, c as int, sw as int);
                 }
             }
             target[dst_off + c] += (a + b) >> 1;
@@ -1244,6 +1246,7 @@ fn strip_lift_9_7(
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 c <= sw,
+                r < tn && sw > 0,
                 dst_off == r * sw && dst_off + sw <= target.len(),
                 target.len() == tn * sw && old(target).len() == tn * sw,
                 left_row.len() == sw && right_row.len() == sw,
@@ -1291,8 +1294,8 @@ fn strip_lift_9_7(
                 assert forall|row: int, col: int| #![trigger old(target)@[row * (sw as int) + col]]
                     0 <= row < tn && 0 <= col < sw && row != r as int implies
                     row * (sw as int) + col != dst_off as int + c as int by {
-                    assert(row * (sw as int) + col != (r as int) * (sw as int) + c as int) by(nonlinear_arith)
-                        requires 0 <= col < sw, 0 <= c < sw, row != r as int;
+                    crate::specs::rowwise_index(row, col, sw as int);
+                    crate::specs::rowwise_index(r as int, c as int, sw as int);
                 }
             }
             target[dst_off + c] -= ((i64::from(a + b) * factor + 32_768) >> 16) as i32;
@@ -1309,6 +1312,280 @@ fn strip_lift_9_7(
             assert(row * (sw as int) + c == i);
             assert(old(target)@[row * (sw as int) + c] == old(target)@[i]);
         }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(result =>
+    requires
+        stride > 0,
+        sw > 0 && x0 + sw <= stride,
+        (y_off as nat + rows as nat) * (stride as nat) <= plane.len(),
+        strip.len() == rows * sw,
+        factor == K_LOW || factor == K_HIGH,
+    ensures
+        final(strip).len() == old(strip).len(),
+        result ==> (
+            forall|row: int, c: int| 0 <= row < rows && 0 <= c < sw ==> {
+                let v = plane@[(y_off as int + row) * (stride as int) + (x0 as int + c)];
+                if irreversible {
+                    -MAX_9_7_1D_INPUT <= v <= MAX_9_7_1D_INPUT
+                        && #[trigger] final(strip)@[row * (sw as int) + c] == (((((v as i64) * factor + 32768i64) as i64) >> 16i64) as i32)
+                } else {
+                    -MAX_5_3_1D_INPUT <= v <= MAX_5_3_1D_INPUT
+                        && #[trigger] final(strip)@[row * (sw as int) + c] == v
+                }
+            }
+        ),
+))]
+#[inline]
+fn gather_strip_rows(
+    plane: &[i32],
+    stride: usize,
+    y_off: usize,
+    x0: usize,
+    rows: usize,
+    sw: usize,
+    irreversible: bool,
+    factor: i64,
+    strip: &mut [i32],
+) -> bool {
+    let mut r = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            r <= rows,
+            sw > 0 && x0 + sw <= stride,
+            (y_off as nat + rows as nat) * (stride as nat) <= plane.len(),
+            strip.len() == rows * sw && old(strip).len() == rows * sw,
+            factor == K_LOW || factor == K_HIGH,
+            forall|row: int, c: int| 0 <= row < r && 0 <= c < sw ==> {
+                let v = plane@[(y_off as int + row) * (stride as int) + (x0 as int + c)];
+                if irreversible {
+                    -MAX_9_7_1D_INPUT <= v <= MAX_9_7_1D_INPUT
+                        && #[trigger] strip@[row * (sw as int) + c] == (((((v as i64) * factor + 32768i64) as i64) >> 16i64) as i32)
+                } else {
+                    -MAX_5_3_1D_INPUT <= v <= MAX_5_3_1D_INPUT
+                        && #[trigger] strip@[row * (sw as int) + c] == v
+                }
+            },
+        decreases rows - r,
+    ))]
+    while r < rows {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert((r + 1) * sw == r * sw + sw && (r + 1) * sw <= rows * sw
+                && (y_off + r) * stride + x0 + sw <= (y_off + r + 1) * stride
+                && (y_off + r + 1) * stride <= (y_off + rows) * stride) by(nonlinear_arith)
+                requires r < rows, x0 + sw <= stride;
+        }
+        let src_off = (y_off + r) * stride + x0;
+        let dst_off = r * sw;
+        let mut c = 0_usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                c <= sw,
+                r < rows && sw > 0 && x0 + sw <= stride,
+                src_off == (y_off + r) * stride + x0 && src_off + sw <= plane.len(),
+                dst_off == r * sw && dst_off + sw <= strip.len(),
+                strip.len() == rows * sw && old(strip).len() == rows * sw,
+                factor == K_LOW || factor == K_HIGH,
+                forall|row: int, col: int| 0 <= row < r && 0 <= col < sw ==> {
+                    let v = plane@[(y_off as int + row) * (stride as int) + (x0 as int + col)];
+                    if irreversible {
+                        -MAX_9_7_1D_INPUT <= v <= MAX_9_7_1D_INPUT
+                            && #[trigger] strip@[row * (sw as int) + col] == (((((v as i64) * factor + 32768i64) as i64) >> 16i64) as i32)
+                    } else {
+                        -MAX_5_3_1D_INPUT <= v <= MAX_5_3_1D_INPUT
+                            && #[trigger] strip@[row * (sw as int) + col] == v
+                    }
+                },
+                forall|col: int| 0 <= col < c ==> {
+                    let v = plane@[src_off as int + col];
+                    if irreversible {
+                        -MAX_9_7_1D_INPUT <= v <= MAX_9_7_1D_INPUT
+                            && #[trigger] strip@[dst_off as int + col] == (((((v as i64) * factor + 32768i64) as i64) >> 16i64) as i32)
+                    } else {
+                        -MAX_5_3_1D_INPUT <= v <= MAX_5_3_1D_INPUT
+                            && #[trigger] strip@[dst_off as int + col] == v
+                    }
+                },
+            decreases sw - c,
+        ))]
+        while c < sw {
+            let v = plane[src_off + c];
+            if irreversible {
+                #[allow(
+                    clippy::manual_range_contains,
+                    reason = "Direct comparisons keep Verus invariants simple."
+                )]
+                if v < -MAX_9_7_1D_INPUT || v > MAX_9_7_1D_INPUT {
+                    return false;
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let out_b = if factor == K_LOW { 83_000_000i64 } else { 55_000_000i64 };
+                    crate::specs::fast_dwt_q16_mul_bound(v as i64, factor, MAX_9_7_1D_INPUT as i64, out_b);
+                    assert forall|row: int, col: int| #![trigger strip@[row * (sw as int) + col]]
+                        0 <= row < r && 0 <= col < sw implies row * (sw as int) + col != dst_off as int + c as int by {
+                        crate::specs::rowwise_index(row, col, sw as int);
+                        crate::specs::rowwise_index(r as int, c as int, sw as int);
+                    }
+                }
+                strip[dst_off + c] = ((i64::from(v) * factor + 32_768) >> 16) as i32;
+            } else {
+                #[allow(
+                    clippy::manual_range_contains,
+                    reason = "Direct comparisons keep Verus invariants simple."
+                )]
+                if v < -MAX_5_3_1D_INPUT || v > MAX_5_3_1D_INPUT {
+                    return false;
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert forall|row: int, col: int| #![trigger strip@[row * (sw as int) + col]]
+                        0 <= row < r && 0 <= col < sw implies row * (sw as int) + col != dst_off as int + c as int by {
+                        crate::specs::rowwise_index(row, col, sw as int);
+                        crate::specs::rowwise_index(r as int, c as int, sw as int);
+                    }
+                }
+                strip[dst_off + c] = v;
+            }
+            c += 1;
+        }
+        r += 1;
+    }
+    true
+}
+
+#[allow(clippy::too_many_arguments)]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(
+    requires
+        stride > 0,
+        sw > 0 && x0 + sw <= stride,
+        lh + hh >= 2 && lh + hh <= u32::MAX,
+        lh == if low_first { ((lh + hh) / 2 + (lh + hh) % 2) as int } else { ((lh + hh) / 2) as int },
+        ((lh + hh) as nat) * (stride as nat) <= old(plane).len(),
+        strip_l.len() == lh * sw,
+        strip_h.len() == hh * sw,
+    ensures
+        final(plane).len() == old(plane).len(),
+        forall|r: int, c: int|
+            0 <= r && 0 <= c < stride && (r * (stride as int) + c) < old(plane).len()
+                && (r >= lh + hh || c < x0 || c >= x0 + sw) ==>
+                #[trigger] final(plane)[r * (stride as int) + c] == old(plane)[r * (stride as int) + c],
+        forall|r: int, c: int| 0 <= r < lh + hh && 0 <= c < sw ==>
+            #[trigger] final(plane)[r * (stride as int) + (x0 as int + c)]
+                == if (r % 2 == 0) == low_first {
+                    strip_l@[(r / 2) * (sw as int) + c]
+                } else {
+                    strip_h@[(r / 2) * (sw as int) + c]
+                },
+))]
+#[inline]
+fn scatter_strip_rows(
+    plane: &mut [i32],
+    stride: usize,
+    x0: usize,
+    sw: usize,
+    lh: usize,
+    hh: usize,
+    low_first: bool,
+    strip_l: &[i32],
+    strip_h: &[i32],
+) {
+    let out_h = lh + hh;
+    let mut y = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            y <= out_h,
+            sw > 0 && x0 + sw <= stride,
+            lh + hh == out_h && out_h <= u32::MAX,
+            lh == if low_first { (out_h / 2 + out_h % 2) as int } else { (out_h / 2) as int },
+            (out_h as nat) * (stride as nat) <= plane.len(),
+            plane.len() == old(plane).len(),
+            strip_l.len() == lh * sw,
+            strip_h.len() == hh * sw,
+            forall|row: int, c: int|
+                0 <= row && 0 <= c < stride && (row * (stride as int) + c) < plane.len()
+                    && (row >= y || c < x0 || c >= x0 + sw) ==>
+                    plane@[row * (stride as int) + c] == #[trigger] old(plane)[row * (stride as int) + c],
+            forall|row: int, c: int| 0 <= row < y && 0 <= c < sw ==>
+                #[trigger] plane@[row * (stride as int) + (x0 as int + c)]
+                    == if (row % 2 == 0) == low_first {
+                        strip_l@[(row / 2) * (sw as int) + c]
+                    } else {
+                        strip_h@[(row / 2) * (sw as int) + c]
+                    },
+        decreases out_h - y,
+    ))]
+    while y < out_h {
+        let is_low = (y & 1 == 0) == low_first;
+        let hr = y >> 1;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert((y & 1usize == 0usize) == (y % 2 == 0)) by(bit_vector);
+            assert((y >> 1usize) == y / 2) by(bit_vector);
+            assert(y * stride + x0 + sw <= (y + 1) * stride && (y + 1) * stride <= out_h * stride) by(nonlinear_arith)
+                requires y < out_h, x0 + sw <= stride;
+            if is_low {
+                assert((hr + 1) * sw == hr * sw + sw && (hr + 1) * sw <= lh * sw) by(nonlinear_arith)
+                    requires hr < lh;
+            } else {
+                assert((hr + 1) * sw == hr * sw + sw && (hr + 1) * sw <= hh * sw) by(nonlinear_arith)
+                    requires hr < hh;
+            }
+        }
+        let src_row = if is_low {
+            &strip_l[hr * sw..(hr + 1) * sw]
+        } else {
+            &strip_h[hr * sw..(hr + 1) * sw]
+        };
+        let dst_off = y * stride + x0;
+        let mut c = 0_usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                c <= sw,
+                y < out_h && sw > 0 && x0 + sw <= stride,
+                lh + hh == out_h,
+                dst_off == y * stride + x0 && dst_off + sw <= plane.len(),
+                plane.len() == old(plane).len(),
+                src_row.len() == sw,
+                is_low == ((y % 2 == 0) == low_first) && hr == y / 2,
+                src_row@ == if is_low {
+                    strip_l@.subrange((hr * sw) as int, ((hr + 1) * sw) as int)
+                } else {
+                    strip_h@.subrange((hr * sw) as int, ((hr + 1) * sw) as int)
+                },
+                forall|row: int, col: int|
+                    0 <= row && 0 <= col < stride && (row * (stride as int) + col) < plane.len()
+                        && (row > y || c < sw && row == y && col >= x0 + c || c == sw && row == y && col >= x0 + sw || col < x0 || col >= x0 + sw) ==>
+                        plane@[row * (stride as int) + col] == #[trigger] old(plane)[row * (stride as int) + col],
+                forall|row: int, col: int| 0 <= row < y && 0 <= col < sw ==>
+                    #[trigger] plane@[row * (stride as int) + (x0 as int + col)]
+                        == if (row % 2 == 0) == low_first {
+                            strip_l@[(row / 2) * (sw as int) + col]
+                        } else {
+                            strip_h@[(row / 2) * (sw as int) + col]
+                        },
+                forall|col: int| 0 <= col < c ==>
+                    #[trigger] plane@[dst_off as int + col] == src_row@[col],
+            decreases sw - c,
+        ))]
+        while c < sw {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|row: int, col: int| #![trigger old(plane)[row * (stride as int) + col]]
+                    0 <= row && 0 <= col < stride && (row * (stride as int) + col) < plane.len()
+                        && !(row == y as int && col == (x0 + c) as int) implies
+                    row * (stride as int) + col != dst_off as int + c as int by {
+                    crate::specs::rowwise_index(row, col, stride as int);
+                    crate::specs::rowwise_index(y as int, (x0 + c) as int, stride as int);
+                }
+            }
+            plane[dst_off + c] = src_row[c];
+            c += 1;
+        }
+        y += 1;
     }
 }
 
@@ -1358,89 +1635,20 @@ fn dwt_vertical_strip_i32(
     strip_l: &mut [i32],
     strip_h: &mut [i32],
 ) -> bool {
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))]
     let out_h = lh + hh;
-    // Gather low rows 0..lh into strip_l (with scaling if 9/7).
-    let mut r = 0_usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            r <= lh,
-            sw > 0 && x0 + sw <= stride,
-            (out_h as nat) * (stride as nat) <= plane.len(),
-            lh + hh == out_h,
-            strip_l.len() == lh * sw,
-            plane@ == old(plane)@,
-            forall|row: int, c: int| 0 <= row < r && 0 <= c < sw ==> {
-                let v = plane@[row * (stride as int) + (x0 as int + c)];
-                if irreversible {
-                    -MAX_9_7_1D_INPUT <= v <= MAX_9_7_1D_INPUT
-                        && #[trigger] strip_l@[row * (sw as int) + c] == (((((v as i64) * K_LOW + 32768i64) as i64) >> 16i64) as i32)
-                } else {
-                    -MAX_5_3_1D_INPUT <= v <= MAX_5_3_1D_INPUT
-                        && #[trigger] strip_l@[row * (sw as int) + c] == v
-                }
-            },
-        decreases lh - r,
-    ))]
-    while r < lh {
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert((r + 1) * sw == r * sw + sw && (r + 1) * sw <= lh * sw
-                && r * stride + x0 + sw <= (r + 1) * stride && (r + 1) * stride <= out_h * stride) by(nonlinear_arith)
-                requires r < lh, lh <= out_h, x0 + sw <= stride;
-        }
-        let src_row = &plane[r * stride + x0..r * stride + x0 + sw];
-        let dst_row = &mut strip_l[r * sw..(r + 1) * sw];
-        let ok = if irreversible {
-            copy_scale_checked_9_7(src_row, dst_row, K_LOW)
-        } else {
-            copy_checked_i32(src_row, dst_row, MAX_5_3_1D_INPUT)
-        };
-        if !ok {
-            return false;
-        }
-        r += 1;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((lh as nat) * (stride as nat) <= (out_h as nat) * (stride as nat)
+            && (sw as nat) * (lh as nat) == (lh as nat) * (sw as nat)
+            && (sw as nat) * (hh as nat) == (hh as nat) * (sw as nat)) by(nonlinear_arith)
+            requires lh + hh == out_h;
     }
-    // Gather high rows lh..out_h into strip_h (with scaling if 9/7).
-    let mut r = 0_usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            r <= hh,
-            sw > 0 && x0 + sw <= stride,
-            (out_h as nat) * (stride as nat) <= plane.len(),
-            lh + hh == out_h,
-            strip_h.len() == hh * sw,
-            plane@ == old(plane)@,
-            forall|row: int, c: int| 0 <= row < r && 0 <= c < sw ==> {
-                let v = plane@[(lh as int + row) * (stride as int) + (x0 as int + c)];
-                if irreversible {
-                    -MAX_9_7_1D_INPUT <= v <= MAX_9_7_1D_INPUT
-                        && #[trigger] strip_h@[row * (sw as int) + c] == (((((v as i64) * K_HIGH + 32768i64) as i64) >> 16i64) as i32)
-                } else {
-                    -MAX_5_3_1D_INPUT <= v <= MAX_5_3_1D_INPUT
-                        && #[trigger] strip_h@[row * (sw as int) + c] == v
-                }
-            },
-        decreases hh - r,
-    ))]
-    while r < hh {
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert((r + 1) * sw == r * sw + sw && (r + 1) * sw <= hh * sw
-                && (lh + r) * stride + x0 + sw <= (lh + r + 1) * stride
-                && (lh + r + 1) * stride <= out_h * stride) by(nonlinear_arith)
-                requires r < hh, lh + hh == out_h, x0 + sw <= stride;
-        }
-        let src_row = &plane[(lh + r) * stride + x0..(lh + r) * stride + x0 + sw];
-        let dst_row = &mut strip_h[r * sw..(r + 1) * sw];
-        let ok = if irreversible {
-            copy_scale_checked_9_7(src_row, dst_row, K_HIGH)
-        } else {
-            copy_checked_i32(src_row, dst_row, MAX_5_3_1D_INPUT)
-        };
-        if !ok {
-            return false;
-        }
-        r += 1;
+    if !gather_strip_rows(plane, stride, 0, x0, lh, sw, irreversible, K_LOW, strip_l) {
+        return false;
+    }
+    if !gather_strip_rows(plane, stride, lh, x0, hh, sw, irreversible, K_HIGH, strip_h) {
+        return false;
     }
 
     #[cfg(verus_keep_ghost)]
@@ -1457,6 +1665,7 @@ fn dwt_vertical_strip_i32(
                 let row = i / (sw as int);
                 let c = i % (sw as int);
                 assert(row * (sw as int) + c == i);
+                let _ = strip_l@[row * (sw as int) + c];
                 let v = old(plane)[row * (stride as int) + (x0 as int + c)];
                 crate::specs::fast_dwt_q16_mul_bound(v as i64, K_LOW, MAX_9_7_1D_INPUT as i64, 83_000_000i64);
             }
@@ -1465,6 +1674,7 @@ fn dwt_vertical_strip_i32(
                 let row = i / (sw as int);
                 let c = i % (sw as int);
                 assert(row * (sw as int) + c == i);
+                let _ = strip_h@[row * (sw as int) + c];
                 let v = old(plane)[(lh as int + row) * (stride as int) + (x0 as int + c)];
                 crate::specs::fast_dwt_q16_mul_bound(v as i64, K_HIGH, MAX_9_7_1D_INPUT as i64, 55_000_000i64);
             }
@@ -1610,62 +1820,7 @@ fn dwt_vertical_strip_i32(
     }
 
     // Scatter strip_l and strip_h back into interleaved rows of plane[0..out_h, x0..x0+sw].
-    let mut y = 0_usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            y <= out_h,
-            sw > 0 && x0 + sw <= stride,
-            lh + hh == out_h,
-            lh == crate::specs::part1_low_count(out_h as u32, low_first) as nat,
-            (out_h as nat) * (stride as nat) <= plane.len(),
-            plane.len() == old(plane).len(),
-            strip_l.len() == lh * sw,
-            strip_h.len() == hh * sw,
-            forall|row: int, c: int|
-                0 <= row && 0 <= c < stride && (row * (stride as int) + c) < plane.len()
-                    && (row >= y || c < x0 || c >= x0 + sw) ==>
-                    plane@[row * (stride as int) + c] == #[trigger] old(plane)[row * (stride as int) + c],
-            forall|row: int, c: int| 0 <= row < y && 0 <= c < sw ==>
-                #[trigger] plane@[row * (stride as int) + (x0 as int + c)]
-                    == if (row % 2 == 0) == low_first {
-                        strip_l@[(row / 2) * (sw as int) + c]
-                    } else {
-                        strip_h@[(row / 2) * (sw as int) + c]
-                    },
-        decreases out_h - y,
-    ))]
-    while y < out_h {
-        let is_low = (y & 1 == 0) == low_first;
-        let hr = y >> 1;
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert((y & 1usize == 0usize) == (y % 2 == 0)) by(bit_vector);
-            assert((y >> 1usize) == y / 2) by(bit_vector);
-            assert(y * stride + x0 + sw <= (y + 1) * stride && (y + 1) * stride <= out_h * stride) by(nonlinear_arith)
-                requires y < out_h, x0 + sw <= stride;
-            if is_low {
-                assert((hr + 1) * sw == hr * sw + sw && (hr + 1) * sw <= lh * sw) by(nonlinear_arith)
-                    requires hr < lh;
-            } else {
-                assert((hr + 1) * sw == hr * sw + sw && (hr + 1) * sw <= hh * sw) by(nonlinear_arith)
-                    requires hr < hh;
-            }
-        }
-        let src_row = if is_low {
-            &strip_l[hr * sw..(hr + 1) * sw]
-        } else {
-            &strip_h[hr * sw..(hr + 1) * sw]
-        };
-        let dst_row = &mut plane[y * stride + x0..y * stride + x0 + sw];
-        dst_row.copy_from_slice(src_row);
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert forall|c: int| 0 <= c < sw implies dst_row@[c] == src_row@[c] by {
-                assert(vstd::pervasive::cloned::<i32>(src_row@[c], dst_row@[c]));
-            }
-        }
-        y += 1;
-    }
+    scatter_strip_rows(plane, stride, x0, sw, lh, hh, low_first, strip_l, strip_h);
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|c: int| 0 <= c < sw implies {
@@ -1694,6 +1849,303 @@ fn dwt_vertical_strip_i32(
         }
     }
     true
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(
+    requires
+        stride > 0,
+        out_w >= 4 && out_h >= 4 && out_w <= stride,
+        (out_h as nat) * (stride as nat) <= old(plane).len(),
+        lw == out_w / 2 + out_w % 2 && lh == out_h / 2 + out_h % 2,
+        forall|row: int, c: int| 0 <= row < lh && 0 <= c < lw ==>
+            -MAX_5_3_1D_INPUT <= #[trigger] old(plane)[row * (stride as int) + c] <= MAX_5_3_1D_INPUT,
+    ensures
+        final(plane).len() == old(plane).len(),
+        forall|row: int, c: int|
+            0 <= row && 0 <= c < stride && (row * (stride as int) + c) < old(plane).len()
+                && (row >= out_h || c >= out_w) ==>
+                #[trigger] final(plane)[row * (stride as int) + c] == old(plane)[row * (stride as int) + c],
+        forall|row: int, c: int| 0 <= row < lh && 0 <= c < out_w ==> {
+            let i = c / 2;
+            let a = old(plane)[row * (stride as int) + i];
+            let b = if i + 1 < lw { old(plane)[row * (stride as int) + i + 1] } else { a };
+            #[trigger] final(plane)[(2 * row) * (stride as int) + c]
+                == if c % 2 == 0 { a } else { (((a as int) + (b as int)) as i32) >> 1i32 }
+                && -MAX_5_3_1D_INPUT <= final(plane)[(2 * row) * (stride as int) + c] <= MAX_5_3_1D_INPUT
+        },
+))]
+#[inline]
+fn dwt_zero_detail_5_3_pass1(
+    plane: &mut [i32],
+    stride: usize,
+    lw: usize,
+    lh: usize,
+    out_w: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] out_h: usize,
+) {
+    let mut rem = lh;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            rem <= lh,
+            out_w >= 4 && out_h >= 4 && out_w <= stride,
+            lw == out_w / 2 + out_w % 2 && lh == out_h / 2 + out_h % 2,
+            (out_h as nat) * (stride as nat) <= plane.len(),
+            plane.len() == old(plane).len(),
+            forall|row: int, c: int| 0 <= row < lh && 0 <= c < lw ==>
+                -MAX_5_3_1D_INPUT <= #[trigger] old(plane)[row * (stride as int) + c] <= MAX_5_3_1D_INPUT,
+            forall|row: int, c: int| 0 <= row < rem && 0 <= c < lw ==>
+                plane@[row * (stride as int) + c] == #[trigger] old(plane)[row * (stride as int) + c],
+            forall|row: int, c: int|
+                0 <= row && 0 <= c < stride && (row * (stride as int) + c) < plane.len()
+                    && (row >= out_h || c >= out_w) ==>
+                    plane@[row * (stride as int) + c] == #[trigger] old(plane)[row * (stride as int) + c],
+            forall|row: int, c: int| rem <= row < lh && 0 <= c < out_w ==> {
+                let i = c / 2;
+                let a = old(plane)[row * (stride as int) + i];
+                let b = if i + 1 < lw { old(plane)[row * (stride as int) + i + 1] } else { a };
+                #[trigger] plane@[(2 * row) * (stride as int) + c]
+                    == if c % 2 == 0 { a } else { (((a as int) + (b as int)) as i32) >> 1i32 }
+                    && -MAX_5_3_1D_INPUT <= plane@[(2 * row) * (stride as int) + c] <= MAX_5_3_1D_INPUT
+            },
+        decreases rem,
+    ))]
+    while rem > 0 {
+        let row = rem - 1;
+        let dst_row = 2 * row;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(row * stride + lw <= (row + 1) * stride && (row + 1) * stride <= out_h * stride
+                && dst_row * stride + out_w <= (dst_row + 1) * stride && (dst_row + 1) * stride <= out_h * stride) by(nonlinear_arith)
+                requires row < lh, dst_row == 2 * row, dst_row < out_h, lw <= out_w, out_w <= stride;
+            assert(plane@[row * (stride as int) + (lw as int - 1)] == old(plane)[row * (stride as int) + (lw as int - 1)]);
+        }
+        let mut right = plane[row * stride + lw - 1];
+        let mut ci = lw;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                ci <= lw,
+                row == rem - 1 && dst_row == 2 * row && dst_row < out_h,
+                out_w >= 4 && out_h >= 4 && out_w <= stride,
+                lw == out_w / 2 + out_w % 2 && lh == out_h / 2 + out_h % 2,
+                (out_h as nat) * (stride as nat) <= plane.len(),
+                row * stride + lw <= plane.len() && dst_row * stride + out_w <= plane.len(),
+                plane.len() == old(plane).len(),
+                ci < lw ==> right == old(plane)[row * (stride as int) + ci],
+                ci == lw ==> right == old(plane)[row * (stride as int) + lw - 1],
+                forall|r2: int, c: int| 0 <= r2 < lh && 0 <= c < lw ==>
+                    -MAX_5_3_1D_INPUT <= #[trigger] old(plane)[r2 * (stride as int) + c] <= MAX_5_3_1D_INPUT,
+                forall|r2: int, c: int| 0 <= r2 < row && 0 <= c < lw ==>
+                    plane@[r2 * (stride as int) + c] == #[trigger] old(plane)[r2 * (stride as int) + c],
+                forall|c: int| 0 <= c < ci ==>
+                    plane@[row * (stride as int) + c] == #[trigger] old(plane)[row * (stride as int) + c],
+                forall|r2: int, c: int|
+                    0 <= r2 && 0 <= c < stride && (r2 * (stride as int) + c) < plane.len()
+                        && (r2 >= out_h || c >= out_w) ==>
+                        plane@[r2 * (stride as int) + c] == #[trigger] old(plane)[r2 * (stride as int) + c],
+                forall|r2: int, c: int| rem <= r2 < lh && 0 <= c < out_w ==> {
+                    let i = c / 2;
+                    let a = old(plane)[r2 * (stride as int) + i];
+                    let b = if i + 1 < lw { old(plane)[r2 * (stride as int) + i + 1] } else { a };
+                    #[trigger] plane@[(2 * r2) * (stride as int) + c]
+                        == if c % 2 == 0 { a } else { (((a as int) + (b as int)) as i32) >> 1i32 }
+                        && -MAX_5_3_1D_INPUT <= plane@[(2 * r2) * (stride as int) + c] <= MAX_5_3_1D_INPUT
+                },
+                forall|c: int| 2 * ci <= c < out_w ==> {
+                    let i = c / 2;
+                    let a = old(plane)[row * (stride as int) + i];
+                    let b = if i + 1 < lw { old(plane)[row * (stride as int) + i + 1] } else { a };
+                    #[trigger] plane@[dst_row * (stride as int) + c]
+                        == if c % 2 == 0 { a } else { (((a as int) + (b as int)) as i32) >> 1i32 }
+                        && -MAX_5_3_1D_INPUT <= plane@[dst_row * (stride as int) + c] <= MAX_5_3_1D_INPUT
+                },
+            decreases ci,
+        ))]
+        while ci > 0 {
+            let idx = ci - 1;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(plane@[row * (stride as int) + idx as int] == old(plane)[row * (stride as int) + idx as int]);
+            }
+            let a = plane[row * stride + idx];
+            let avg = (a + right) >> 1;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let sum = (a as int + right as int) as i32;
+                assert(-MAX_5_3_1D_INPUT <= (sum >> 1i32) <= MAX_5_3_1D_INPUT) by(bit_vector)
+                    requires -268_435_456i32 <= sum <= 268_435_456i32;
+                assert forall|r2: int, c: int| #![trigger old(plane)[r2 * (stride as int) + c]]
+                    0 <= r2 < row && 0 <= c < lw implies
+                    r2 * (stride as int) + c < dst_row * (stride as int) + 2 * (idx as int) by {
+                    assert(r2 * (stride as int) + c < dst_row * (stride as int)) by(nonlinear_arith)
+                        requires 0 <= r2 < row, dst_row == 2 * row, 0 <= c < lw, lw <= stride;
+                }
+                assert forall|c: int| #![trigger old(plane)[row * (stride as int) + c]]
+                    0 <= c < idx as int implies
+                    row * (stride as int) + c < dst_row * (stride as int) + 2 * (idx as int) by {
+                    assert(row * (stride as int) + c < dst_row * (stride as int) + 2 * (idx as int)) by(nonlinear_arith)
+                        requires dst_row == 2 * row, 0 <= c < idx as int, stride > 0;
+                }
+                assert forall|r2: int, c: int| #![trigger old(plane)[r2 * (stride as int) + c]]
+                    0 <= r2 && 0 <= c < stride && (r2 * (stride as int) + c) < plane.len()
+                        && (r2 >= out_h || c >= out_w) implies
+                    r2 * (stride as int) + c != dst_row * (stride as int) + 2 * (idx as int)
+                        && (2 * idx + 1 < out_w ==> r2 * (stride as int) + c != dst_row * (stride as int) + 2 * (idx as int) + 1) by {
+                    crate::specs::rowwise_index(r2, c, stride as int);
+                    crate::specs::rowwise_index(dst_row as int, 2 * (idx as int), stride as int);
+                    if 2 * idx + 1 < out_w {
+                        crate::specs::rowwise_index(dst_row as int, 2 * (idx as int) + 1, stride as int);
+                    }
+                }
+                assert forall|r2: int, c: int| #![trigger plane@[(2 * r2) * (stride as int) + c]]
+                    rem <= r2 < lh && 0 <= c < out_w implies
+                    (2 * r2) * (stride as int) + c > dst_row * (stride as int) + 2 * (idx as int) + 1 by {
+                    assert((2 * r2) * (stride as int) + c >= (dst_row as int + 2) * (stride as int)) by(nonlinear_arith)
+                        requires r2 >= rem, dst_row == 2 * (rem - 1), c >= 0, stride > 0;
+                    assert(dst_row * (stride as int) + 2 * (idx as int) + 1 < (dst_row as int + 1) * (stride as int)) by(nonlinear_arith)
+                        requires 2 * (idx as int) < out_w, out_w <= stride;
+                }
+            }
+            if 2 * idx + 1 < out_w {
+                plane[dst_row * stride + 2 * idx + 1] = avg;
+            }
+            plane[dst_row * stride + 2 * idx] = a;
+            right = a;
+            ci = idx;
+        }
+        rem = row;
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(
+    requires
+        stride > 0,
+        out_w >= 4 && out_h >= 4 && out_w <= stride,
+        (out_h as nat) * (stride as nat) <= old(plane).len(),
+        lh == out_h / 2 + out_h % 2,
+        forall|row: int, c: int| 0 <= row < lh && 0 <= c < out_w ==>
+            -MAX_5_3_1D_INPUT <= #[trigger] old(plane)[(2 * row) * (stride as int) + c] <= MAX_5_3_1D_INPUT,
+    ensures
+        final(plane).len() == old(plane).len(),
+        forall|row: int, c: int|
+            0 <= row && 0 <= c < stride && (row * (stride as int) + c) < old(plane).len()
+                && (row >= out_h || c >= out_w) ==>
+                #[trigger] final(plane)[row * (stride as int) + c] == old(plane)[row * (stride as int) + c],
+        forall|row: int, c: int| 0 <= row < lh && 0 <= c < out_w ==>
+            #[trigger] final(plane)[(2 * row) * (stride as int) + c] == old(plane)[(2 * row) * (stride as int) + c],
+        forall|row: int, c: int| 0 <= row < out_h - lh && 0 <= c < out_w ==> {
+            let a = old(plane)[(2 * row) * (stride as int) + c];
+            let b = if 2 * row + 2 < out_h { old(plane)[(2 * row + 2) * (stride as int) + c] } else { a };
+            #[trigger] final(plane)[(2 * row + 1) * (stride as int) + c] == (((a as int) + (b as int)) as i32) >> 1i32
+        },
+))]
+#[inline]
+fn dwt_zero_detail_5_3_pass2(
+    plane: &mut [i32],
+    stride: usize,
+    lh: usize,
+    out_w: usize,
+    out_h: usize,
+) {
+    let hh = out_h - lh;
+    let mut r = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            r <= hh,
+            out_w >= 4 && out_h >= 4 && out_w <= stride,
+            lh == out_h / 2 + out_h % 2 && hh == out_h - lh,
+            (out_h as nat) * (stride as nat) <= plane.len(),
+            plane.len() == old(plane).len(),
+            forall|row: int, c: int| 0 <= row < lh && 0 <= c < out_w ==>
+                -MAX_5_3_1D_INPUT <= #[trigger] old(plane)[(2 * row) * (stride as int) + c] <= MAX_5_3_1D_INPUT,
+            forall|row: int, c: int|
+                0 <= row && 0 <= c < stride && (row * (stride as int) + c) < plane.len()
+                    && (row >= out_h || c >= out_w) ==>
+                    plane@[row * (stride as int) + c] == #[trigger] old(plane)[row * (stride as int) + c],
+            forall|row: int, c: int| 0 <= row < lh && 0 <= c < out_w ==>
+                plane@[(2 * row) * (stride as int) + c] == #[trigger] old(plane)[(2 * row) * (stride as int) + c],
+            forall|row: int, c: int| 0 <= row < r && 0 <= c < out_w ==> {
+                let a = old(plane)[(2 * row) * (stride as int) + c];
+                let b = if 2 * row + 2 < out_h { old(plane)[(2 * row + 2) * (stride as int) + c] } else { a };
+                #[trigger] plane@[(2 * row + 1) * (stride as int) + c] == (((a as int) + (b as int)) as i32) >> 1i32
+            },
+        decreases hh - r,
+    ))]
+    while r < hh {
+        let top = 2 * r;
+        let bot = if 2 * r + 2 < out_h { 2 * r + 2 } else { top };
+        let dst = 2 * r + 1;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(top * stride + out_w <= out_h * stride
+                && bot * stride + out_w <= out_h * stride
+                && dst * stride + out_w <= out_h * stride) by(nonlinear_arith)
+                requires top < out_h, bot < out_h, dst < out_h, out_w <= stride;
+        }
+        let mut c = 0_usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                c <= out_w,
+                r < hh && out_w >= 4 && out_h >= 4 && out_w <= stride,
+                lh == out_h / 2 + out_h % 2 && hh == out_h - lh,
+                top == 2 * r && dst == 2 * r + 1 && dst < out_h
+                    && bot == if 2 * r + 2 < out_h { 2 * r + 2 } else { 2 * r },
+                top * stride + out_w <= plane.len() && bot * stride + out_w <= plane.len() && dst * stride + out_w <= plane.len(),
+                plane.len() == old(plane).len(),
+                forall|row: int, col: int| 0 <= row < lh && 0 <= col < out_w ==>
+                    -MAX_5_3_1D_INPUT <= #[trigger] old(plane)[(2 * row) * (stride as int) + col] <= MAX_5_3_1D_INPUT,
+                forall|row: int, col: int|
+                    0 <= row && 0 <= col < stride && (row * (stride as int) + col) < plane.len()
+                        && (row >= out_h || col >= out_w) ==>
+                        plane@[row * (stride as int) + col] == #[trigger] old(plane)[row * (stride as int) + col],
+                forall|row: int, col: int| 0 <= row < lh && 0 <= col < out_w ==>
+                    plane@[(2 * row) * (stride as int) + col] == #[trigger] old(plane)[(2 * row) * (stride as int) + col],
+                forall|row: int, col: int| 0 <= row < r && 0 <= col < out_w ==> {
+                    let a = old(plane)[(2 * row) * (stride as int) + col];
+                    let b = if 2 * row + 2 < out_h { old(plane)[(2 * row + 2) * (stride as int) + col] } else { a };
+                    #[trigger] plane@[(2 * row + 1) * (stride as int) + col] == (((a as int) + (b as int)) as i32) >> 1i32
+                },
+                forall|col: int| 0 <= col < c ==> {
+                    let a = old(plane)[top * (stride as int) + col];
+                    let b = old(plane)[bot * (stride as int) + col];
+                    #[trigger] plane@[dst * (stride as int) + col] == (((a as int) + (b as int)) as i32) >> 1i32
+                },
+            decreases out_w - c,
+        ))]
+        while c < out_w {
+            let a = plane[top * stride + c];
+            let b = plane[bot * stride + c];
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let top_r = r as int;
+                let bot_r = if 2 * r + 2 < out_h { r as int + 1 } else { r as int };
+                assert(0 <= top_r < lh && 0 <= bot_r < lh);
+                assert(plane@[(2 * top_r) * (stride as int) + c as int] == old(plane)[(2 * top_r) * (stride as int) + c as int]
+                    && plane@[(2 * bot_r) * (stride as int) + c as int] == old(plane)[(2 * bot_r) * (stride as int) + c as int]);
+                assert forall|row: int, col: int| #![trigger old(plane)[row * (stride as int) + col]]
+                    0 <= row && 0 <= col < stride && (row * (stride as int) + col) < plane.len()
+                        && (row >= out_h || col >= out_w) implies
+                    row * (stride as int) + col != (dst * stride + c) as int by {
+                    crate::specs::rowwise_index(row, col, stride as int);
+                    crate::specs::rowwise_index(dst as int, c as int, stride as int);
+                }
+                assert forall|row: int, col: int| #![trigger old(plane)[(2 * row) * (stride as int) + col]]
+                    0 <= row < lh && 0 <= col < out_w implies
+                    (2 * row) * (stride as int) + col != (dst * stride + c) as int by {
+                    crate::specs::rowwise_index(2 * row, col, stride as int);
+                    crate::specs::rowwise_index(dst as int, c as int, stride as int);
+                }
+                assert forall|row: int, col: int| #![trigger plane@[(2 * row + 1) * (stride as int) + col]]
+                    0 <= row < r && 0 <= col < out_w implies
+                    (2 * row + 1) * (stride as int) + col != (dst * stride + c) as int by {
+                    crate::specs::rowwise_index(2 * row + 1, col, stride as int);
+                    crate::specs::rowwise_index(dst as int, c as int, stride as int);
+                }
+            }
+            plane[dst * stride + c] = (a + b) >> 1;
+            c += 1;
+        }
+        r += 1;
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1744,6 +2196,7 @@ fn dwt_zero_detail_5_3_in_place_i32(
             lw <= out_w && out_w <= stride,
             (out_h as nat) * (stride as nat) <= plane.len(),
             lh <= out_h,
+            plane@ == old(plane)@,
             forall|row: int, c: int| 0 <= row < r && 0 <= c < lw ==>
                 -MAX_5_3_1D_INPUT <= #[trigger] plane@[row * (stride as int) + c] <= MAX_5_3_1D_INPUT,
         decreases lh - r,
@@ -1759,6 +2212,7 @@ fn dwt_zero_detail_5_3_in_place_i32(
             invariant
                 c <= lw,
                 r * stride + lw <= plane.len(),
+                plane@ == old(plane)@,
                 forall|k: int| 0 <= k < c ==>
                     -MAX_5_3_1D_INPUT <= #[trigger] plane@[(r * stride) as int + k] <= MAX_5_3_1D_INPUT,
             decreases lw - c,
@@ -1777,201 +2231,10 @@ fn dwt_zero_detail_5_3_in_place_i32(
         r += 1;
     }
 
-    // Pass 1: horizontally 2x upsample LL rows from bottom (r = lh - 1) to top (r = 0) into even rows 2*r.
-    let mut rem = lh;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            rem <= lh,
-            out_w >= 4 && out_h >= 4 && out_w <= stride,
-            lw == out_w / 2 + out_w % 2 && lh == out_h / 2 + out_h % 2,
-            (out_h as nat) * (stride as nat) <= plane.len(),
-            plane.len() == old(plane).len(),
-            forall|row: int, c: int| 0 <= row < lh && 0 <= c < lw ==>
-                -MAX_5_3_1D_INPUT <= #[trigger] old(plane)[row * (stride as int) + c] <= MAX_5_3_1D_INPUT,
-            // Rows < rem still hold original LL values in 0..lw.
-            forall|row: int, c: int| 0 <= row < rem && 0 <= c < lw ==>
-                #[trigger] plane@[row * (stride as int) + c] == old(plane)[row * (stride as int) + c],
-            // Outside [0..out_h, 0..out_w) untouched.
-            forall|row: int, c: int|
-                0 <= row && 0 <= c < stride && (row * (stride as int) + c) < plane.len()
-                    && (row >= out_h || c >= out_w) ==>
-                    plane@[row * (stride as int) + c] == #[trigger] old(plane)[row * (stride as int) + c],
-            // Even rows 2*row for rem <= row < lh hold exact 1D upsampled LL row.
-            forall|row: int, c: int| rem <= row < lh && 0 <= c < out_w ==> {
-                let i = c / 2;
-                let a = old(plane)[row * (stride as int) + i];
-                let b = if i + 1 < lw { old(plane)[row * (stride as int) + i + 1] } else { a };
-                #[trigger] plane@[(2 * row) * (stride as int) + c]
-                    == if c % 2 == 0 { a } else { (((a as int) + (b as int)) as i32) >> 1i32 }
-                    && -MAX_5_3_1D_INPUT <= plane@[(2 * row) * (stride as int) + c] <= MAX_5_3_1D_INPUT
-            },
-        decreases rem,
-    ))]
-    while rem > 0 {
-        let row = rem - 1;
-        let dst_row = 2 * row;
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(row * stride + lw <= (row + 1) * stride && (row + 1) * stride <= out_h * stride
-                && dst_row * stride + out_w <= (dst_row + 1) * stride && (dst_row + 1) * stride <= out_h * stride) by(nonlinear_arith)
-                requires row < lh, dst_row == 2 * row, dst_row < out_h, lw <= out_w, out_w <= stride;
-            assert(plane@[row * (stride as int) + (lw as int - 1)] == old(plane)[row * (stride as int) + (lw as int - 1)]);
-        }
-        let mut right = plane[row * stride + lw - 1];
-        let mut ci = lw;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant
-                ci <= lw,
-                row == rem - 1 && dst_row == 2 * row && dst_row < out_h,
-                out_w >= 4 && out_h >= 4 && out_w <= stride,
-                lw == out_w / 2 + out_w % 2 && lh == out_h / 2 + out_h % 2,
-                (out_h as nat) * (stride as nat) <= plane.len(),
-                row * stride + lw <= plane.len() && dst_row * stride + out_w <= plane.len(),
-                plane.len() == old(plane).len(),
-                ci < lw ==> right == old(plane)[row * (stride as int) + ci],
-                ci == lw ==> right == old(plane)[row * (stride as int) + lw - 1],
-                forall|r2: int, c: int| 0 <= r2 < lh && 0 <= c < lw ==>
-                    -MAX_5_3_1D_INPUT <= #[trigger] old(plane)[r2 * (stride as int) + c] <= MAX_5_3_1D_INPUT,
-                forall|r2: int, c: int| 0 <= r2 < row && 0 <= c < lw ==>
-                    #[trigger] plane@[r2 * (stride as int) + c] == old(plane)[r2 * (stride as int) + c],
-                forall|c: int| 0 <= c < ci ==>
-                    #[trigger] plane@[row * (stride as int) + c] == old(plane)[row * (stride as int) + c],
-                forall|r2: int, c: int|
-                    0 <= r2 && 0 <= c < stride && (r2 * (stride as int) + c) < plane.len()
-                        && (r2 >= out_h || c >= out_w) ==>
-                        plane@[r2 * (stride as int) + c] == #[trigger] old(plane)[r2 * (stride as int) + c],
-                forall|r2: int, c: int| rem <= r2 < lh && 0 <= c < out_w ==> {
-                    let i = c / 2;
-                    let a = old(plane)[r2 * (stride as int) + i];
-                    let b = if i + 1 < lw { old(plane)[r2 * (stride as int) + i + 1] } else { a };
-                    #[trigger] plane@[(2 * r2) * (stride as int) + c]
-                        == if c % 2 == 0 { a } else { (((a as int) + (b as int)) as i32) >> 1i32 }
-                        && -MAX_5_3_1D_INPUT <= plane@[(2 * r2) * (stride as int) + c] <= MAX_5_3_1D_INPUT
-                },
-                forall|c: int| 2 * ci <= c < out_w ==> {
-                    let i = c / 2;
-                    let a = old(plane)[row * (stride as int) + i];
-                    let b = if i + 1 < lw { old(plane)[row * (stride as int) + i + 1] } else { a };
-                    #[trigger] plane@[dst_row * (stride as int) + c]
-                        == if c % 2 == 0 { a } else { (((a as int) + (b as int)) as i32) >> 1i32 }
-                        && -MAX_5_3_1D_INPUT <= plane@[dst_row * (stride as int) + c] <= MAX_5_3_1D_INPUT
-                },
-            decreases ci,
-        ))]
-        while ci > 0 {
-            let idx = ci - 1;
-            let a = plane[row * stride + idx];
-            let avg = (a + right) >> 1;
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                let sum = (a as int + right as int) as i32;
-                assert(-MAX_5_3_1D_INPUT <= (sum >> 1i32) <= MAX_5_3_1D_INPUT) by(bit_vector)
-                    requires -268_435_456i32 <= sum <= 268_435_456i32;
-            }
-            if 2 * idx + 1 < out_w {
-                plane[dst_row * stride + 2 * idx + 1] = avg;
-            }
-            plane[dst_row * stride + 2 * idx] = a;
-            right = a;
-            ci = idx;
-        }
-        rem = row;
-    }
-
-    // Pass 2: fill odd rows 2*r + 1 as average of even rows 2*r and min(2*r+2, 2*r).
+    dwt_zero_detail_5_3_pass1(plane, stride, lw, lh, out_w, out_h);
+    dwt_zero_detail_5_3_pass2(plane, stride, lh, out_w, out_h);
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))]
     let hh = out_h - lh;
-    let mut r = 0_usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            r <= hh,
-            out_w >= 4 && out_h >= 4 && out_w <= stride,
-            lw == out_w / 2 + out_w % 2 && lh == out_h / 2 + out_h % 2 && hh == out_h - lh,
-            (out_h as nat) * (stride as nat) <= plane.len(),
-            plane.len() == old(plane).len(),
-            forall|row: int, c: int|
-                0 <= row && 0 <= c < stride && (row * (stride as int) + c) < plane.len()
-                    && (row >= out_h || c >= out_w) ==>
-                    plane@[row * (stride as int) + c] == #[trigger] old(plane)[row * (stride as int) + c],
-            forall|row: int, c: int| 0 <= row < lh && 0 <= c < out_w ==> {
-                let i = c / 2;
-                let a = old(plane)[row * (stride as int) + i];
-                let b = if i + 1 < lw { old(plane)[row * (stride as int) + i + 1] } else { a };
-                #[trigger] plane@[(2 * row) * (stride as int) + c]
-                    == if c % 2 == 0 { a } else { (((a as int) + (b as int)) as i32) >> 1i32 }
-                    && -MAX_5_3_1D_INPUT <= plane@[(2 * row) * (stride as int) + c] <= MAX_5_3_1D_INPUT
-            },
-            forall|row: int, c: int| 0 <= row < r && 0 <= c < out_w ==> {
-                let a = plane@[(2 * row) * (stride as int) + c];
-                let b = if 2 * row + 2 < out_h { plane@[(2 * row + 2) * (stride as int) + c] } else { a };
-                #[trigger] plane@[(2 * row + 1) * (stride as int) + c] == (((a as int) + (b as int)) as i32) >> 1i32
-            },
-        decreases hh - r,
-    ))]
-    while r < hh {
-        let top = 2 * r;
-        let bot = if 2 * r + 2 < out_h { 2 * r + 2 } else { top };
-        let dst = 2 * r + 1;
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(top * stride + out_w <= out_h * stride
-                && bot * stride + out_w <= out_h * stride
-                && dst * stride + out_w <= out_h * stride) by(nonlinear_arith)
-                requires top < out_h, bot < out_h, dst < out_h, out_w <= stride;
-        }
-        let mut c = 0_usize;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant
-                c <= out_w,
-                top == 2 * r && dst == 2 * r + 1 && bot == if 2 * r + 2 < out_h { 2 * r + 2 } else { 2 * r },
-                top * stride + out_w <= plane.len() && bot * stride + out_w <= plane.len() && dst * stride + out_w <= plane.len(),
-                plane.len() == old(plane).len(),
-                forall|row: int, col: int|
-                    0 <= row && 0 <= col < stride && (row * (stride as int) + col) < plane.len()
-                        && (row >= out_h || col >= out_w) ==>
-                        plane@[row * (stride as int) + col] == #[trigger] old(plane)[row * (stride as int) + col],
-                forall|row: int, col: int| 0 <= row < lh && 0 <= col < out_w ==> {
-                    let i = col / 2;
-                    let a = old(plane)[row * (stride as int) + i];
-                    let b = if i + 1 < lw { old(plane)[row * (stride as int) + i + 1] } else { a };
-                    #[trigger] plane@[(2 * row) * (stride as int) + col]
-                        == if col % 2 == 0 { a } else { (((a as int) + (b as int)) as i32) >> 1i32 }
-                        && -MAX_5_3_1D_INPUT <= plane@[(2 * row) * (stride as int) + col] <= MAX_5_3_1D_INPUT
-                },
-                forall|row: int, col: int| 0 <= row < r && 0 <= col < out_w ==> {
-                    let a = plane@[(2 * row) * (stride as int) + col];
-                    let b = if 2 * row + 2 < out_h { plane@[(2 * row + 2) * (stride as int) + col] } else { a };
-                    #[trigger] plane@[(2 * row + 1) * (stride as int) + col] == (((a as int) + (b as int)) as i32) >> 1i32
-                },
-                forall|col: int| 0 <= col < c ==> {
-                    let a = plane@[top * (stride as int) + col];
-                    let b = plane@[bot * (stride as int) + col];
-                    #[trigger] plane@[dst * (stride as int) + col] == (((a as int) + (b as int)) as i32) >> 1i32
-                },
-            decreases out_w - c,
-        ))]
-        while c < out_w {
-            let a = plane[top * stride + c];
-            let b = plane[bot * stride + c];
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                let top_r = r as int;
-                let bot_r = if 2 * r + 2 < out_h { r as int + 1 } else { r as int };
-                assert(plane@[(2 * top_r) * (stride as int) + c as int] == a
-                    && plane@[(2 * bot_r) * (stride as int) + c as int] == b);
-                assert forall|row: int, col: int| #![trigger old(plane)[row * (stride as int) + col]]
-                    0 <= row && 0 <= col < stride && (row * (stride as int) + col) < plane.len()
-                        && (row >= out_h || col >= out_w) implies
-                    row * (stride as int) + col != (dst * stride + c) as int by {
-                    assert(row * (stride as int) + col != (dst * stride + c) as int) by(nonlinear_arith)
-                        requires 0 <= row, 0 <= col < stride, dst < out_h, 0 <= c < out_w, out_w <= stride,
-                            row >= out_h || col >= out_w;
-                }
-            }
-            plane[dst * stride + c] = (a + b) >> 1;
-            c += 1;
-        }
-        r += 1;
-    }
 
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -2607,7 +2870,7 @@ pub(crate) fn inverse_level_in_place_i32(
                     assert(crate::specs::fast_dwt_i32_col(plane@, stride as nat, 0, out_h as nat, x)
                         =~= crate::specs::fast_dwt_i32_col(before_strip, stride as nat, 0, out_h as nat, x)) by {
                         assert forall|r: int| 0 <= r < out_h implies
-                            plane@[r * (stride as int) + x] == before_strip[r * (stride as int) + x] by {
+                            #[trigger] plane@[r * (stride as int) + x] == before_strip[r * (stride as int) + x] by {
                             assert(r * (stride as int) + x < (out_h as int) * (stride as int)) by(nonlinear_arith)
                                 requires 0 <= r < out_h, 0 <= x < stride;
                         }
@@ -2619,7 +2882,7 @@ pub(crate) fn inverse_level_in_place_i32(
                     assert(crate::specs::fast_dwt_i32_col(before_strip, stride as nat, 0, lh as nat, x)
                         =~= crate::specs::fast_dwt_i32_col(after_h, stride as nat, 0, lh as nat, x)) by {
                         assert forall|r: int| 0 <= r < lh implies
-                            before_strip[r * (stride as int) + x] == after_h[r * (stride as int) + x] by {
+                            before_strip[r * (stride as int) + x] == #[trigger] after_h[r * (stride as int) + x] by {
                             assert(r * (stride as int) + x < (out_h as int) * (stride as int)) by(nonlinear_arith)
                                 requires 0 <= r < lh, lh <= out_h, 0 <= x < stride;
                         }
@@ -2627,7 +2890,7 @@ pub(crate) fn inverse_level_in_place_i32(
                     assert(crate::specs::fast_dwt_i32_col(before_strip, stride as nat, lh as nat, hh as nat, x)
                         =~= crate::specs::fast_dwt_i32_col(after_h, stride as nat, lh as nat, hh as nat, x)) by {
                         assert forall|r: int| 0 <= r < hh implies
-                            before_strip[(lh as int + r) * (stride as int) + x] == after_h[(lh as int + r) * (stride as int) + x] by {
+                            before_strip[(lh as int + r) * (stride as int) + x] == #[trigger] after_h[(lh as int + r) * (stride as int) + x] by {
                             assert((lh as int + r) * (stride as int) + x < (out_h as int) * (stride as int)) by(nonlinear_arith)
                                 requires 0 <= r < hh, lh + hh == out_h, 0 <= x < stride;
                         }
