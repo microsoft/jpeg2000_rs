@@ -354,6 +354,17 @@ pub(crate) fn with_refusal<T>(after: usize, operation: impl FnOnce() -> T) -> T 
     operation()
 }
 
+pub(crate) fn refusal_active() -> bool {
+    #[cfg(all(test, not(verus_keep_ghost)))]
+    {
+        REFUSAL.with(|remaining| remaining.get().is_some())
+    }
+    #[cfg(any(not(test), verus_keep_ghost))]
+    {
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

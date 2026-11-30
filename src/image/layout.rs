@@ -203,6 +203,27 @@ impl TypedImage {
             None => Err(invalid_image()),
         }
     }
+
+    #[cfg_attr(
+        verus_keep_ghost,
+        verus_spec(parts =>
+            ensures
+                parts.0 == typed_image_geometry(&self).0,
+                parts.1 == typed_image_geometry(&self).1,
+                parts.2 == typed_image_geometry(&self).2,
+                parts.3 == typed_image_geometry(&self).3,
+                parts.4@ == typed_image_components(&self),
+        )
+    )]
+    pub(crate) fn into_parts(self) -> (u32, u32, u32, u32, Vec<TypedComponent>) {
+        (
+            self.width,
+            self.height,
+            self.x_origin,
+            self.y_origin,
+            self.components,
+        )
+    }
 }
 
 #[cfg_attr(
