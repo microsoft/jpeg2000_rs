@@ -1911,7 +1911,7 @@ pub(crate) fn decode_compact_ht_cleanup_scratch(
                 if prev_column + 1 < quads_per_row {
                     vstd::arithmetic::div_mod::lemma_small_mod((prev_column + 1) as nat, q);
                 } else {
-                    vstd::arithmetic::div_mod::lemma_mod_self_0(q);
+                    vstd::arithmetic::div_mod::lemma_mod_self_0(q as int);
                 }
             }
         }

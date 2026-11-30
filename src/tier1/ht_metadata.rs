@@ -733,6 +733,23 @@ pub(super) fn decode_ht_cleanup_segment_metadata(
     })
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    spec fn ht_metadata_row_slice_view(
+        readers: &HtCleanupReaders<'_>,
+        quads: &Vec<HtQuadMetadata>,
+        previous_patterns: Seq<u8>,
+        significant_samples: u16,
+    ) -> crate::specs::HtMetadataRowState {
+        crate::specs::HtMetadataRowState {
+            readers: ht_cleanup_readers_view(readers),
+            quads: quads@,
+            previous: previous_patterns,
+            significant: significant_samples,
+        }
+    }
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "The reusable metadata row helper mirrors decode_ht_metadata_row without per-row allocation."
@@ -748,9 +765,9 @@ pub(super) fn decode_ht_cleanup_segment_metadata(
             final(previous_patterns).len() == quads_per_row,
             final(current_patterns).len() == quads_per_row,
             result ==> crate::specs::ht_metadata_row(
-                ht_metadata_row_view(old(readers), old(quads), old(previous_patterns), *old(significant_samples)),
+                ht_metadata_row_slice_view(old(readers), old(quads), old(previous_patterns)@, *old(significant_samples)),
                 quad_row as nat, width, height, maximum_u,
-            ) == (Ok::<(), DecodeError>(()), ht_metadata_row_view(final(readers), final(quads), final(previous_patterns), *final(significant_samples))),
+            ) == (Ok::<(), DecodeError>(()), ht_metadata_row_slice_view(final(readers), final(quads), final(previous_patterns)@, *final(significant_samples))),
     )
 )]
 fn decode_ht_metadata_row_into(
@@ -767,7 +784,7 @@ fn decode_ht_metadata_row_into(
 ) -> bool {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
-        let ghost start = ht_metadata_row_view(readers, quads, previous_patterns, *significant_samples);
+        let ghost start = ht_metadata_row_slice_view(readers, quads, previous_patterns@, *significant_samples);
         let ghost start_pair = crate::specs::ht_metadata_row_initial(start);
     }
     let initial = quad_row == 0;
@@ -803,7 +820,7 @@ fn decode_ht_metadata_row_into(
                 pair / 2 <= (quads_per_row + 1) / 2,
                 current_patterns.len() == quads_per_row,
                 previous_patterns.len() == quads_per_row,
-                start == ht_metadata_row_view(old(readers), old(quads), old(previous_patterns), *old(significant_samples)),
+                start == ht_metadata_row_slice_view(old(readers), old(quads), old(previous_patterns)@, *old(significant_samples)),
                 start.previous == previous_patterns@, start.previous.len() == quads_per_row,
                 start_pair == crate::specs::ht_metadata_row_initial(start),
                 initial == (quad_row == 0),
