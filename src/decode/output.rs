@@ -717,6 +717,7 @@ pub(super) fn apply_jp2_output(
                 verus_keep_ghost,
                 verus_spec(
                     invariant component_index <= component_count,
+                    decoded_view == crate::image::typed_image_value_view(decoded),
                     context==(crate::specs::Part2OutputStorageContext {
                         image:decoded_view,header:raw_header,
                         components:crate::limits::resource_component_limit(limits),maximum:crate::limits::resource_decoded_bytes_limit(limits),
@@ -858,6 +859,7 @@ pub(super) fn apply_jp2_output(
         verus_keep_ghost,
         verus_spec(
             invariant definition_index <= header.channel_definition_records.len(),
+            decoded_view == crate::image::typed_image_value_view(decoded),
             context==(crate::specs::Part2OutputStorageContext {
                 image:decoded_view,header:raw_header,
                 components:crate::limits::resource_component_limit(limits),maximum:crate::limits::resource_decoded_bytes_limit(limits),
