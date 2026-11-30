@@ -274,6 +274,16 @@ pub(crate) fn decode_tile_parts_at(
     let metadata = metadata_result?;
     #[cfg(verus_keep_ghost)]
     proof! { reveal(tile_decode_metadata_view); }
+    let prepared = if super::private_legacy::eligible(size, tile, parts, profile, discard) {
+        match super::private_legacy::try_decode(
+            size, tile, parts, profile, discard, &metadata, limits, prepared, initial, mct_work,
+        ) {
+            Ok(decoded) => return Ok(decoded),
+            Err(restored) => restored,
+        }
+    } else {
+        prepared
+    };
     if super::private_ht::eligible(size, tile, parts, profile, discard) {
         #[cfg(verus_keep_ghost)]
         proof_decl! {
@@ -301,16 +311,6 @@ pub(crate) fn decode_tile_parts_at(
         proof! {crate::specs::private_standard_image_tile_observed(context,decoded_layout_tile_outcome(result));}
         return result;
     }
-    let prepared = if super::private_legacy::eligible(size, tile, parts, profile, discard) {
-        match super::private_legacy::try_decode(
-            size, tile, parts, profile, discard, &metadata, limits, prepared, initial, mct_work,
-        ) {
-            Ok(decoded) => return Ok(decoded),
-            Err(restored) => restored,
-        }
-    } else {
-        prepared
-    };
     let first = metadata.first;
     let maximum_resolution_counts = match discard {
         None => None,

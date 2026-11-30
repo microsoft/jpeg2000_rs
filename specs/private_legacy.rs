@@ -13,6 +13,15 @@ pub(crate) open spec fn private_legacy_style_ok(style: crate::tier1::Tier1Coding
         && !style.predictable_termination
 }
 
+pub(crate) open spec fn private_ht_style_ok(style: crate::tier1::Tier1CodingStyle) -> bool {
+    matches!(style.block_coding, crate::tier1::Tier1BlockCoding::HighThroughput)
+        && style.force_high_throughput
+}
+
+pub(crate) open spec fn private_lazy_style_ok(style: crate::tier1::Tier1CodingStyle) -> bool {
+    private_legacy_style_ok(style) || private_ht_style_ok(style)
+}
+
 pub(crate) proof fn private_legacy_segment_passes_all(
     style: crate::tier1::Tier1CodingStyle,
     first: u32,
@@ -481,7 +490,7 @@ pub(crate) open spec fn private_legacy_compact_plane(
 pub(crate) open spec fn private_legacy_block_initial(b: PrivateLegacyBlockSpec) -> Tier1DecoderState {
     Tier1DecoderState {
         plane: private_legacy_empty_plane(b.width, b.height),
-        private_plan: false,
+        private_plan: ht_block_coding_enabled(b.style.block_coding),
         orientation: b.orientation,
         style: b.style,
         maximum_passes: (b.significant_bitplanes as int * 3 - 2) as u32,
@@ -553,8 +562,25 @@ pub(crate) open spec fn private_legacy_block_valid(
         && b.significant_bitplanes <= crate::tier1::MAX_TIER1_BITPLANES
         && b.ht_magnitude_bound > 0
         && b.ht_magnitude_bound <= crate::tier1::tier1_max_ht_magnitude_bits()
-        && private_legacy_style_ok(b.style)
-        && (cs.len() > 0 ==> {
+        && private_lazy_style_ok(b.style)
+        && (cs.len() > 0 ==> if private_ht_style_ok(b.style) {
+            let (c, c_body) = cs[0];
+            cs.len() == 1
+                && c.high_throughput
+                && c.new_passes == 1
+                && c.segment_count == 1
+                && c.segment_passes.len() >= 1
+                && c.segment_lengths.len() >= 1
+                && c.segment_passes[0] == 1
+                && c.segment_lengths[0] == c.data_length
+                && c_body.len() == c.data_length as nat
+                && c_body.len() > 0
+                && c_body.len() <= u32::MAX
+                && c_body.len() <= byte_limit as nat
+                && c.zero_bitplanes < b.significant_bitplanes
+                && 1 <= pass_limit
+                && samples + c_body.len() + 1 <= work_limit as nat
+        } else {
             let z0 = cs[0].0.zero_bitplanes;
             let body = private_legacy_concat_body(cs);
             let passes = private_legacy_total_passes(cs);
@@ -588,6 +614,15 @@ pub(crate) open spec fn private_legacy_block_segment_ok(
 ) -> bool {
     if b.contributions.len() == 0 {
         true
+    } else if private_ht_style_ok(b.style) {
+        let (c, body) = b.contributions[0];
+        let z0 = c.zero_bitplanes;
+        let init_z = private_legacy_block_zero_state(b, z0);
+        let max_u = part15_cleanup_u_bound(z0 as nat, 0, b.ht_magnitude_bound as nat) as u8;
+        let seg = ht_parse_block_segments(body, None, byte_limit);
+        seg.is_ok()
+            && seg.get_Ok_0().refinement.is_none()
+            && ht_cleanup_prepare(init_z.plane, seg.get_Ok_0().cleanup, init_z.maximum_passes, max_u, 0, work_limit).is_ok()
     } else {
         let z0 = b.contributions[0].0.zero_bitplanes;
         part1_legacy_segment(
@@ -617,7 +652,7 @@ pub(crate) open spec fn private_legacy_block_logical_at(
     } else {
         let prev = private_legacy_block_logical_at(b, (count - 1) as nat, pass_limit, byte_limit, input_limit, work_limit);
         let (c, body) = b.contributions[(count - 1) as int];
-        part1_legacy_code_block_transaction(prev, c, body, pass_limit, byte_limit, input_limit, work_limit).1
+        part1_code_block_body_transaction(prev, c, body, pass_limit, byte_limit, input_limit, work_limit).1
     }
 }
 
@@ -697,7 +732,10 @@ pub(crate) proof fn private_legacy_block_prefix_valid(
         }),
 {
     let bn = PrivateLegacyBlockSpec { contributions: b.contributions.take(n as int), ..b };
-    if n > 0 {
+    if n > 0 && private_ht_style_ok(b.style) {
+        assert(bn.contributions =~= b.contributions);
+        assert(bn == b);
+    } else if n > 0 {
         let samples = (b.width as nat) * (b.height as nat);
         private_legacy_concat_body_prefix(b.contributions, n);
         private_legacy_total_work_mono(samples, b.contributions, n);
@@ -778,7 +816,7 @@ pub(crate) proof fn private_legacy_block_initial_matches_configured(b: PrivateLe
             && b.significant_bitplanes <= 31
             && b.significant_bitplanes <= crate::tier1::MAX_TIER1_BITPLANES,
         b.ht_magnitude_bound > 0 && b.ht_magnitude_bound <= crate::tier1::tier1_max_ht_magnitude_bits(),
-        private_legacy_style_ok(b.style),
+        private_lazy_style_ok(b.style),
     ensures
         part2_configured_checkpoint(
             b.width,
@@ -791,7 +829,6 @@ pub(crate) proof fn private_legacy_block_initial_matches_configured(b: PrivateLe
             true,
         ) == Ok::<Tier1DecoderState, crate::DecodeError>(private_legacy_block_initial(b)),
 {
-    assert(!ht_block_coding_enabled(b.style.block_coding));
     assert(tier1_empty_plane(b.width, b.height) == Ok::<Tier1RawPlane, crate::DecodeError>(private_legacy_empty_plane(b.width, b.height))) by {
         assert(tier1_empty_plane(b.width, b.height).get_Ok_0().coefficients
             =~= private_legacy_empty_plane(b.width, b.height).coefficients);
@@ -1099,6 +1136,7 @@ proof fn private_legacy_block_characterize_single(
     work_limit: u64,
 )
     requires
+        private_legacy_style_ok(b.style),
         b.contributions.len() == 1,
         private_legacy_block_valid(b, pass_limit, byte_limit, input_limit, work_limit),
         private_legacy_block_segment_ok(b, pass_limit, byte_limit, input_limit, work_limit),
@@ -1203,6 +1241,7 @@ proof fn private_legacy_block_characterize_step(
     work_limit: u64,
 )
     requires
+        private_legacy_style_ok(b.style),
         b.contributions.len() >= 2,
         private_legacy_block_valid(b, pass_limit, byte_limit, input_limit, work_limit),
         private_legacy_block_segment_ok(b, pass_limit, byte_limit, input_limit, work_limit),
@@ -1324,6 +1363,7 @@ pub(crate) proof fn private_legacy_block_characterize(
     work_limit: u64,
 )
     requires
+        private_legacy_style_ok(b.style),
         b.contributions.len() >= 1,
         private_legacy_block_valid(b, pass_limit, byte_limit, input_limit, work_limit),
         private_legacy_block_segment_ok(b, pass_limit, byte_limit, input_limit, work_limit),
@@ -1358,12 +1398,21 @@ pub(crate) proof fn private_legacy_block_characterize(
                 && tx.1.style == b.style
                 && part1_legacy_restore(Tier1DecoderState { legacy_decode_work: 0, legacy_segment: None, ..tx.1 }, part1_legacy_snapshot(init_z)) == init_z
                 && (passes < init_z.maximum_passes ==> tx.1.legacy_segment == Some(snap))
+                && private_legacy_block_logical(b, pass_limit, byte_limit, input_limit, work_limit) == tx.1
         }),
     decreases b.contributions.len(),
 {
     let cs = b.contributions;
     if cs.len() == 1 {
         private_legacy_block_characterize_single(b, pass_limit, byte_limit, input_limit, work_limit);
+        reveal(part1_legacy_code_block_staged);
+        let (c, c_body) = cs.last();
+        assert(!c.high_throughput);
+        assert(part1_code_block_body_transaction(
+            private_legacy_block_initial(b), c, c_body, pass_limit, byte_limit, input_limit, work_limit,
+        ) == part1_legacy_code_block_transaction(
+            private_legacy_block_initial(b), c, c_body, pass_limit, byte_limit, input_limit, work_limit,
+        ));
     } else {
         let prev_b = PrivateLegacyBlockSpec { contributions: cs.drop_last(), ..b };
         assert(cs.take((cs.len() - 1) as int) =~= cs.drop_last());
@@ -1374,6 +1423,14 @@ pub(crate) proof fn private_legacy_block_characterize(
         private_legacy_block_logical_at_prefix(b, prev_b, (cs.len() - 1) as nat, pass_limit, byte_limit, input_limit, work_limit);
         let prev = private_legacy_block_logical_at(b, (cs.len() - 1) as nat, pass_limit, byte_limit, input_limit, work_limit);
         private_legacy_block_characterize_step(b, prev, pass_limit, byte_limit, input_limit, work_limit);
+        reveal(part1_legacy_code_block_staged);
+        let (c, c_body) = cs.last();
+        assert(!c.high_throughput);
+        assert(part1_code_block_body_transaction(
+            prev, c, c_body, pass_limit, byte_limit, input_limit, work_limit,
+        ) == part1_legacy_code_block_transaction(
+            prev, c, c_body, pass_limit, byte_limit, input_limit, work_limit,
+        ));
     }
 }
 
@@ -1400,6 +1457,68 @@ pub(crate) proof fn private_legacy_block_logical_at_prefix(
         private_legacy_block_logical_at_prefix(b, b0, (k - 1) as nat, pass_limit, byte_limit, input_limit, work_limit);
         assert(b.contributions[(k - 1) as int] == b0.contributions[(k - 1) as int]);
     }
+}
+
+#[verifier::spinoff_prover]
+pub(crate) proof fn private_ht_block_characterize(
+    b: PrivateLegacyBlockSpec,
+    pass_limit: u32,
+    byte_limit: u64,
+    input_limit: u64,
+    work_limit: u64,
+)
+    requires
+        private_ht_style_ok(b.style),
+        b.contributions.len() == 1,
+        private_legacy_block_valid(b, pass_limit, byte_limit, input_limit, work_limit),
+        private_legacy_block_segment_ok(b, pass_limit, byte_limit, input_limit, work_limit),
+    ensures
+        ({
+            let (c, c_body) = b.contributions[0];
+            let z0 = c.zero_bitplanes;
+            let init = private_legacy_block_initial(b);
+            let init_z = private_legacy_block_zero_state(b, z0);
+            let max_u = part15_cleanup_u_bound(z0 as nat, 0, b.ht_magnitude_bound as nat) as u8;
+            let seg = ht_parse_block_segments(c_body, None, byte_limit).get_Ok_0();
+            let prep = ht_cleanup_prepare(init_z.plane, seg.cleanup, init_z.maximum_passes, max_u, 0, work_limit).get_Ok_0();
+            let tx = part1_code_block_body_transaction(init, c, c_body, pass_limit, byte_limit, input_limit, work_limit);
+            tx.0 == Ok::<crate::packet::CodeBlockBodyDecode, crate::DecodeError>(
+                crate::packet::CodeBlockBodyDecode {
+                    segments: 1,
+                    passes: 1,
+                    bytes: c.data_length,
+                },
+            )
+                && tx.1.plane == prep.0
+                && private_legacy_block_logical(b, pass_limit, byte_limit, input_limit, work_limit) == tx.1
+        }),
+{
+    let (c, c_body) = b.contributions[0];
+    let z0 = c.zero_bitplanes;
+    let init = private_legacy_block_initial(b);
+    let init_z = private_legacy_block_zero_state(b, z0);
+    assert(c_body.subrange(0, c_body.len() as int) =~= c_body);
+    assert(part1_code_block_body_prepare(init, c, c_body) == (Ok::<(), crate::DecodeError>(()), init_z)) by {
+        assert((((b.significant_bitplanes - 1) - z0) as nat) * 3 + 1
+            == 3 * ((b.significant_bitplanes - z0) as nat) - 2);
+    }
+    reveal_with_fuel(ht_packet_body_run, 3);
+    assert(part1_code_block_segment(c, 0) == Ok::<crate::packet::CodeBlockSegmentContribution, crate::DecodeError>(
+        crate::packet::CodeBlockSegmentContribution { passes: 1, data_length: c.data_length },
+    ));
+    let seg = ht_parse_block_segments(c_body, None, byte_limit).get_Ok_0();
+    assert(seg.bytes == c_body.len() as u64);
+    assert(ht_significant_bitplanes(init_z.maximum_passes) == Ok::<u16, crate::DecodeError>((b.significant_bitplanes - z0) as u16)) by {
+        assert((init_z.maximum_passes as nat + 2) / 3 == (b.significant_bitplanes - z0) as nat);
+    }
+    let dec = ht_decode_segments(init_z, c_body, 1, None, 0, pass_limit, byte_limit, work_limit);
+    assert(dec.0.is_ok());
+    let max_u = part15_cleanup_u_bound(z0 as nat, 0, b.ht_magnitude_bound as nat) as u8;
+    let prep = ht_cleanup_prepare(init_z.plane, seg.cleanup, init_z.maximum_passes, max_u, 0, work_limit).get_Ok_0();
+    assert(dec.1.plane == prep.0);
+    assert(private_legacy_block_logical_at(b, 0, pass_limit, byte_limit, input_limit, work_limit) == init);
+    assert(private_legacy_block_logical_at(b, 1, pass_limit, byte_limit, input_limit, work_limit)
+        == part1_code_block_body_transaction(init, c, c_body, pass_limit, byte_limit, input_limit, work_limit).1);
 }
 
 }

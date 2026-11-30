@@ -310,7 +310,7 @@ pub(crate) open spec fn private_legacy_precincts_layout_ok(
                 && significant_bitplanes <= crate::tier1::MAX_TIER1_BITPLANES
                 && ht_magnitude_bound > 0
                 && ht_magnitude_bound <= crate::tier1::tier1_max_ht_magnitude_bits()
-                && crate::specs::private_legacy_style_ok(style)
+                && crate::specs::private_lazy_style_ok(style)
                 && crate::specs::part2_configured_checkpoint(
                     width, height, significant_bitplanes, orientation, style,
                     allow_multiple_ht_sets, ht_magnitude_bound, true,
@@ -328,19 +328,24 @@ pub(crate) fn new_private_legacy_block<'data>(
     ht_magnitude_bound: u8,
 ) -> Option<PrivateLegacyBlock<'data>> {
     let count = usize::from(width).checked_mul(usize::from(height))?;
+    let style_ok = (matches!(style.block_coding, crate::tier1::Tier1BlockCoding::Legacy)
+        && !style.force_high_throughput
+        && !style.selective_arithmetic_coding_bypass
+        && !style.reset_contexts
+        && !style.terminate_all_passes
+        && !style.segmentation_symbols
+        && !style.predictable_termination)
+        || (matches!(
+            style.block_coding,
+            crate::tier1::Tier1BlockCoding::HighThroughput
+        ) && style.force_high_throughput);
     if count == 0
         || count > 4096
         || significant_bitplanes == 0
         || significant_bitplanes > 31
         || significant_bitplanes > crate::tier1::MAX_TIER1_BITPLANES
         || !crate::tier1::ht_magnitude_bound_valid(ht_magnitude_bound)
-        || !matches!(style.block_coding, crate::tier1::Tier1BlockCoding::Legacy)
-        || style.force_high_throughput
-        || style.selective_arithmetic_coding_bypass
-        || style.reset_contexts
-        || style.terminate_all_passes
-        || style.segmentation_symbols
-        || style.predictable_termination
+        || !style_ok
     {
         return None;
     }
@@ -434,7 +439,11 @@ impl<'data> PrivateLegacyBlock<'data> {
         let Ok(first_seg) = contribution.segment(0) else {
             return false;
         };
-        if contribution.high_throughput
+        let is_ht = matches!(
+            self.style.block_coding,
+            crate::tier1::Tier1BlockCoding::HighThroughput
+        );
+        if contribution.high_throughput != is_ht
             || contribution.new_passes == 0
             || contribution.segment_count() != 1
             || first_seg.passes != contribution.new_passes
@@ -451,6 +460,55 @@ impl<'data> PrivateLegacyBlock<'data> {
         proof_decl! {
             let ghost before_view = private_legacy_block_view(self);
             let ghost c_spec = super::code_block_contribution_view(&contribution);
+        }
+        if is_ht {
+            if self.first.is_some()
+                || contribution.new_passes != 1
+                || body.is_empty()
+                || contribution.zero_bitplanes >= self.significant_bitplanes
+                || 1 > limits.maximum_code_block_passes()
+                || body_len > limits.maximum_code_block_bytes()
+            {
+                return false;
+            }
+            let Some(ht_work_base) = samples.checked_add(body_len) else {
+                return false;
+            };
+            let Some(ht_work) = ht_work_base.checked_add(1) else {
+                return false;
+            };
+            if ht_work > limits.maximum_work_units() {
+                return false;
+            }
+            let Some(legacy_work) = samples.checked_add(body_len) else {
+                return false;
+            };
+            self.first = Some(PrivateLegacyContribution {
+                zero_bitplanes: contribution.zero_bitplanes,
+                new_passes: contribution.new_passes,
+                data_length: contribution.data_length,
+                body,
+                #[cfg(verus_keep_ghost)]
+                ghost_contribution: verus_exec_expr!(Ghost(c_spec)),
+            });
+            self.total_passes = 1;
+            self.total_bytes = body_len;
+            self.legacy_work = legacy_work;
+            self.last_byte = body[body.len() - 1];
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                reveal_with_fuel(crate::specs::private_legacy_concat_body, 2);
+                reveal_with_fuel(crate::specs::private_legacy_total_passes, 2);
+                reveal_with_fuel(crate::specs::private_legacy_total_work, 2);
+                let after_view = private_legacy_block_view(self);
+                assert(after_view.contributions =~= before_view.contributions.push((c_spec, body@)));
+                assert(after_view.contributions.drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
+                assert(crate::specs::private_legacy_concat_body(after_view.contributions) =~= body@);
+                assert(crate::specs::private_legacy_total_passes(after_view.contributions) == 1);
+                assert(crate::specs::private_legacy_total_work(samples as nat, after_view.contributions) == legacy_work as nat);
+                assert(after_view.contributions.take(0) =~= before_view.contributions);
+            }
+            return true;
         }
         match self.first {
             None => {
@@ -606,6 +664,7 @@ impl<'data> PrivateLegacyBlock<'data> {
 verus! {
 
 #[verifier::spinoff_prover]
+#[verifier::rlimit(20)]
 proof fn record_extra_contribution_proof(
     before_view: crate::specs::PrivateLegacyBlockSpec,
     after_view: crate::specs::PrivateLegacyBlockSpec,
@@ -621,6 +680,7 @@ proof fn record_extra_contribution_proof(
     limits: &ResourceLimits,
 )
     requires
+        crate::specs::private_legacy_style_ok(before_view.style),
         crate::specs::private_legacy_block_valid(
             before_view,
             crate::limits::resource_code_block_pass_limit(limits),
@@ -677,6 +737,7 @@ proof fn record_extra_contribution_proof(
             crate::specs::private_legacy_concat_body(after_view.contributions).last()
                 == if body.len() > 0 { body.last() } else { prev_last_byte },
 {
+    assert(!crate::specs::private_ht_style_ok(before_view.style));
     reveal_with_fuel(crate::specs::private_legacy_concat_body, 2);
     reveal_with_fuel(crate::specs::private_legacy_total_passes, 2);
     reveal_with_fuel(crate::specs::private_legacy_total_work, 2);
@@ -1426,24 +1487,36 @@ proof fn execute_private_legacy_body_step_proof(
                 crate::specs::private_legacy_block_extend_segment_ok(
                     b_after[b_idx], end_blocks[b_idx], pass_limit, byte_limit, input_limit, work_limit,
                 );
-                crate::specs::private_legacy_block_characterize(
-                    b_after[b_idx], pass_limit, byte_limit, input_limit, work_limit,
-                );
                 crate::specs::private_legacy_block_logical_at_prefix(
                     b_after[b_idx], b_before[b_idx], b_before[b_idx].contributions.len(),
                     pass_limit, byte_limit, input_limit, work_limit,
                 );
                 let body_slice = data.subrange(offset_before as int, offset as int);
-                let tx = crate::specs::part1_legacy_code_block_transaction(
-                    d_before[ci as int], c_spec, body_slice,
-                    pass_limit, byte_limit, input_limit, work_limit,
-                );
-                assert(crate::specs::part1_code_block_body_transaction(
-                    d_before[ci as int], c_spec, body_slice,
-                    pass_limit, byte_limit, input_limit, work_limit,
-                ) == tx);
-                assert(d_after[ci as int] == tx.1);
-                assert(d_after =~= d_before.update(ci as int, tx.1));
+                if crate::specs::private_ht_style_ok(b_after[b_idx].style) {
+                    crate::specs::private_ht_block_characterize(
+                        b_after[b_idx], pass_limit, byte_limit, input_limit, work_limit,
+                    );
+                    let tx = crate::specs::part1_code_block_body_transaction(
+                        d_before[ci as int], c_spec, body_slice,
+                        pass_limit, byte_limit, input_limit, work_limit,
+                    );
+                    assert(d_after[ci as int] == tx.1);
+                    assert(d_after =~= d_before.update(ci as int, tx.1));
+                } else {
+                    crate::specs::private_legacy_block_characterize(
+                        b_after[b_idx], pass_limit, byte_limit, input_limit, work_limit,
+                    );
+                    let tx = crate::specs::part1_legacy_code_block_transaction(
+                        d_before[ci as int], c_spec, body_slice,
+                        pass_limit, byte_limit, input_limit, work_limit,
+                    );
+                    assert(crate::specs::part1_code_block_body_transaction(
+                        d_before[ci as int], c_spec, body_slice,
+                        pass_limit, byte_limit, input_limit, work_limit,
+                    ) == tx);
+                    assert(d_after[ci as int] == tx.1);
+                    assert(d_after =~= d_before.update(ci as int, tx.1));
+                }
             } else {
                 assert(b_after =~= b_before);
                 assert(d_after =~= d_before);
