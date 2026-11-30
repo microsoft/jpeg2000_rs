@@ -206,6 +206,7 @@ specs/private_ht_storage.rs
 specs/private_ht_tile.rs
 specs/private_ht_tile_loop.rs
 specs/private_legacy.rs
+specs/private_legacy_total.rs
 specs/progression_coverage.rs
 specs/raw_decode.rs
 specs/raw_layout.rs

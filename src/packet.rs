@@ -526,8 +526,9 @@ pub(crate) use private_legacy::{
 };
 #[cfg(verus_keep_ghost)]
 pub(crate) use private_legacy::{
-    private_legacy_block_view, private_legacy_blocks_all_segments_ok,
-    private_legacy_blocks_extends, private_legacy_blocks_valid, private_legacy_blocks_view,
+    private_legacy_block_fields_ok, private_legacy_block_view,
+    private_legacy_blocks_all_segments_ok, private_legacy_blocks_extends,
+    private_legacy_blocks_fields_ok, private_legacy_blocks_valid, private_legacy_blocks_view,
     private_legacy_precinct_logical, private_legacy_precinct_subband_empty,
     private_legacy_precincts_layout_ok, private_legacy_precincts_logical,
     private_legacy_slot_decoders, private_legacy_slot_decoders_empty,
