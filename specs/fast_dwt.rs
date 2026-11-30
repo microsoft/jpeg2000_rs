@@ -886,8 +886,18 @@ proof fn fast_dwt_all_zero_horiz(
         let h32 = Seq::new(high.0 as nat, |_i: int| 0i32);
         let lr = low.2.subrange(r * (low.0 as int), (r + 1) * (low.0 as int));
         let hr = high.2.subrange(r * (high.0 as int), (r + 1) * (high.0 as int));
-        assert(lr =~= l32.map_values(|v: i32| v as i64));
-        assert(hr =~= h32.map_values(|v: i32| v as i64));
+        assert(lr =~= l32.map_values(|v: i32| v as i64)) by {
+            assert forall|c: int| 0 <= c < low.0 implies lr[c] == 0i64 by {
+                assert(0 <= r * (low.0 as int) + c < low.2.len()) by(nonlinear_arith)
+                    requires 0 <= r < h, 0 <= c < low.0, low.2.len() == (low.0 as nat) * h;
+            }
+        }
+        assert(hr =~= h32.map_values(|v: i32| v as i64)) by {
+            assert forall|c: int| 0 <= c < high.0 implies hr[c] == 0i64 by {
+                assert(0 <= r * (high.0 as int) + c < high.2.len()) by(nonlinear_arith)
+                    requires 0 <= r < h, 0 <= c < high.0, high.2.len() == (high.0 as nat) * h;
+            }
+        }
         fast_dwt_zero_1d(l32, h32, low_first, irreversible);
         assert(z.subrange(r * (w as int), (r + 1) * (w as int)) =~= Seq::new(w, |_i: int| 0i64));
     }
@@ -927,6 +937,8 @@ pub(crate) proof fn fast_dwt_all_zero_level(
     assert(lh + hh == h);
     assert(w * lh <= out_len && w * hh <= out_len) by(nonlinear_arith)
         requires lh <= h, hh <= h, w * h == out_len as nat;
+    assert(part1_transform_area(lv.4, lv.0.1) == Ok((w * lh) as usize));
+    assert(part1_transform_area(lv.4, lv.2.1) == Ok((w * hh) as usize));
     let z_low = Seq::new(w * lh, |_i: int| 0i64);
     let z_high = Seq::new(w * hh, |_i: int| 0i64);
     let z_out = Seq::new(out_len as nat, |_i: int| 0i64);
@@ -949,6 +961,8 @@ pub(crate) proof fn fast_dwt_all_zero_level(
     }
     fast_dwt_vertical_prefix_from_columns((lv.4, lv.0.1, z_low), (lv.4, lv.2.1, z_high), lv.5, lv.7, irreversible, z_out, w);
     assert(Seq::new(out_len as nat, |idx: int| if (idx % (w as int)) < w { z_out[idx] } else { 0i64 }) =~= z_out);
+    assert(part1_level_rows_and_columns(lv, irreversible, out_len)
+        == Ok::<Part1ReconstructedPlane, crate::DecodeError>((lv.4, lv.5, if irreversible { 16u8 } else { 0u8 }, z_out)));
 }
 
 #[verifier::spinoff_prover]
@@ -1040,15 +1054,21 @@ pub(crate) proof fn fast_dwt_fused_rows_closed_form(
                 && out.4[r * (band.0 as int) + c] == if inside { true } else { band.4[r * (band.0 as int) + c] }
         } by {
             let idx = r * (band.0 as int) + c;
+            assert(0 <= idx < band.3.len()) by(nonlinear_arith)
+                requires idx == r * (band.0 as int) + c, 0 <= r < band.1, 0 <= c < band.0,
+                    band.3.len() == (band.0 as int) * (band.1 as int);
             rowwise_index(r, c, band.0 as int);
             if r == row_y && x as int <= c && c < x as int + width as int {
                 assert(start <= idx && idx < start + width as int);
                 assert(idx - start == c - x as int);
+                assert(((count - 1) as int) * (width as int) + (idx - start) == (r - y as int) * (width as int) + (c - x as int));
             } else {
                 assert(idx < start || idx >= start + width as int) by(nonlinear_arith)
                     requires idx == r * (band.0 as int) + c, start == row_y * (band.0 as int) + x as int,
                         0 <= c < band.0, 0 <= x as int, x as int + width as int <= band.0,
                         !(r == row_y && x as int <= c && c < x as int + width as int);
+                assert(out.3[idx] == prev.3[idx] && out.4[idx] == prev.4[idx]);
+                let _ = prev.3[r * (band.0 as int) + c];
             }
         }
     }
