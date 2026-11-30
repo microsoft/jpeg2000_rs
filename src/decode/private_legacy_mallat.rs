@@ -154,8 +154,7 @@ spec fn mallat_layout_valid(
                 && b.y as nat + b.height as nat <= plan_h as nat
         })
         && (forall|i: int, j: int| 0 <= i < j < selected ==> mallat_rects_disjoint(bands[i], bands[j]))
-        && (forall|res: int| 1 <= res <= output_resolution as int ==> {
-            #![trigger subbands[1 + 3 * (res - 1)]]
+        && (forall|res: int| #![trigger subbands[1 + 3 * (res - 1)]] 1 <= res <= output_resolution as int ==> {
             let d = 1 + 3 * (res - 1);
             let hl = subbands[d];
             let lh = subbands[d + 1];
