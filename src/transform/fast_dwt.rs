@@ -833,7 +833,11 @@ fn dwt_row_i32(
                 assert(((v >> 1i32) as i64) == ((v as i64) >> 1i64)) by(bit_vector);
                 let l0 = orig.subrange(0, 0).map_values(|x: i32| x as i64);
                 let h0 = orig.subrange(0, 1).map_values(|x: i32| x as i64);
-                assert(crate::specs::part1_interleaved(l0, h0, false).get_Ok_0() =~= seq![v as i64]);
+                let s0 = seq![v as i64];
+                assert(crate::specs::part1_interleaved(l0, h0, false) == Ok::<Seq<i64>, crate::DecodeError>(s0)) by {
+                    assert(crate::specs::part1_interleaved(l0, h0, false).get_Ok_0() =~= s0);
+                }
+                assert(s0.update(0, s0[0] >> 1i64) =~= seq![(v as i64) >> 1i64]);
                 assert(row@.map_values(|x: i32| x as i64) =~= seq![(v as i64) >> 1i64]);
             }
         } else {
@@ -842,7 +846,9 @@ fn dwt_row_i32(
                 let l0 = orig.subrange(0, 1).map_values(|x: i32| x as i64);
                 let h0 = orig.subrange(1, 1).map_values(|x: i32| x as i64);
                 let s0 = seq![orig[0] as i64];
-                assert(crate::specs::part1_interleaved(l0, h0, true).get_Ok_0() =~= s0);
+                assert(crate::specs::part1_interleaved(l0, h0, true) == Ok::<Seq<i64>, crate::DecodeError>(s0)) by {
+                    assert(crate::specs::part1_interleaved(l0, h0, true).get_Ok_0() =~= s0);
+                }
                 if !irreversible {
                     reveal_with_fuel(crate::specs::part1_lifting_prefix, 2);
                     assert(s0.update(0, s0[0]) =~= s0);
@@ -986,7 +992,8 @@ fn strip_lift_5_3_update(
                 let sum = (a as int + b as int + 2) as i32;
                 assert(-75_000_000i32 <= (sum >> 2i32) <= 75_000_000i32) by(bit_vector)
                     requires -300_000_000i32 <= sum <= 300_000_000i32;
-                assert forall|row: int, col: int| 0 <= row < tn && 0 <= col < sw && row != r as int implies
+                assert forall|row: int, col: int| #![trigger old(target)@[row * (sw as int) + col]]
+                    0 <= row < tn && 0 <= col < sw && row != r as int implies
                     row * (sw as int) + col != dst_off as int + c as int by {
                     assert(row * (sw as int) + col != (r as int) * (sw as int) + c as int) by(nonlinear_arith)
                         requires 0 <= col < sw, 0 <= c < sw, row != r as int;
@@ -1123,7 +1130,8 @@ fn strip_lift_5_3_predict(
                 let sum = (a as int + b as int) as i32;
                 assert(-210_000_000i32 <= (sum >> 1i32) <= 210_000_000i32) by(bit_vector)
                     requires -420_000_000i32 <= sum <= 420_000_000i32;
-                assert forall|row: int, col: int| 0 <= row < tn && 0 <= col < sw && row != r as int implies
+                assert forall|row: int, col: int| #![trigger old(target)@[row * (sw as int) + col]]
+                    0 <= row < tn && 0 <= col < sw && row != r as int implies
                     row * (sw as int) + col != dst_off as int + c as int by {
                     assert(row * (sw as int) + col != (r as int) * (sw as int) + c as int) by(nonlinear_arith)
                         requires 0 <= col < sw, 0 <= c < sw, row != r as int;
@@ -1280,7 +1288,8 @@ fn strip_lift_9_7(
             proof! {
                 assert(target@[dst_off as int + c as int] == old(target)@[dst_off as int + c as int]);
                 crate::specs::fast_dwt_q16_mul_bound((a as int + b as int) as i64, factor, (2 * src_bound) as i64, delta_bound);
-                assert forall|row: int, col: int| 0 <= row < tn && 0 <= col < sw && row != r as int implies
+                assert forall|row: int, col: int| #![trigger old(target)@[row * (sw as int) + col]]
+                    0 <= row < tn && 0 <= col < sw && row != r as int implies
                     row * (sw as int) + col != dst_off as int + c as int by {
                     assert(row * (sw as int) + col != (r as int) * (sw as int) + c as int) by(nonlinear_arith)
                         requires 0 <= col < sw, 0 <= c < sw, row != r as int;
@@ -1615,7 +1624,7 @@ fn dwt_vertical_strip_i32(
             forall|row: int, c: int|
                 0 <= row && 0 <= c < stride && (row * (stride as int) + c) < plane.len()
                     && (row >= y || c < x0 || c >= x0 + sw) ==>
-                    plane@[row * (stride as int) + c] == old(plane)[row * (stride as int) + c],
+                    plane@[row * (stride as int) + c] == #[trigger] old(plane)[row * (stride as int) + c],
             forall|row: int, c: int| 0 <= row < y && 0 <= c < sw ==>
                 #[trigger] plane@[row * (stride as int) + (x0 as int + c)]
                     == if (row % 2 == 0) == low_first {
@@ -1949,7 +1958,7 @@ fn dwt_zero_detail_5_3_in_place_i32(
                 let bot_r = if 2 * r + 2 < out_h { r as int + 1 } else { r as int };
                 assert(plane@[(2 * top_r) * (stride as int) + c as int] == a
                     && plane@[(2 * bot_r) * (stride as int) + c as int] == b);
-                assert forall|row: int, col: int|
+                assert forall|row: int, col: int| #![trigger old(plane)[row * (stride as int) + col]]
                     0 <= row && 0 <= col < stride && (row * (stride as int) + col) < plane.len()
                         && (row >= out_h || col >= out_w) implies
                     row * (stride as int) + col != (dst * stride + c) as int by {
@@ -2325,7 +2334,7 @@ pub(crate) fn inverse_level_in_place_i32(
                     assert(crate::specs::fast_dwt_i32_row(plane@, stride as nat, 0, out_w as nat, row)
                         =~= crate::specs::fast_dwt_i32_row(before_y, stride as nat, 0, out_w as nat, row)) by {
                         assert forall|c: int| 0 <= c < out_w implies
-                            plane@[row * (stride as int) + c] == before_y[row * (stride as int) + c] by {
+                            #[trigger] plane@[row * (stride as int) + c] == before_y[row * (stride as int) + c] by {
                             assert(row * (stride as int) + c < (y * stride) as int) by(nonlinear_arith)
                                 requires 0 <= row < y, 0 <= c < out_w, out_w <= stride;
                         }

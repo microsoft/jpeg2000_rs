@@ -887,15 +887,23 @@ proof fn fast_dwt_all_zero_horiz(
         let lr = low.2.subrange(r * (low.0 as int), (r + 1) * (low.0 as int));
         let hr = high.2.subrange(r * (high.0 as int), (r + 1) * (high.0 as int));
         assert(lr =~= l32.map_values(|v: i32| v as i64)) by {
+            assert((r + 1) * (low.0 as int) == r * (low.0 as int) + low.0
+                && (r + 1) * (low.0 as int) <= low.2.len()) by(nonlinear_arith)
+                requires 0 <= r < h, low.2.len() == (low.0 as nat) * h;
             assert forall|c: int| 0 <= c < low.0 implies lr[c] == 0i64 by {
                 assert(0 <= r * (low.0 as int) + c < low.2.len()) by(nonlinear_arith)
                     requires 0 <= r < h, 0 <= c < low.0, low.2.len() == (low.0 as nat) * h;
+                assert(lr[c] == low.2[r * (low.0 as int) + c]);
             }
         }
         assert(hr =~= h32.map_values(|v: i32| v as i64)) by {
+            assert((r + 1) * (high.0 as int) == r * (high.0 as int) + high.0
+                && (r + 1) * (high.0 as int) <= high.2.len()) by(nonlinear_arith)
+                requires 0 <= r < h, high.2.len() == (high.0 as nat) * h;
             assert forall|c: int| 0 <= c < high.0 implies hr[c] == 0i64 by {
                 assert(0 <= r * (high.0 as int) + c < high.2.len()) by(nonlinear_arith)
                     requires 0 <= r < h, 0 <= c < high.0, high.2.len() == (high.0 as nat) * h;
+                assert(hr[c] == high.2[r * (high.0 as int) + c]);
             }
         }
         fast_dwt_zero_1d(l32, h32, low_first, irreversible);
@@ -906,7 +914,75 @@ proof fn fast_dwt_all_zero_horiz(
 }
 
 #[verifier::spinoff_prover]
-#[verifier::rlimit(40)]
+proof fn fast_dwt_all_zero_vert(
+    w: u32,
+    lh: u32,
+    hh: u32,
+    h: u32,
+    out_len: usize,
+    low_first: bool,
+    irreversible: bool,
+)
+    requires
+        w > 0,
+        lh as nat + hh as nat == h as nat,
+        lh == part1_low_count(h, low_first),
+        (w as nat) * (h as nat) == out_len as nat,
+    ensures
+        part1_vertical_prefix(
+            (w, lh, Seq::new((w as nat) * (lh as nat), |_i: int| 0i64)),
+            (w, hh, Seq::new((w as nat) * (hh as nat), |_i: int| 0i64)),
+            h,
+            low_first,
+            irreversible,
+            out_len,
+            w as nat,
+        ) == Ok::<Seq<i64>, crate::DecodeError>(Seq::new(out_len as nat, |_i: int| 0i64)),
+{
+    let wn = w as nat;
+    let lhn = lh as nat;
+    let hhn = hh as nat;
+    let hn = h as nat;
+    let z_low = Seq::new(wn * lhn, |_i: int| 0i64);
+    let z_high = Seq::new(wn * hhn, |_i: int| 0i64);
+    let z_out = Seq::new(out_len as nat, |_i: int| 0i64);
+    assert forall|x: int| 0 <= x < wn implies {
+        part1_inverse_sequence(
+            fast_dwt_col_seq(z_low, wn, lhn, x),
+            fast_dwt_col_seq(z_high, wn, hhn, x),
+            low_first,
+            irreversible,
+        ) == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] fast_dwt_col_seq(z_out, wn, hn, x))
+    } by {
+        let l32 = Seq::new(lhn, |_i: int| 0i32);
+        let h32 = Seq::new(hhn, |_i: int| 0i32);
+        assert(fast_dwt_col_seq(z_low, wn, lhn, x) =~= l32.map_values(|v: i32| v as i64)) by {
+            assert forall|r: int| 0 <= r < lhn implies fast_dwt_col_seq(z_low, wn, lhn, x)[r] == 0i64 by {
+                assert(0 <= r * (wn as int) + x < (wn * lhn) as int) by(nonlinear_arith)
+                    requires 0 <= r < lhn, 0 <= x < wn;
+            }
+        }
+        assert(fast_dwt_col_seq(z_high, wn, hhn, x) =~= h32.map_values(|v: i32| v as i64)) by {
+            assert forall|r: int| 0 <= r < hhn implies fast_dwt_col_seq(z_high, wn, hhn, x)[r] == 0i64 by {
+                assert(0 <= r * (wn as int) + x < (wn * hhn) as int) by(nonlinear_arith)
+                    requires 0 <= r < hhn, 0 <= x < wn;
+            }
+        }
+        fast_dwt_zero_1d(l32, h32, low_first, irreversible);
+        assert(fast_dwt_col_seq(z_out, wn, hn, x) =~= Seq::new(hn, |_i: int| 0i64)) by {
+            assert forall|r: int| 0 <= r < hn implies fast_dwt_col_seq(z_out, wn, hn, x)[r] == 0i64 by {
+                assert(0 <= r * (wn as int) + x < (wn * hn) as int) by(nonlinear_arith)
+                    requires 0 <= r < hn, 0 <= x < wn;
+            }
+        }
+    }
+    fast_dwt_vertical_prefix_from_columns((w, lh, z_low), (w, hh, z_high), h, low_first, irreversible, z_out, wn);
+    let res = part1_vertical_prefix((w, lh, z_low), (w, hh, z_high), h, low_first, irreversible, out_len, wn);
+    assert(res.is_ok());
+    assert(res.get_Ok_0() =~= z_out);
+}
+
+#[verifier::spinoff_prover]
 pub(crate) proof fn fast_dwt_all_zero_level(
     lv: Part1WaveletLevel,
     out_len: usize,
@@ -939,30 +1015,9 @@ pub(crate) proof fn fast_dwt_all_zero_level(
         requires lh <= h, hh <= h, w * h == out_len as nat;
     assert(part1_transform_area(lv.4, lv.0.1) == Ok((w * lh) as usize));
     assert(part1_transform_area(lv.4, lv.2.1) == Ok((w * hh) as usize));
-    let z_low = Seq::new(w * lh, |_i: int| 0i64);
-    let z_high = Seq::new(w * hh, |_i: int| 0i64);
-    let z_out = Seq::new(out_len as nat, |_i: int| 0i64);
     fast_dwt_all_zero_horiz(lv.0, lv.1, w, lv.6, irreversible);
     fast_dwt_all_zero_horiz(lv.2, lv.3, w, lv.6, irreversible);
-    assert forall|x: int| 0 <= x < w implies {
-        part1_inverse_sequence(
-            fast_dwt_col_seq(z_low, w, lh, x),
-            fast_dwt_col_seq(z_high, w, hh, x),
-            lv.7,
-            irreversible,
-        ) == Ok::<Seq<i64>, crate::DecodeError>(#[trigger] fast_dwt_col_seq(z_out, w, h, x))
-    } by {
-        let l32 = Seq::new(lh, |_i: int| 0i32);
-        let h32 = Seq::new(hh, |_i: int| 0i32);
-        assert(fast_dwt_col_seq(z_low, w, lh, x) =~= l32.map_values(|v: i32| v as i64));
-        assert(fast_dwt_col_seq(z_high, w, hh, x) =~= h32.map_values(|v: i32| v as i64));
-        fast_dwt_zero_1d(l32, h32, lv.7, irreversible);
-        assert(fast_dwt_col_seq(z_out, w, h, x) =~= Seq::new(h, |_i: int| 0i64));
-    }
-    fast_dwt_vertical_prefix_from_columns((lv.4, lv.0.1, z_low), (lv.4, lv.2.1, z_high), lv.5, lv.7, irreversible, z_out, w);
-    assert(Seq::new(out_len as nat, |idx: int| if (idx % (w as int)) < w { z_out[idx] } else { 0i64 }) =~= z_out);
-    assert(part1_level_rows_and_columns(lv, irreversible, out_len)
-        == Ok::<Part1ReconstructedPlane, crate::DecodeError>((lv.4, lv.5, if irreversible { 16u8 } else { 0u8 }, z_out)));
+    fast_dwt_all_zero_vert(lv.4, lv.0.1, lv.2.1, lv.5, out_len, lv.7, irreversible);
 }
 
 #[verifier::spinoff_prover]
