@@ -1176,7 +1176,11 @@ proof fn legacy_cleanup_column_total(
             r.0.is_ok()
                 && legacy_frame_valid(r.1, cap + (rows as nat) * 0x8000_0000nat, stat_bound + 4 * (rows as nat))
                 && r.1.plane.width == f.plane.width && r.1.plane.height == f.plane.height
-                && r.1.state == f.state
+                && r.1.state.bitplane == f.state.bitplane
+                && r.1.state.significant_before == f.state.significant_before
+                && r.1.state.significance_propagation_complete == f.state.significance_propagation_complete
+                && r.1.state.magnitude_refinement_complete == f.state.magnitude_refinement_complete
+                && r.1.state.cleanup_complete == f.state.cleanup_complete
                 && r.1.symbols->Mq_0.maximum_work_units == f.symbols->Mq_0.maximum_work_units
                 && r.1.symbols->Mq_0.work_units <= f.symbols->Mq_0.work_units + 40 * (rows as nat)
         }),
@@ -1194,6 +1198,11 @@ proof fn legacy_cleanup_column_total(
         let c2 = part1_legacy_stat(Part1LegacyFrame { symbols: inter.1, ..c1.1 }, 1, 1);
         if inter.0.get_Ok_0() {
             legacy_cleanup_interrupt_total(c2.1, x, stripe, orientation, causal, cap, stat_bound + 4);
+        } else {
+            assert forall|i: int| 0 <= i < c2.1.plane.coefficients.len() implies
+                legacy_coeff_small(#[trigger] c2.1.plane.coefficients[i], cap + (rows as nat) * 0x8000_0000nat) by {
+                assert(legacy_coeff_small(f.plane.coefficients[i], cap));
+            }
         }
     }
 }
