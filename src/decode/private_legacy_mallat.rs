@@ -312,6 +312,7 @@ proof fn mallat_layout_valid_cursor_update(
 
 #[verifier::spinoff_prover]
 #[verifier::rlimit(40)]
+#[verifier::rlimit(30)]
 proof fn mallat_dwt_step_proof(
     before_plane: Seq<i32>,
     after_plane: Seq<i32>,
@@ -415,9 +416,16 @@ proof fn mallat_dwt_step_proof(
 {
     let d = 1 + 3 * ((res - 1) as int);
     let _ = subbands[d];
+    let _ = bands[d];
+    let _ = bands[d + 1];
+    let _ = bands[d + 2];
     reveal_with_fuel(crate::specs::part2_prepare_fold, 2);
     reveal(crate::specs::part2_prepare_resolution);
     reveal(crate::specs::part2_kernel_inverse_level);
+    let frac = crate::specs::part1_prepare_fraction(reversible);
+    assert(placed_wb[d].0 == (out_w - cur_w) as u32 && placed_wb[d].1 == cur_h && placed_wb[d].2 == frac);
+    assert(placed_wb[d + 1].0 == cur_w && placed_wb[d + 1].1 == (out_h - cur_h) as u32 && placed_wb[d + 1].2 == frac);
+    assert(placed_wb[d + 2].0 == (out_w - cur_w) as u32 && placed_wb[d + 2].1 == (out_h - cur_h) as u32 && placed_wb[d + 2].2 == frac);
     assert(placed_wb[d].3 == crate::specs::fast_dwt_region(before_plane, stride, cur_w as nat, 0, (out_w - cur_w) as nat, cur_h as nat));
     assert(placed_wb[d + 1].3 == crate::specs::fast_dwt_region(before_plane, stride, 0, cur_h as nat, cur_w as nat, (out_h - cur_h) as nat));
     assert(placed_wb[d + 2].3 == crate::specs::fast_dwt_region(before_plane, stride, cur_w as nat, cur_h as nat, (out_w - cur_w) as nat, (out_h - cur_h) as nat));
@@ -965,12 +973,15 @@ fn place_compact_words_to_mallat_i32(
     if !advance_mallat_cursor(&mut next_band, x, y, w_u32, h_u32) {
         return false;
     }
-    let limit_max = if reversible {
+    let limit_max = if reversible || step == 0 {
         i64::MAX as u64
-    } else if step == 0 {
-        u64::MAX / 2
     } else {
-        ((i64::MAX / step) as u64).saturating_sub(1) / 2
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(i64::MAX / step >= 1) by(nonlinear_arith)
+                requires 1 <= step <= i64::MAX;
+        }
+        ((i64::MAX / step) as u64 - 1) / 2
     };
     let max_in: i64 = if reversible {
         i64::from(MAX_5_3_1D_INPUT)
@@ -1094,15 +1105,20 @@ fn place_compact_words_to_mallat_i32(
     while row < h {
         #[cfg(verus_keep_ghost)]
         proof! {
+            assert((plan_h as nat) * (stride as nat) == plane.len() && (plan_h as nat) * (stride as nat) <= usize::MAX) by(nonlinear_arith)
+                requires stride == plan_w as usize, plane.len() == (plan_w as nat) * (plan_h as nat);
             assert((row + 1) * w == row * w + w && (row + 1) * w <= count
                 && by + py <= plan_h as usize
                 && bx + px <= stride
                 && (by + py + row) <= plan_h as usize
                 && (by + py + row) * stride <= (plan_h as nat) * (stride as nat)
+                && (by + py + row) * stride <= usize::MAX
                 && (by + py + row) * stride + (bx + px) <= (by + py + row) * stride + (bx + px) + w
                 && (by + py + row) * stride + (bx + px) + w <= (by + py + row + 1) * stride
-                && (by + py + row + 1) * stride <= (plan_h as nat) * (stride as nat)) by(nonlinear_arith)
-                requires row < h, count == w * h, bx + px + w <= stride, by + py + h <= plan_h as usize;
+                && (by + py + row + 1) * stride <= (plan_h as nat) * (stride as nat)
+                && (by + py + row) * stride + (bx + px) <= usize::MAX) by(nonlinear_arith)
+                requires row < h, count == w * h, bx + px + w <= stride, by + py + h <= plan_h as usize,
+                    (plan_h as nat) * (stride as nat) <= usize::MAX;
         }
         let row_y = by + py + row;
         let col_x = bx + px;
@@ -1186,10 +1202,21 @@ fn place_compact_words_to_mallat_i32(
                     == (if c_spec.significant && c_spec.negative { -(magnitude as int) } else { magnitude as int }));
                 assert(sample_i64 == values[k_idx]);
                 assert(sample == (values[k_idx] as i32));
+                assert(dst_start as int + col as int == ((by + py + row) as int) * (stride as int) + (bx + px + col) as int);
+                assert((((by + py + row) as int) - (by + py) as int) * (w as int) + (((bx + px + col) as int) - (bx + px) as int) == k_idx);
             }
             plane[dst_start + col] = sample;
             if sample != 0 {
                 nz = true;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let pr0 = (by + py + row) as int;
+                let pc0 = (bx + px + col) as int;
+                assert(plane@[pr0 * (stride as int) + pc0] == sample);
+                if !nz {
+                    assert(sample == 0i32);
+                }
             }
             col += 1;
         }
@@ -1236,6 +1263,7 @@ fn place_compact_words_to_mallat_i32(
                 let c = idx % (band.width as int);
                 assert(r * (band.width as int) + c == idx);
                 let _ = expected_wb.3[r * (band.width as int) + c];
+                let _ = mallat_cell_visited(band_after_adv, r, c);
             }
         }
         assert(after_wb == expected_wb);
@@ -1243,6 +1271,7 @@ fn place_compact_words_to_mallat_i32(
             0 <= r < band.height && 0 <= c < band.width && !mallat_cell_visited(*band, r, c) implies
             #[trigger] plane@[(band.y as int + r) * (stride as int) + (band.x as int + c)] == 0i32 by {
             let _ = orig_plane[(band.y as int + r) * (stride as int) + (band.x as int + c)];
+            let _ = mallat_cell_visited(band_after_adv, r, c);
             assert(mallat_cell_visited(*band, r, c) == ((y as int <= r && r < y as int + h as int && x as int <= c && c < x as int + w as int) || mallat_cell_visited(*old(band), r, c)));
         }
         if !band.nonzero {
@@ -1585,6 +1614,67 @@ fn run_mallat_dwt_levels(
     true
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+#[verifier::spinoff_prover]
+proof fn mallat_fused_band_to_prepare_placement(
+    before_wb: Seq<crate::specs::Part1WorkingSubbandModel>,
+    after_wb: Seq<crate::specs::Part1WorkingSubbandModel>,
+    init_bytes: u64,
+    subbands: Seq<SubbandGeometry>,
+    planes: Seq<Seq<crate::specs::Tier1RawPlane>>,
+    placement: ProgressionCodeBlockPlacement,
+    logical_plane: crate::specs::Tier1RawPlane,
+    reversible: bool,
+    max_bytes: u64,
+)
+    requires
+        placement.subband_index < before_wb.len(),
+        before_wb.len() <= subbands.len(),
+        placement.precinct_index < planes.len(),
+        placement.decoder_index < planes[placement.precinct_index as int].len(),
+        planes[placement.precinct_index as int][placement.decoder_index as int] == logical_plane,
+        after_wb == before_wb.update(placement.subband_index as int, after_wb[placement.subband_index as int]),
+        (Ok::<(), crate::DecodeError>(()), after_wb[placement.subband_index as int])
+            == crate::specs::part2_fused_band_value(
+                before_wb[placement.subband_index as int],
+                logical_plane,
+                subbands[placement.subband_index as int],
+                placement.x,
+                placement.y,
+                reversible,
+                max_bytes,
+            ),
+    ensures
+        crate::specs::part1_prepare_placement(
+            (before_wb, init_bytes),
+            subbands,
+            planes,
+            placement,
+            reversible,
+            max_bytes,
+        ) == (Ok::<(), crate::DecodeError>(()), (after_wb, init_bytes)),
+{
+    reveal(crate::specs::part1_prepare_placement);
+    reveal(crate::specs::part1_prepare_place_plane);
+    let sb_i = placement.subband_index as int;
+    let b0 = before_wb[sb_i];
+    let p0 = ProgressionCodeBlockPlacement {
+        precinct_index: 0,
+        decoder_index: 0,
+        subband_index: 0,
+        x: placement.x,
+        y: placement.y,
+    };
+    let r0 = crate::specs::part1_prepare_place_plane((seq![b0], 0u64), subbands[sb_i], p0, logical_plane, reversible, max_bytes);
+    assert(seq![b0][0] == b0);
+    assert(r0.0 == Ok::<(), crate::DecodeError>(()) && r0.1.0[0] == after_wb[sb_i]);
+    let r1 = crate::specs::part1_prepare_place_plane((before_wb, init_bytes), subbands[sb_i], placement, logical_plane, reversible, max_bytes);
+    assert(r1.0 == Ok::<(), crate::DecodeError>(()));
+    assert(r1.1.0 =~= after_wb);
+}
+}
+
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(result =>
     requires
@@ -1822,8 +1912,6 @@ fn place_selected_block_mallat(
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        reveal(crate::specs::part1_prepare_placement);
-        reveal(crate::specs::part1_prepare_place_plane);
         reveal(private_legacy_slot_decoders);
         let sb_i = placement.subband_index as int;
         mallat_layout_valid_cursor_update(
@@ -1842,12 +1930,23 @@ fn place_selected_block_mallat(
             }
             mallat_disjoint_preserve_other(before_plane, plane@, stride as nat, before_bands[sb_i], before_bands[j], plan.width as nat, plan.height as nat);
         }
-        assert(mallat_working_bands(plane@, stride as nat, bands@, expected_fraction_bits)
-            =~= before_wb.update(sb_i, mallat_working_band(plane@, stride as nat, bands@[sb_i], expected_fraction_bits)));
-        assert(planes[placement.precinct_index as int][placement.decoder_index as int]
-            == crate::specs::private_legacy_block_logical(
-                b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
-            ).plane);
+        let after_wb = mallat_working_bands(plane@, stride as nat, bands@, expected_fraction_bits);
+        assert(after_wb =~= before_wb.update(sb_i, mallat_working_band(plane@, stride as nat, bands@[sb_i], expected_fraction_bits)));
+        let logical_plane = crate::specs::private_legacy_block_logical(
+            b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
+        ).plane;
+        assert(planes[placement.precinct_index as int][placement.decoder_index as int] == logical_plane);
+        mallat_fused_band_to_prepare_placement(
+            before_wb,
+            after_wb,
+            init_bytes,
+            plan.subbands@,
+            planes,
+            placement,
+            logical_plane,
+            reversible,
+            crate::limits::resource_decoded_bytes_limit(limits),
+        );
     }
     (true, scratch)
 }
