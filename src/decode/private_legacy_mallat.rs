@@ -1172,14 +1172,19 @@ fn place_compact_words_to_mallat_i32(
                     crate::specs::rowwise_index((by + py + row) as int, (bx + px + col) as int, stride as int);
                 }
             }
-            let sample = quantize_bounded_magnitude(magnitude, negative, step, reversible) as i32;
+            let sample_i64 = quantize_bounded_magnitude(magnitude, negative, step, reversible);
+            let sample = sample_i64 as i32;
             #[cfg(verus_keep_ghost)]
             proof! {
                 let k_idx = (row * w) as int + col as int;
                 assert(0 <= k_idx < count as int);
                 let _ = words@[k_idx];
-                assert(values[k_idx] == crate::specs::part2_quantize_bounded_value(magnitude, negative, step, reversible));
-                assert(-max_in <= values[k_idx] <= max_in);
+                let c_spec = crate::specs::compact_coefficient(word);
+                assert(raw_plane.coefficients[k_idx] == c_spec);
+                assert(values[k_idx] == crate::specs::part2_fused_sample(c_spec, geometry.roi_shift, step, reversible));
+                assert((if negative { -(magnitude as int) } else { magnitude as int })
+                    == (if c_spec.significant && c_spec.negative { -(magnitude as int) } else { magnitude as int }));
+                assert(sample_i64 == values[k_idx]);
                 assert(sample == (values[k_idx] as i32));
             }
             plane[dst_start + col] = sample;

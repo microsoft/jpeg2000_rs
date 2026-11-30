@@ -1723,19 +1723,19 @@ fn scatter_strip_rows(
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(
     requires
-        stride@ > 0,
-        x0@ + sw <= stride@ && sw > 0,
+        stride > 0,
+        x0 + sw <= stride && sw > 0,
         lh + hh >= 2 && lh + hh <= u32::MAX,
         lh == crate::specs::part1_low_count((lh + hh) as u32, low_first) as nat,
-        ((lh + hh) as nat) * (stride@ as nat) <= plane_orig@.len(),
+        ((lh + hh) as nat) * (stride as nat) <= plane_orig.len(),
         strip_l.len() == lh * sw && strip_h.len() == hh * sw,
         forall|row: int, c: int| 0 <= row < lh && 0 <= c < sw ==> {
-            let v = plane_orig@[row * (stride@ as int) + (x0@ as int + c)];
+            let v = plane_orig@[row * (stride as int) + (x0 as int + c)];
             -MAX_9_7_1D_INPUT <= v <= MAX_9_7_1D_INPUT
                 && #[trigger] old(strip_l)@[row * (sw as int) + c] == (((((v as i64) * K_LOW + 32768i64) as i64) >> 16i64) as i32)
         },
         forall|row: int, c: int| 0 <= row < hh && 0 <= c < sw ==> {
-            let v = plane_orig@[(lh as int + row) * (stride@ as int) + (x0@ as int + c)];
+            let v = plane_orig@[(lh as int + row) * (stride as int) + (x0 as int + c)];
             -MAX_9_7_1D_INPUT <= v <= MAX_9_7_1D_INPUT
                 && #[trigger] old(strip_h)@[row * (sw as int) + c] == (((((v as i64) * K_HIGH + 32768i64) as i64) >> 16i64) as i32)
         },
@@ -1744,8 +1744,8 @@ fn scatter_strip_rows(
         final(strip_h).len() == old(strip_h).len(),
         forall|c: int| 0 <= c < sw ==> {
             crate::specs::part1_inverse_nine_seven(
-                crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, 0, lh as nat, x0@ as int + c),
-                crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, lh as nat, hh as nat, x0@ as int + c),
+                crate::specs::fast_dwt_i32_col(plane_orig@, stride as nat, 0, lh as nat, x0 as int + c),
+                crate::specs::fast_dwt_i32_col(plane_orig@, stride as nat, lh as nat, hh as nat, x0 as int + c),
                 low_first,
             ) == Ok::<Seq<i64>, crate::DecodeError>(
                 crate::specs::fast_dwt_interleave_i32(
@@ -1758,9 +1758,9 @@ fn scatter_strip_rows(
 ))]
 #[inline]
 fn dwt_vertical_strip_lift_9_7(
-    #[cfg(verus_keep_ghost)] plane_orig: Ghost<Seq<i32>>,
-    #[cfg(verus_keep_ghost)] stride: Ghost<usize>,
-    #[cfg(verus_keep_ghost)] x0: Ghost<usize>,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] plane_orig: &[i32],
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] stride: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] x0: usize,
     sw: usize,
     lh: usize,
     hh: usize,
@@ -1781,7 +1781,7 @@ fn dwt_vertical_strip_lift_9_7(
             let c = i % (sw as int);
             assert(row * (sw as int) + c == i);
             let _ = strip_l@[row * (sw as int) + c];
-            let v = plane_orig@[row * (stride@ as int) + (x0@ as int + c)];
+            let v = plane_orig@[row * (stride as int) + (x0 as int + c)];
             crate::specs::fast_dwt_q16_mul_bound(v as i64, K_LOW, MAX_9_7_1D_INPUT as i64, 83_000_000i64);
         }
         assert forall|i: int| 0 <= i < strip_h.len() implies -55_000_000i32 <= #[trigger] strip_h@[i] <= 55_000_000i32 by {
@@ -1790,7 +1790,7 @@ fn dwt_vertical_strip_lift_9_7(
             let c = i % (sw as int);
             assert(row * (sw as int) + c == i);
             let _ = strip_h@[row * (sw as int) + c];
-            let v = plane_orig@[(lh as int + row) * (stride@ as int) + (x0@ as int + c)];
+            let v = plane_orig@[(lh as int + row) * (stride as int) + (x0 as int + c)];
             crate::specs::fast_dwt_q16_mul_bound(v as i64, K_HIGH, MAX_9_7_1D_INPUT as i64, 55_000_000i64);
         }
     }
@@ -1859,18 +1859,18 @@ fn dwt_vertical_strip_lift_9_7(
         reveal_with_fuel(crate::specs::part1_nine_seven_lifting_prefix, 5);
         assert forall|c: int| 0 <= c < sw implies {
             crate::specs::part1_inverse_nine_seven(
-                crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, 0, lh as nat, x0@ as int + c),
-                crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, lh as nat, hh as nat, x0@ as int + c),
+                crate::specs::fast_dwt_i32_col(plane_orig@, stride as nat, 0, lh as nat, x0 as int + c),
+                crate::specs::fast_dwt_i32_col(plane_orig@, stride as nat, lh as nat, hh as nat, x0 as int + c),
                 low_first,
             ) == Ok::<Seq<i64>, crate::DecodeError>(
                 crate::specs::fast_dwt_interleave_i32(#[trigger] strip_col(sl_2, lh as nat, sw as nat, c), strip_col(sh_2, hh as nat, sw as nat, c), low_first)
             )
         } by {
-            let x = x0@ as int + c;
-            let l_orig = Seq::new(lh as nat, |row: int| plane_orig@[row * (stride@ as int) + x]);
-            let h_orig = Seq::new(hh as nat, |row: int| plane_orig@[(lh as int + row) * (stride@ as int) + x]);
-            assert(crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, 0, lh as nat, x) =~= l_orig.map_values(|v: i32| v as i64));
-            assert(crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, lh as nat, hh as nat, x) =~= h_orig.map_values(|v: i32| v as i64));
+            let x = x0 as int + c;
+            let l_orig = Seq::new(lh as nat, |row: int| plane_orig@[row * (stride as int) + x]);
+            let h_orig = Seq::new(hh as nat, |row: int| plane_orig@[(lh as int + row) * (stride as int) + x]);
+            assert(crate::specs::fast_dwt_i32_col(plane_orig@, stride as nat, 0, lh as nat, x) =~= l_orig.map_values(|v: i32| v as i64));
+            assert(crate::specs::fast_dwt_i32_col(plane_orig@, stride as nat, lh as nat, hh as nat, x) =~= h_orig.map_values(|v: i32| v as i64));
             let lc0 = strip_col(sl_0, lh as nat, sw as nat, c);
             let hc0 = strip_col(sh_0, hh as nat, sw as nat, c);
             let lc1 = strip_col(sl_1, lh as nat, sw as nat, c);
@@ -1900,19 +1900,19 @@ fn dwt_vertical_strip_lift_9_7(
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(
     requires
-        stride@ > 0,
-        x0@ + sw <= stride@ && sw > 0,
+        stride > 0,
+        x0 + sw <= stride && sw > 0,
         lh + hh >= 2 && lh + hh <= u32::MAX,
         lh == crate::specs::part1_low_count((lh + hh) as u32, low_first) as nat,
-        ((lh + hh) as nat) * (stride@ as nat) <= plane_orig@.len(),
+        ((lh + hh) as nat) * (stride as nat) <= plane_orig.len(),
         strip_l.len() == lh * sw && strip_h.len() == hh * sw,
         forall|row: int, c: int| 0 <= row < lh && 0 <= c < sw ==> {
-            let v = plane_orig@[row * (stride@ as int) + (x0@ as int + c)];
+            let v = plane_orig@[row * (stride as int) + (x0 as int + c)];
             -MAX_5_3_1D_INPUT <= v <= MAX_5_3_1D_INPUT
                 && #[trigger] old(strip_l)@[row * (sw as int) + c] == v
         },
         forall|row: int, c: int| 0 <= row < hh && 0 <= c < sw ==> {
-            let v = plane_orig@[(lh as int + row) * (stride@ as int) + (x0@ as int + c)];
+            let v = plane_orig@[(lh as int + row) * (stride as int) + (x0 as int + c)];
             -MAX_5_3_1D_INPUT <= v <= MAX_5_3_1D_INPUT
                 && #[trigger] old(strip_h)@[row * (sw as int) + c] == v
         },
@@ -1921,8 +1921,8 @@ fn dwt_vertical_strip_lift_9_7(
         final(strip_h).len() == old(strip_h).len(),
         forall|c: int| 0 <= c < sw ==> {
             crate::specs::part1_inverse_five_three(
-                crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, 0, lh as nat, x0@ as int + c),
-                crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, lh as nat, hh as nat, x0@ as int + c),
+                crate::specs::fast_dwt_i32_col(plane_orig@, stride as nat, 0, lh as nat, x0 as int + c),
+                crate::specs::fast_dwt_i32_col(plane_orig@, stride as nat, lh as nat, hh as nat, x0 as int + c),
                 low_first,
             ) == Ok::<Seq<i64>, crate::DecodeError>(
                 crate::specs::fast_dwt_interleave_i32(
@@ -1935,9 +1935,9 @@ fn dwt_vertical_strip_lift_9_7(
 ))]
 #[inline]
 fn dwt_vertical_strip_lift_5_3(
-    #[cfg(verus_keep_ghost)] plane_orig: Ghost<Seq<i32>>,
-    #[cfg(verus_keep_ghost)] stride: Ghost<usize>,
-    #[cfg(verus_keep_ghost)] x0: Ghost<usize>,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] plane_orig: &[i32],
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] stride: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] x0: usize,
     sw: usize,
     lh: usize,
     hh: usize,
@@ -1975,18 +1975,18 @@ fn dwt_vertical_strip_lift_5_3(
     proof! {
         assert forall|c: int| 0 <= c < sw implies {
             crate::specs::part1_inverse_five_three(
-                crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, 0, lh as nat, x0@ as int + c),
-                crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, lh as nat, hh as nat, x0@ as int + c),
+                crate::specs::fast_dwt_i32_col(plane_orig@, stride as nat, 0, lh as nat, x0 as int + c),
+                crate::specs::fast_dwt_i32_col(plane_orig@, stride as nat, lh as nat, hh as nat, x0 as int + c),
                 low_first,
             ) == Ok::<Seq<i64>, crate::DecodeError>(
                 crate::specs::fast_dwt_interleave_i32(#[trigger] strip_col(sl_1, lh as nat, sw as nat, c), strip_col(sh_1, hh as nat, sw as nat, c), low_first)
             )
         } by {
-            let x = x0@ as int + c;
-            let l_orig = Seq::new(lh as nat, |row: int| plane_orig@[row * (stride@ as int) + x]);
-            let h_orig = Seq::new(hh as nat, |row: int| plane_orig@[(lh as int + row) * (stride@ as int) + x]);
-            assert(crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, 0, lh as nat, x) =~= l_orig.map_values(|v: i32| v as i64));
-            assert(crate::specs::fast_dwt_i32_col(plane_orig@, stride@ as nat, lh as nat, hh as nat, x) =~= h_orig.map_values(|v: i32| v as i64));
+            let x = x0 as int + c;
+            let l_orig = Seq::new(lh as nat, |row: int| plane_orig@[row * (stride as int) + x]);
+            let h_orig = Seq::new(hh as nat, |row: int| plane_orig@[(lh as int + row) * (stride as int) + x]);
+            assert(crate::specs::fast_dwt_i32_col(plane_orig@, stride as nat, 0, lh as nat, x) =~= l_orig.map_values(|v: i32| v as i64));
+            assert(crate::specs::fast_dwt_i32_col(plane_orig@, stride as nat, lh as nat, hh as nat, x) =~= h_orig.map_values(|v: i32| v as i64));
             let lc1 = strip_col(sl_1, lh as nat, sw as nat, c);
             let hc1 = strip_col(sh_1, hh as nat, sw as nat, c);
             assert(strip_col(sl_0, lh as nat, sw as nat, c) =~= l_orig);
@@ -2063,41 +2063,10 @@ fn dwt_vertical_strip_i32(
         return false;
     }
 
-    #[cfg(verus_keep_ghost)]
-    proof_decl! {
-        let ghost plane_orig = plane@;
-    }
-
     if irreversible {
-        dwt_vertical_strip_lift_9_7(
-            #[cfg(verus_keep_ghost)]
-            Ghost(plane_orig),
-            #[cfg(verus_keep_ghost)]
-            Ghost(stride),
-            #[cfg(verus_keep_ghost)]
-            Ghost(x0),
-            sw,
-            lh,
-            hh,
-            low_first,
-            strip_l,
-            strip_h,
-        );
+        dwt_vertical_strip_lift_9_7(plane, stride, x0, sw, lh, hh, low_first, strip_l, strip_h);
     } else {
-        dwt_vertical_strip_lift_5_3(
-            #[cfg(verus_keep_ghost)]
-            Ghost(plane_orig),
-            #[cfg(verus_keep_ghost)]
-            Ghost(stride),
-            #[cfg(verus_keep_ghost)]
-            Ghost(x0),
-            sw,
-            lh,
-            hh,
-            low_first,
-            strip_l,
-            strip_h,
-        );
+        dwt_vertical_strip_lift_5_3(plane, stride, x0, sw, lh, hh, low_first, strip_l, strip_h);
     }
 
     // Scatter strip_l and strip_h back into interleaved rows of plane[0..out_h, x0..x0+sw].
