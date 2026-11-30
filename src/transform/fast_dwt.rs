@@ -1907,14 +1907,34 @@ proof fn dwt_vertical_strip_lift_9_7_proof(
         forall|i: int| 0 <= i < sh_1.len() ==> -289_000_000i32 <= #[trigger] sh_1[i] <= 289_000_000i32,
         forall|i: int| 0 <= i < sl_2.len() ==> -163_000_000i32 <= #[trigger] sl_2[i] <= 163_000_000i32,
         forall|i: int| 0 <= i < sh_2.len() ==> -807_000_000i32 <= #[trigger] sh_2[i] <= 807_000_000i32,
-        forall|c: int| 0 <= c < sw ==>
-            crate::specs::fast_dwt_9_7_lift_match(strip_col(sl_0, lh as nat, sw as nat, c), strip_col(sh_0, hh as nat, sw as nat, c), #[trigger] strip_col(sl_1, lh as nat, sw as nat, c), low_first, LIFT_0),
-        forall|c: int| 0 <= c < sw ==>
-            crate::specs::fast_dwt_9_7_lift_match(strip_col(sh_0, hh as nat, sw as nat, c), strip_col(sl_1, lh as nat, sw as nat, c), #[trigger] strip_col(sh_1, hh as nat, sw as nat, c), !low_first, LIFT_1),
-        forall|c: int| 0 <= c < sw ==>
-            crate::specs::fast_dwt_9_7_lift_match(strip_col(sl_1, lh as nat, sw as nat, c), strip_col(sh_1, hh as nat, sw as nat, c), #[trigger] strip_col(sl_2, lh as nat, sw as nat, c), low_first, LIFT_2),
-        forall|c: int| 0 <= c < sw ==>
-            crate::specs::fast_dwt_9_7_lift_match(strip_col(sh_1, hh as nat, sw as nat, c), strip_col(sl_2, lh as nat, sw as nat, c), #[trigger] strip_col(sh_2, hh as nat, sw as nat, c), !low_first, LIFT_3),
+        forall|r: int, c: int| 0 <= r < lh && 0 <= c < sw ==> {
+            let rl = if low_first { if r == 0 { 0int } else { r - 1 } } else { r };
+            let rr = if low_first { if r < hh { r } else { hh as int - 1 } } else { if r + 1 < hh { r + 1 } else { hh as int - 1 } };
+            #[trigger] sl_1[r * (sw as int) + c]
+                == (sl_0[r * (sw as int) + c] as int
+                    - (((((sh_0[rl * (sw as int) + c] as int + sh_0[rr * (sw as int) + c] as int) as i64 * LIFT_0 + 32768i64) as i64) >> 16i64) as int)) as i32
+        },
+        forall|r: int, c: int| 0 <= r < hh && 0 <= c < sw ==> {
+            let rl = if !low_first { if r == 0 { 0int } else { r - 1 } } else { r };
+            let rr = if !low_first { if r < lh { r } else { lh as int - 1 } } else { if r + 1 < lh { r + 1 } else { lh as int - 1 } };
+            #[trigger] sh_1[r * (sw as int) + c]
+                == (sh_0[r * (sw as int) + c] as int
+                    - (((((sl_1[rl * (sw as int) + c] as int + sl_1[rr * (sw as int) + c] as int) as i64 * LIFT_1 + 32768i64) as i64) >> 16i64) as int)) as i32
+        },
+        forall|r: int, c: int| 0 <= r < lh && 0 <= c < sw ==> {
+            let rl = if low_first { if r == 0 { 0int } else { r - 1 } } else { r };
+            let rr = if low_first { if r < hh { r } else { hh as int - 1 } } else { if r + 1 < hh { r + 1 } else { hh as int - 1 } };
+            #[trigger] sl_2[r * (sw as int) + c]
+                == (sl_1[r * (sw as int) + c] as int
+                    - (((((sh_1[rl * (sw as int) + c] as int + sh_1[rr * (sw as int) + c] as int) as i64 * LIFT_2 + 32768i64) as i64) >> 16i64) as int)) as i32
+        },
+        forall|r: int, c: int| 0 <= r < hh && 0 <= c < sw ==> {
+            let rl = if !low_first { if r == 0 { 0int } else { r - 1 } } else { r };
+            let rr = if !low_first { if r < lh { r } else { lh as int - 1 } } else { if r + 1 < lh { r + 1 } else { lh as int - 1 } };
+            #[trigger] sh_2[r * (sw as int) + c]
+                == (sh_1[r * (sw as int) + c] as int
+                    - (((((sl_2[rl * (sw as int) + c] as int + sl_2[rr * (sw as int) + c] as int) as i64 * LIFT_3 + 32768i64) as i64) >> 16i64) as int)) as i32
+        },
     ensures
         forall|c: int| 0 <= c < sw ==> {
             crate::specs::part1_inverse_nine_seven(
