@@ -664,6 +664,7 @@ impl<'data> PrivateLegacyBlock<'data> {
 verus! {
 
 #[verifier::spinoff_prover]
+#[verifier::rlimit(20)]
 proof fn record_extra_contribution_proof(
     before_view: crate::specs::PrivateLegacyBlockSpec,
     after_view: crate::specs::PrivateLegacyBlockSpec,
@@ -736,6 +737,7 @@ proof fn record_extra_contribution_proof(
             crate::specs::private_legacy_concat_body(after_view.contributions).last()
                 == if body.len() > 0 { body.last() } else { prev_last_byte },
 {
+    assert(!crate::specs::private_ht_style_ok(before_view.style));
     reveal_with_fuel(crate::specs::private_legacy_concat_body, 2);
     reveal_with_fuel(crate::specs::private_legacy_total_passes, 2);
     reveal_with_fuel(crate::specs::private_legacy_total_work, 2);
