@@ -49,6 +49,54 @@ fn style_eligible(style: Tier1CodingStyle, require_ht: bool) -> bool {
     }
 }
 
+pub(super) fn tile_eligible_compact(
+    size: &ImageSize,
+    tile: u16,
+    parts: &[TilePartPayload<'_>],
+    profile: &codestream::CodestreamProfile,
+) -> bool {
+    if parts.is_empty() || size.components == 0 {
+        return false;
+    }
+    if size.tile_bounds(tile).is_err() {
+        return false;
+    }
+    let first = &parts[0];
+    if first.multiple_component_transform.is_some() {
+        return false;
+    }
+    if matches!(first.coding_style.transform, WaveletTransform::Arbitrary(_)) {
+        return false;
+    }
+    let require_ht = profile.part15_requires_all_ht_blocks();
+    let mut component = 0_u16;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant component <= size.components,
+        decreases size.components - component,
+    ))]
+    while component < size.components {
+        let Ok(cs) = first.component_coding_styles.style(component) else {
+            return false;
+        };
+        if matches!(cs.transform, WaveletTransform::Arbitrary(_)) {
+            return false;
+        }
+        let Ok(t1) = cs.tier1_coding_style() else {
+            return false;
+        };
+        if matches!(t1.block_coding, Tier1BlockCoding::HighThroughput)
+            && first.coding_style.layers != 1
+        {
+            return false;
+        }
+        if !style_eligible(t1, require_ht) {
+            return false;
+        }
+        component += 1;
+    }
+    true
+}
+
 pub(super) fn eligible(
     size: &ImageSize,
     tile: u16,
@@ -2711,6 +2759,503 @@ pub(super) fn try_decode<'data>(
         prepared,
         counters,
         mct_work: work,
+    })
+}
+
+pub(super) struct DecodedTileI32 {
+    pub(super) planes: Vec<super::private_legacy_mallat::MallatPlaneI32>,
+    pub(super) counters: (u64, u64, u64),
+    pub(super) standard: (bool, bool),
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+#[verifier::spinoff_prover]
+pub(super) proof fn reconstruct_components_prefix_prepend(
+    initial: Seq<crate::specs::Part1AssemblyTile>,
+    plans: Seq<crate::specs::Part1PreparePlan>,
+    precincts: Seq<Seq<crate::specs::Tier1RawPlane>>,
+    styles: codestream::ComponentCodingStyles,
+    kernels: Seq<(u8, crate::specs::Part2RawKernel)>,
+    maximum_bytes: u64,
+    count: nat,
+    out: Seq<crate::specs::Part1AssemblyTile>,
+)
+    requires
+        crate::specs::part2_reconstruct_components_prefix(
+            Seq::empty(), plans, precincts, styles, kernels, maximum_bytes, count,
+        ) == (Ok::<(), crate::DecodeError>(()), out),
+    ensures
+        crate::specs::part2_reconstruct_components_prefix(
+            initial, plans, precincts, styles, kernels, maximum_bytes, count,
+        ) == (Ok::<(), crate::DecodeError>(()), initial + out),
+    decreases count,
+{
+    reveal(crate::specs::part2_reconstruct_components_prefix);
+    if count == 0 {
+        assert(out =~= Seq::empty());
+        assert(initial + out =~= initial);
+    } else {
+        let prev_empty = crate::specs::part2_reconstruct_components_prefix(
+            Seq::empty(), plans, precincts, styles, kernels, maximum_bytes, (count - 1) as nat,
+        );
+        assert(prev_empty.0.is_ok());
+        reconstruct_components_prefix_prepend(
+            initial, plans, precincts, styles, kernels, maximum_bytes, (count - 1) as nat, prev_empty.1,
+        );
+        let comp = crate::specs::part2_reconstruct_component(
+            plans[count as int - 1], precincts, styles, kernels, maximum_bytes,
+        ).get_Ok_0();
+        assert((initial + prev_empty.1).push(comp) =~= initial + prev_empty.1.push(comp));
+    }
+}
+
+#[verifier::spinoff_prover]
+pub(super) proof fn tile_packets_imply_trailer_packets(
+    parts: Seq<crate::specs::Part2OwnedTilePart>,
+    grid: crate::specs::Part1PacketGrid,
+    precincts: Seq<crate::specs::Part1PacketPrecinctState>,
+    selection: Option<Seq<u8>>,
+    limits: &ResourceLimits,
+    decoded: crate::packet::TilePacketDecode,
+    after: Seq<crate::specs::Part1PacketPrecinctState>,
+    discarded: u8,
+)
+    requires
+        crate::specs::part1_progression_tile_decode_owned(
+            parts, grid, precincts, selection, limits,
+        ) == (Ok::<crate::packet::TilePacketDecode, crate::DecodeError>(decoded), after),
+    ensures
+        crate::specs::part2_trailer_packet_value(
+            parts, grid, precincts, selection, limits, discarded,
+        ) == (Ok::<(crate::packet::TilePacketDecode, u8), crate::DecodeError>((decoded, discarded)), after),
+{
+    let input = crate::specs::part1_progression_tile_input_owned(parts, grid, precincts, selection, limits).get_Ok_0();
+    let params = crate::specs::part2_packet_parameters(parts, grid, input, selection, limits);
+    let progress = crate::specs::part1_tile_progress_initial(params).get_Ok_0();
+    let run = crate::specs::part1_tile_run(params, crate::specs::Part1TilePacketExecution { progress, precincts });
+    assert(run.0.is_ok());
+    assert(crate::specs::part1_tile_finish(params, run.1.progress).0 == Ok::<crate::packet::TilePacketDecode, crate::DecodeError>(decoded));
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires
+        private_legacy_blocks_fields_ok(plan.blocks@),
+        private_legacy_blocks_valid(private_legacy_blocks_view(plan.blocks@), limits),
+        private_legacy_precincts_layout_ok(plan.precincts@, plan.blocks.len() as nat),
+        private_legacy_plan_placement_bijection(
+            plan.components@,
+            plan.component_block_starts@,
+            plan.precincts@,
+            plan.blocks.len() as nat,
+        ),
+    ensures
+        match result {
+            None => true,
+            Some(planes_vec) => {
+                let b_view = private_legacy_blocks_view(plan.blocks@);
+                let planes = crate::specs::part2_precinct_decoder_planes(
+                    private_legacy_precincts_logical(plan.precincts@, b_view, limits),
+                );
+                planes_vec.len() == plan.components.len()
+                    && (forall|c: int| 0 <= c < planes_vec.len() ==> {
+                        let p = #[trigger] planes_vec@[c];
+                        p.component == plan.components@[c].component
+                            && (p.fraction_bits == 0u8 || p.fraction_bits == 16u8)
+                            && p.samples.len() == (p.width as nat) * (p.height as nat)
+                    })
+                    && private_legacy_blocks_all_segments_ok(b_view, limits)
+                    && crate::specs::part2_reconstruct_components_prefix(
+                        Seq::empty(),
+                        super::planning_components_view(plan.components@),
+                        planes,
+                        first.component_coding_styles,
+                        codestream::part2_kernel_registry(&first.part2_extensions),
+                        crate::limits::resource_decoded_bytes_limit(limits),
+                        plan.components.len() as nat,
+                    ) == (Ok::<(), crate::DecodeError>(()), super::private_legacy_mallat::mallat_planes_i32_view(planes_vec@))
+            },
+        },
+))]
+fn reconstruct_private_legacy_tile_components_i32(
+    plan: &PrivateLegacyTilePlan<'_>,
+    first: &TilePartPayload<'_>,
+    limits: &ResourceLimits,
+) -> Option<Vec<super::private_legacy_mallat::MallatPlaneI32>> {
+    let mut out = crate::allocation::empty_with_capacity(plan.components.len()).ok()?;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost b_view = private_legacy_blocks_view(plan.blocks@);
+        let ghost pass_limit = crate::limits::resource_code_block_pass_limit(limits);
+        let ghost byte_limit = crate::limits::resource_code_block_byte_limit(limits);
+        let ghost input_limit = crate::limits::resource_input_byte_limit(limits);
+        let ghost work_limit = crate::limits::resource_work_limit(limits);
+        let ghost planes = crate::specs::part2_precinct_decoder_planes(
+            private_legacy_precincts_logical(plan.precincts@, b_view, limits),
+        );
+        let ghost comp_plans = super::planning_components_view(plan.components@);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(crate::specs::part2_reconstruct_components_prefix);
+        assert(super::private_legacy_mallat::mallat_planes_i32_view(out@) =~= Seq::empty());
+    }
+    let mut scratch: Vec<u64> = Vec::new();
+    let mut concat_buf: Vec<u8> = Vec::new();
+    let mut ht_scratch = HtCompactScratch::new();
+    let mut dwt_scratch = FastDwtScratch::new();
+    let mut comp_idx = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            comp_idx <= plan.components.len(),
+            plan.component_block_starts.len() == plan.components.len(),
+            b_view == private_legacy_blocks_view(plan.blocks@),
+            pass_limit == crate::limits::resource_code_block_pass_limit(limits),
+            byte_limit == crate::limits::resource_code_block_byte_limit(limits),
+            input_limit == crate::limits::resource_input_byte_limit(limits),
+            work_limit == crate::limits::resource_work_limit(limits),
+            comp_plans == super::planning_components_view(plan.components@),
+            planes == crate::specs::part2_precinct_decoder_planes(
+                private_legacy_precincts_logical(plan.precincts@, b_view, limits),
+            ),
+            private_legacy_blocks_fields_ok(plan.blocks@),
+            private_legacy_blocks_valid(b_view, limits),
+            private_legacy_precincts_layout_ok(plan.precincts@, plan.blocks.len() as nat),
+            private_legacy_plan_placement_bijection(
+                plan.components@,
+                plan.component_block_starts@,
+                plan.precincts@,
+                plan.blocks.len() as nat,
+            ),
+            out.len() == comp_idx,
+            forall|c: int| 0 <= c < out.len() ==> {
+                let p = #[trigger] out@[c];
+                p.component == plan.components@[c].component
+                    && (p.fraction_bits == 0u8 || p.fraction_bits == 16u8)
+                    && p.samples.len() == (p.width as nat) * (p.height as nat)
+            },
+            forall|k: int| 0 <= k < if comp_idx < plan.components.len() { plan.component_block_starts@[comp_idx as int] as int } else { plan.blocks.len() as int } ==>
+                crate::specs::private_legacy_block_segment_ok(b_view[k], pass_limit, byte_limit, input_limit, work_limit),
+            crate::specs::part2_reconstruct_components_prefix(
+                Seq::empty(),
+                comp_plans,
+                planes,
+                first.component_coding_styles,
+                codestream::part2_kernel_registry(&first.part2_extensions),
+                crate::limits::resource_decoded_bytes_limit(limits),
+                comp_idx as nat,
+            ) == (Ok::<(), crate::DecodeError>(()), super::private_legacy_mallat::mallat_planes_i32_view(out@)),
+        decreases plan.components.len() - comp_idx,
+    ))]
+    while comp_idx < plan.components.len() {
+        let comp_plan = &plan.components[comp_idx];
+        let comp_start = plan.component_block_starts[comp_idx];
+        let (reconstructed, next_scratch) =
+            super::private_legacy_mallat::reconstruct_private_legacy_component_mallat_i32(
+                comp_plan,
+                comp_start,
+                first,
+                &plan.precincts,
+                &plan.blocks,
+                scratch,
+                &mut concat_buf,
+                &mut ht_scratch,
+                &mut dwt_scratch,
+                limits,
+            );
+        scratch = next_scratch;
+        let plane_i32 = reconstructed?;
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost prev_out = super::private_legacy_mallat::mallat_planes_i32_view(out@);
+            let ghost plane_view = super::private_legacy_mallat::mallat_plane_i32_view(plane_i32);
+        }
+        out.push(plane_i32);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            reveal(crate::specs::part2_reconstruct_components_prefix);
+            assert(super::private_legacy_mallat::mallat_planes_i32_view(out@) =~= prev_out.push(plane_view));
+        }
+        comp_idx += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(private_legacy_blocks_all_segments_ok(b_view, limits));
+    }
+    Some(out)
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires
+        crate::specs::part2_tile_decode_metadata_owned(
+            codestream::tile_parts_owned_view(parts@),
+            codestream::image_size_component_count(size),
+            discard,
+        ) == Ok(super::tile_decode_metadata_view(metadata)),
+    ensures match result {
+        None => true,
+        Some(decoded) => {
+            let raw_tiles = super::private_legacy_mallat::mallat_planes_i32_view(decoded.planes@);
+            decoded.standard == metadata.standard
+                && decoded.planes.len() == size.components
+                && (forall|c: int| 0 <= c < decoded.planes.len() ==> {
+                    let p = #[trigger] decoded.planes@[c];
+                    p.component == c as u16
+                        && (p.fraction_bits == 0u8 || p.fraction_bits == 16u8)
+                        && p.samples.len() == (p.width as nat) * (p.height as nat)
+                })
+                && (forall|initial_prepared: Seq<crate::specs::Part1AssemblyTile>, mct_work: u64|
+                    crate::specs::part1_prepared_standard_transform(raw_tiles, metadata.standard).0.is_ok() ==> ({
+                        let post = crate::specs::part1_prepared_standard_transform(raw_tiles, metadata.standard).1;
+                        #[trigger] crate::specs::part2_decode_tile_parts_at(
+                            size, tile, parts@, codestream::codestream_profile_capabilities(profile), discard, limits,
+                            initial_prepared, initial, mct_work,
+                        ) == Ok::<crate::specs::Part2DecodedLayoutTile, crate::DecodeError>(
+                            crate::specs::Part2DecodedLayoutTile {
+                                prepared: initial_prepared + post,
+                                counters: decoded.counters,
+                                mct_work,
+                            },
+                        )
+                    }))
+                && match discard {
+                    None => true,
+                    Some(d) => forall|initial_prepared: Seq<crate::specs::Part1AssemblyTile>, mct_work: u64, discarded: u8|
+                        crate::specs::part1_prepared_standard_transform(raw_tiles, metadata.standard).0.is_ok() ==> ({
+                            let post = crate::specs::part1_prepared_standard_transform(raw_tiles, metadata.standard).1;
+                            #[trigger] crate::specs::part2_trailer_tile_value(
+                                size, tile, codestream::tile_parts_owned_view(parts@),
+                                codestream::codestream_profile_capabilities(profile), d, limits,
+                                initial_prepared, initial, mct_work, discarded,
+                            ) == Ok::<(crate::specs::Part2DecodedLayoutTile, u8), crate::DecodeError>((
+                                crate::specs::Part2DecodedLayoutTile {
+                                    prepared: initial_prepared + post,
+                                    counters: decoded.counters,
+                                    mct_work,
+                                },
+                                discarded,
+                            ))
+                        }),
+                }
+        },
+    },
+))]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn try_decode_tile_i32<'data>(
+    size: &ImageSize,
+    tile: u16,
+    parts: &[TilePartPayload<'data>],
+    profile: &codestream::CodestreamProfile,
+    discard: Option<u8>,
+    metadata: &TileDecodeMetadata<'_, 'data>,
+    limits: &ResourceLimits,
+    initial: (u64, u64, u64),
+) -> Option<DecodedTileI32> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(super::tile_decode_metadata_view);
+        reveal(codestream::tile_part_owned_view);
+        codestream::selection_geometry_known_fields(size);
+    }
+    let first = metadata.first;
+    if first.multiple_component_transform.is_some() {
+        return None;
+    }
+    #[allow(clippy::manual_map)]
+    let maximum_resolution_counts = match discard {
+        None => None,
+        Some(_) => Some(metadata.resolution_counts.as_slice()),
+    };
+    let discard_levels = discard.unwrap_or(0);
+    let selected = maximum_resolution_counts.is_some();
+    let allow_multiple_ht_sets = profile.part15_allows_multiple_ht_sets();
+    let ht_magnitude_bound = profile.part15_magnitude_bound();
+    let require_all_ht_blocks = profile.part15_requires_all_ht_blocks();
+    let mut plan = plan_private_legacy_tile(
+        size,
+        tile,
+        first,
+        discard_levels,
+        allow_multiple_ht_sets,
+        ht_magnitude_bound,
+        require_all_ht_blocks,
+        limits,
+    )?;
+    if plan.components.len() != usize::from(size.components) {
+        return None;
+    }
+    let mut ci = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            ci <= plan.components.len(),
+            plan.components.len() == size.components,
+            forall|k: int| 0 <= k < ci ==> plan.components@[k].component == k as u16,
+        decreases plan.components.len() - ci,
+    ))]
+    while ci < plan.components.len() {
+        if usize::from(plan.components[ci].component) != ci {
+            return None;
+        }
+        ci += 1;
+    }
+    let packets = match maximum_resolution_counts {
+        None => plan.grid.packet_count(),
+        Some(counts) => plan.grid.selected_packet_count(counts).ok()?,
+    };
+    let total_packets = initial.0.checked_add(packets)?;
+    if total_packets > limits.maximum_packets() {
+        return None;
+    }
+    let precinct_count = if selected {
+        packets.checked_div(u64::from(first.coding_style.layers))?
+    } else {
+        plan.grid.total_precinct_count().ok()?
+    };
+    let total_precincts = initial.1.checked_add(precinct_count)?;
+    if total_precincts > limits.maximum_precincts() {
+        return None;
+    }
+    let total_blocks =
+        account_private_legacy_plan_blocks(&plan.components, selected, initial.2, limits)?;
+    let counters = (total_packets, total_precincts, total_blocks);
+
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost pre_precincts = plan.precincts@;
+        let ghost pre_blocks_len = plan.blocks.len() as nat;
+        let ghost pre_plan_spec = crate::specs::Part2ProgressionTilePlan {
+            tile,
+            coding_style: first.coding_style,
+            coding_styles: first.component_coding_styles,
+            grid: crate::packet::packet_grid_view(&plan.grid),
+            precincts: private_legacy_precincts_logical(
+                plan.precincts@,
+                private_legacy_blocks_view(plan.blocks@),
+                limits,
+            ),
+            components: super::planning_components_view(plan.components@),
+        };
+    }
+    if !collect_private_legacy_packets(
+        parts,
+        &plan.grid,
+        &mut plan.precincts,
+        &mut plan.blocks,
+        maximum_resolution_counts,
+        limits,
+    ) {
+        return None;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(private_legacy_plan_placement_bijection(
+            plan.components@,
+            plan.component_block_starts@,
+            plan.precincts@,
+            plan.blocks.len() as nat,
+        )) by {
+            assert(plan.precincts.len() == pre_precincts.len());
+            assert(plan.blocks.len() == pre_blocks_len);
+        }
+    }
+    let planes = reconstruct_private_legacy_tile_components_i32(&plan, first, limits)?;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        codestream::owned_extensions_registry_known(&first.part2_extensions);
+        let b_view = private_legacy_blocks_view(plan.blocks@);
+        let after_precincts = private_legacy_precincts_logical(plan.precincts@, b_view, limits);
+        let raw_tiles = super::private_legacy_mallat::mallat_planes_i32_view(planes@);
+        let sel_spec = match maximum_resolution_counts {
+            None => None,
+            Some(counts) => Some(counts@),
+        };
+        let pkt_res = crate::specs::part1_progression_tile_decode_owned(
+            codestream::tile_parts_owned_view(parts@),
+            pre_plan_spec.grid,
+            pre_plan_spec.precincts,
+            sel_spec,
+            limits,
+        );
+        assert(pkt_res.0.is_ok() && pkt_res.1 == after_precincts);
+        let decoded_pkt = pkt_res.0.get_Ok_0();
+        let decoder_planes = crate::specs::part2_precinct_decoder_planes(after_precincts);
+        let kernels = codestream::part2_kernel_registry(&first.part2_extensions);
+        assert forall|initial_prepared: Seq<crate::specs::Part1AssemblyTile>, mct_work: u64|
+            crate::specs::part1_prepared_standard_transform(raw_tiles, metadata.standard).0.is_ok() implies ({
+                let post = crate::specs::part1_prepared_standard_transform(raw_tiles, metadata.standard).1;
+                #[trigger] crate::specs::part2_decode_tile_parts_at(
+                    size, tile, parts@, codestream::codestream_profile_capabilities(profile), discard, limits,
+                    initial_prepared, initial, mct_work,
+                ) == Ok::<crate::specs::Part2DecodedLayoutTile, crate::DecodeError>(
+                    crate::specs::Part2DecodedLayoutTile {
+                        prepared: initial_prepared + post,
+                        counters,
+                        mct_work,
+                    },
+                )
+            }) by {
+            reconstruct_components_prefix_prepend(
+                initial_prepared,
+                pre_plan_spec.components,
+                decoder_planes,
+                first.component_coding_styles,
+                kernels,
+                crate::limits::resource_decoded_bytes_limit(limits),
+                pre_plan_spec.components.len(),
+                raw_tiles,
+            );
+            assert((initial_prepared + raw_tiles).skip(initial_prepared.len() as int) =~= raw_tiles);
+        }
+        if let Some(d) = discard {
+            assert forall|initial_prepared: Seq<crate::specs::Part1AssemblyTile>, mct_work: u64, discarded: u8|
+                crate::specs::part1_prepared_standard_transform(raw_tiles, metadata.standard).0.is_ok() implies ({
+                    let post = crate::specs::part1_prepared_standard_transform(raw_tiles, metadata.standard).1;
+                    #[trigger] crate::specs::part2_trailer_tile_value(
+                        size, tile, codestream::tile_parts_owned_view(parts@),
+                        codestream::codestream_profile_capabilities(profile), d, limits,
+                        initial_prepared, initial, mct_work, discarded,
+                    ) == Ok::<(crate::specs::Part2DecodedLayoutTile, u8), crate::DecodeError>((
+                        crate::specs::Part2DecodedLayoutTile {
+                            prepared: initial_prepared + post,
+                            counters,
+                            mct_work,
+                        },
+                        discarded,
+                    ))
+                }) by {
+                tile_packets_imply_trailer_packets(
+                    codestream::tile_parts_owned_view(parts@),
+                    pre_plan_spec.grid,
+                    pre_plan_spec.precincts,
+                    sel_spec,
+                    limits,
+                    decoded_pkt,
+                    after_precincts,
+                    discarded,
+                );
+                reconstruct_components_prefix_prepend(
+                    initial_prepared,
+                    pre_plan_spec.components,
+                    decoder_planes,
+                    first.component_coding_styles,
+                    kernels,
+                    crate::limits::resource_decoded_bytes_limit(limits),
+                    pre_plan_spec.components.len(),
+                    raw_tiles,
+                );
+                assert((initial_prepared + raw_tiles).skip(initial_prepared.len() as int) =~= raw_tiles);
+            }
+        }
+    }
+    Some(DecodedTileI32 {
+        planes,
+        counters,
+        standard: metadata.standard,
     })
 }
 
