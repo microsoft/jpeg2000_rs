@@ -2916,7 +2916,9 @@ proof fn dwt_zero_detail_5_3_horiz_low_proof(
         }
     }
     crate::specs::fast_dwt_horizontal_prefix_from_rows(ll_band, hl_band, true, false, low_rows, lh as nat);
-    assert(low_rows.subrange(0, (out_w * lh) as int) =~= low_rows);
+    assert((lh as int) * (out_w as int) == (out_w as int) * (lh as int)) by(nonlinear_arith);
+    assert(low_rows.subrange(0, (lh as int) * (out_w as int)) =~= low_rows);
+    assert(crate::specs::part1_horizontal_prefix(ll_band, hl_band, true, false, lh as nat) == Ok::<Seq<i64>, crate::DecodeError>(low_rows));
 }
 
 #[verifier::spinoff_prover]
@@ -2995,7 +2997,9 @@ proof fn dwt_zero_detail_5_3_horiz_high_proof(
         assert(high_rows.subrange(row * (out_w as int), (row + 1) * (out_w as int)) =~= Seq::new(out_w as nat, |_i: int| 0i64));
     }
     crate::specs::fast_dwt_horizontal_prefix_from_rows(lh_band, hh_band, true, false, high_rows, hh);
-    assert(high_rows.subrange(0, (out_w * hh) as int) =~= high_rows);
+    assert((hh as int) * (out_w as int) == (out_w as int) * (hh as int)) by(nonlinear_arith);
+    assert(high_rows.subrange(0, (hh as int) * (out_w as int)) =~= high_rows);
+    assert(crate::specs::part1_horizontal_prefix(lh_band, hh_band, true, false, hh) == Ok::<Seq<i64>, crate::DecodeError>(high_rows));
 }
 
 #[verifier::spinoff_prover]
@@ -3931,6 +3935,7 @@ proof fn inverse_level_all_zero_proof(
                 )
     }),
 {
+    hide(crate::specs::part1_inverse_level);
     let ll_band = (lw as u32, lh as u32, crate::specs::fast_dwt_region(orig, stride as nat, 0, 0, lw as nat, lh as nat));
     let hl_band = (hw as u32, lh as u32, crate::specs::fast_dwt_region(orig, stride as nat, lw as nat, 0, hw as nat, lh as nat));
     let lh_band = (lw as u32, hh as u32, crate::specs::fast_dwt_region(orig, stride as nat, 0, lh as nat, lw as nat, hh as nat));
