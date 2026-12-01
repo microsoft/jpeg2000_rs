@@ -1,0 +1,65 @@
+{
+  "phase": "functional-only",
+  "source_results": {
+    "Base": {
+      "source": "15e43d888e1a1d906794d8bfbe0e7d7c641e7633",
+      "functional_gate": "PASS",
+      "differences": 0,
+      "represented_outcomes": 7563,
+      "actual_processes": 7563
+    },
+    "PR530": {
+      "source": "1441581f8b3ac67e163f76f0617593f560415429",
+      "functional_gate": "PASS",
+      "differences": 0,
+      "represented_outcomes": 7563,
+      "actual_processes": 5042
+    }
+  },
+  "image_requests_per_source": 310,
+  "image_configurations_per_source": 2480,
+  "pdfs_per_source": 41,
+  "configurations_per_source": 2521,
+  "represented_backend_outcomes": 15126,
+  "actual_functional_processes": 12605,
+  "cpp_control": "Fresh immutable common-base capture reused after per-source binary/input identity checks.",
+  "independent_reference_controls_per_source": 10,
+  "targeted_tests": 46,
+  "environment": {
+    "cpu": "Neoverse-N2 ARM64",
+    "shared_host": true,
+    "original_llvm24": true,
+    "compiler_flags": "actual O3/native/ThinLTO/linkO3, same-revision C/Rust halves and identical shim/FFI core archives"
+  },
+  "performance": "pending",
+  "performance_note": "Original65-workload selection,3 rounds,7 image/5 PDF timed reps,3 warmups,CPU2; source and backend orders rotate. Base block shared across heads; comparisons correlated/descriptive, not independent confirmatory CIs.",
+  "rss_note": "Original consumer protocol captures elapsed p50/p90 and a2GiB data cap; no new per-process RSS attribution is fabricated.",
+  "merge_authorization": false,
+  "runtime_modified": false,
+  "replacement_gate": false,
+  "files": {
+    "Base/build-audit.json": "397d9d579c9b36554ef4ae0769c02b209ed7409fa97a994ef339d82b11448ab1",
+    "Base/diagnostic-parity.json": "013fe0bcbff8aa336e896128f0622ec2bd347cb67044b8992c095cd357ab560f",
+    "Base/ffi-tests.xml": "9096f416710730e2f8fcc18c3f03bc0880d053f8a3b0f927f1ae7e6f89f0297c",
+    "Base/functional-gate.json": "bf7105f9514c02a853a54b2d8ef20f772106d834d07c8662ba220656113096d4",
+    "Base/functionality.json": "785b93aede29913e9ec1b340ee1aa899f26bc7fc9f5ae9633100e083d208ebda",
+    "Base/references.json": "d3d1be1988c223ebad8220fcf4987d16d08788d6a648591cb6efe8ba173d8eb2",
+    "Base/shim-tests.xml": "f59f7722b8d9082ffdfda76ebd3bc686c06bd65286f0174d43d1ed16ae92dbea",
+    "PR530/build-audit.json": "023bd3e69814d62e6d1e072ff7a5cf787f8830dcfbe08c7082d5d165cc76d4bc",
+    "PR530/comparison-gate.json": "779a01c460e7616737a99d6f3b674fcbaebbf540cab7ef2fd110cea29432b2e8",
+    "PR530/diagnostic-parity.json": "013fe0bcbff8aa336e896128f0622ec2bd347cb67044b8992c095cd357ab560f",
+    "PR530/ffi-tests.xml": "9a72c1e5bd21e0a3dc443af0375e42945d04923924c806aed1df6cce222d4b0d",
+    "PR530/functional-gate.json": "8f7f08dcebdaf22d7594f62f52bc96da738e71296b62b49a66a2982da366f595",
+    "PR530/functionality.json": "785b93aede29913e9ec1b340ee1aa899f26bc7fc9f5ae9633100e083d208ebda",
+    "PR530/references.json": "d3d1be1988c223ebad8220fcf4987d16d08788d6a648591cb6efe8ba173d8eb2",
+    "PR530/shim-tests.xml": "fcf96e38e7195013fc8af87a4bc572c4e8440805ebcb81aefb2ee2071cad5c9d",
+    "README.md": "f9e1f06be646d9afa3e0ba12d0f11df4924c97da03d2e320ff01c2a2177b49f2",
+    "actual-command-projections.json.gz": "0c079eb9336ef72246379897e125a9f1a11c580b9c8db45024ad2318da925737",
+    "diagnostic-parity.json": "1d1311ffdc4f573554b5bdbb7b59e81fcb39a9d92c2d122ba6bb785ade7bff82",
+    "environment.json": "86f37da113cded4f0ab38f1ebe94588ff70b7d46b4dd8ba762ad9c2c0e02cb2b",
+    "input-verification.json": "42089708d1242cd946ed8e0276eda315876a3306834fd5021330ece651e4808f",
+    "native-tests.json": "aecf44b7ed44f0ec776b22bc726dc6bb6e7bd5d4a608fe84434354f282d04ec0",
+    "sources.json": "822e4410e64f50451f4227abf23aea1b57560ff033e31c389d7c524dcef3413c",
+    "targeted-tests.json": "581c8d3e8454df21444d0358c14fb05220a6d01ae16c339f893b8ffbd71b11f2"
+  }
+}
