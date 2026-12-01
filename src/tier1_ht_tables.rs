@@ -179,3 +179,59 @@ pub(crate) const HT_VLC_NON_INITIAL: [u16; 1024] = [
     0x00f3, 0x00e6, 0xf8fd, 0x0016, 0x0004, 0x0086, 0x0055, 0x006f, 0x00f3, 0x00c6, 0x00b5, 0xb8bf,
     0xf4fd, 0x115e, 0xa8ee, 0x222f,
 ];
+
+#[cfg_attr(
+    verus_keep_ghost,
+    vstd::prelude::verus_spec(result =>
+        requires idx < 1024,
+        ensures result == crate::tier1::ht_vlc_table_view(initial)[idx as int],
+    )
+)]
+#[inline(always)]
+pub(super) fn ht_vlc_lookup(initial: bool, idx: usize) -> u16 {
+    if initial {
+        HT_VLC_INITIAL[idx]
+    } else {
+        HT_VLC_NON_INITIAL[idx]
+    }
+}
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    #[verifier::spinoff_prover]
+    pub(super) proof fn lemma_ht_vlc_initial_ok()
+        ensures
+            crate::specs::vlc_table_all_ok(crate::tier1::ht_vlc_table_view(true)),
+    {
+        reveal(crate::specs::vlc_table_all_ok);
+        assert(HT_VLC_INITIAL@.len() == 1024);
+        assert(crate::specs::vlc_table_ctx_ok_from(HT_VLC_INITIAL@, 0, 0)) by (compute_only);
+        assert(crate::specs::vlc_table_ctx_ok_from(HT_VLC_INITIAL@, 1, 0)) by (compute_only);
+        assert(crate::specs::vlc_table_ctx_ok_from(HT_VLC_INITIAL@, 2, 0)) by (compute_only);
+        assert(crate::specs::vlc_table_ctx_ok_from(HT_VLC_INITIAL@, 3, 0)) by (compute_only);
+        assert(crate::specs::vlc_table_ctx_ok_from(HT_VLC_INITIAL@, 4, 0)) by (compute_only);
+        assert(crate::specs::vlc_table_ctx_ok_from(HT_VLC_INITIAL@, 5, 0)) by (compute_only);
+        assert(crate::specs::vlc_table_ctx_ok_from(HT_VLC_INITIAL@, 6, 0)) by (compute_only);
+        assert(crate::specs::vlc_table_ctx_ok_from(HT_VLC_INITIAL@, 7, 0)) by (compute_only);
+    }
+
+    #[verifier::spinoff_prover]
+    pub(super) proof fn lemma_ht_vlc_non_initial_ok()
+        ensures
+            crate::specs::vlc_table_all_ok(crate::tier1::ht_vlc_table_view(false)),
+    {
+        reveal(crate::specs::vlc_table_all_ok);
+        assert(HT_VLC_NON_INITIAL@.len() == 1024);
+        assert(crate::specs::vlc_table_ctx_ok_from(HT_VLC_NON_INITIAL@, 0, 0)) by (compute_only);
+        assert(crate::specs::vlc_table_ctx_ok_from(HT_VLC_NON_INITIAL@, 1, 0)) by (compute_only);
+        assert(crate::specs::vlc_table_ctx_ok_from(HT_VLC_NON_INITIAL@, 2, 0)) by (compute_only);
+        assert(crate::specs::vlc_table_ctx_ok_from(HT_VLC_NON_INITIAL@, 3, 0)) by (compute_only);
+        assert(crate::specs::vlc_table_ctx_ok_from(HT_VLC_NON_INITIAL@, 4, 0)) by (compute_only);
+        assert(crate::specs::vlc_table_ctx_ok_from(HT_VLC_NON_INITIAL@, 5, 0)) by (compute_only);
+        assert(crate::specs::vlc_table_ctx_ok_from(HT_VLC_NON_INITIAL@, 6, 0)) by (compute_only);
+        assert(crate::specs::vlc_table_ctx_ok_from(HT_VLC_NON_INITIAL@, 7, 0)) by (compute_only);
+    }
+}

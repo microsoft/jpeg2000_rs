@@ -173,6 +173,8 @@ pub use cold_rollback_snapshot::*;
 mod jpip_copy_packets;
 pub use cold_tag_storage::*;
 pub use jpip_copy_packets::*;
+mod fast_ht;
+pub(crate) use fast_ht::*;
 mod cold_tier1_initial;
 pub use cold_tier1_initial::*;
 mod private_ht_primary;
