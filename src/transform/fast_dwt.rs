@@ -1680,7 +1680,7 @@ fn strip16_lift_5_3_predict_from_zero(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verifier::rlimit(30), verus_spec(
     requires
         target.len() + src.len() >= 2 && target.len() + src.len() <= usize::MAX,
         target.len() == if target_first {
@@ -1811,7 +1811,31 @@ fn strip16_lift_9_7<const STEP: u8>(
             dst[c] -= ((i64::from(a + b) * i64::from(factor) + 32_768) >> 16) as i32;
             c += 1;
         }
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost prev_target = target@; }
         target[r] = dst;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|row: int, col: int| 0 <= row < (r + 1) as int && 0 <= col < STRIP_WIDTH implies {
+                let rli = if target_first { if row == 0 { 0int } else { row - 1 } } else { row };
+                let rri = if target_first { if row < sn { row } else { sn as int - 1 } } else { if row + 1 < sn { row + 1 } else { sn as int - 1 } };
+                target@[row][col]
+                    == (#[trigger] old(target)@[row][col] as int
+                        - (((((src@[rli][col] as int + src@[rri][col] as int) as i64 * (factor as i64) + 32768i64) as i64) >> 16i64) as int)) as i32
+                    && -out_bound <= target@[row][col] <= out_bound
+            } by {
+                if row < r as int {
+                    assert(target@[row] == prev_target[row]);
+                    let _ = old(target)@[row][col];
+                } else {
+                    assert(row == r as int);
+                    assert(target@[row] == dst);
+                    assert(target@[row][col] == dst@[col]);
+                    assert(left[col] == src@[rl as int][col]);
+                    assert(right[col] == src@[rr as int][col]);
+                }
+            }
+        }
         r += 1;
     }
     #[cfg(verus_keep_ghost)]

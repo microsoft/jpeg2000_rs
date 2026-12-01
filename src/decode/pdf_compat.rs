@@ -48,12 +48,12 @@ pub struct PdfReconstructedImage {
     pub recovery: PdfRecovery,
 }
 
-struct PreparedPdfInput<'a> {
-    file: Option<jp2::Jp2File<'a>>,
-    original: &'a [u8],
-    repaired: Option<Vec<u8>>,
-    preflight_work: u64,
-    ordinary: bool,
+pub(super) struct PreparedPdfInput<'a> {
+    pub(super) file: Option<jp2::Jp2File<'a>>,
+    pub(super) original: &'a [u8],
+    pub(super) repaired: Option<Vec<u8>>,
+    pub(super) preflight_work: u64,
+    pub(super) ordinary: bool,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -71,6 +71,15 @@ verus! {
             ordinary: value.ordinary,
         }
     }
+
+    pub(super) proof fn prepared_pdf_input_view_known(value: &PreparedPdfInput<'_>)
+        ensures
+            prepared_pdf_input_view(value).ordinary == value.ordinary,
+            prepared_pdf_input_view(value).file == match value.file { None => None, Some(file) => Some(jp2::raw_jp2_file_view(&file)) },
+            prepared_pdf_input_view(value).original == value.original@,
+            prepared_pdf_input_view(value).repaired == match value.repaired { None => None, Some(bytes) => Some(bytes@) },
+            prepared_pdf_input_view(value).preflight_work == value.preflight_work,
+    {}
 
     pub(crate) open spec fn prepared_pdf_input_outcome(result: Result<PreparedPdfInput<'_>, DecodeError>)
         -> Result<crate::specs::Part2PdfPrepared, DecodeError> {
@@ -93,7 +102,7 @@ verus! {
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures result@ == crate::specs::part2_pdf_effective_input(prepared_pdf_input_view(prepared)),
 ))]
-fn effective_input<'p, 'a>(prepared: &'p PreparedPdfInput<'a>) -> &'p [u8] {
+pub(super) fn effective_input<'p, 'a>(prepared: &'p PreparedPdfInput<'a>) -> &'p [u8] {
     #[cfg(verus_keep_ghost)]
     proof! { reveal(prepared_pdf_input_view); }
     match &prepared.repaired {
@@ -143,7 +152,7 @@ fn jpx_file(file: &jp2::Jp2File<'_>) -> bool {
             == Ok(jp2::associated_header_option(header)),
     },
 ))]
-fn output_header<'p>(
+pub(super) fn output_header<'p>(
     prepared: &'p PreparedPdfInput<'_>,
 ) -> Result<Option<&'p jp2::Jp2Header>, DecodeError> {
     #[cfg(verus_keep_ghost)]
@@ -177,7 +186,7 @@ fn output_header<'p>(
         prepared_pdf_input_outcome(result) != Err(DecodeError::AllocationFailed) ==>
             prepared_pdf_input_outcome(result) == crate::specs::part2_pdf_prepare_value(input@, crate::options::decode_options_limits(options)),
 ))]
-fn prepare_pdf_input<'a>(
+pub(super) fn prepare_pdf_input<'a>(
     input: &'a [u8],
     options: &DecodeOptions,
 ) -> Result<PreparedPdfInput<'a>, DecodeError> {
@@ -278,7 +287,7 @@ fn prepare_pdf_input<'a>(
     ensures result == crate::specs::part2_pdf_validate_layout(input@, prepared_pdf_input_view(prepared),
         codestream::complete_codestream_info_view(&layout.info), crate::options::decode_options_limits(options)),
 ))]
-fn validate_pdf_layout(
+pub(super) fn validate_pdf_layout(
     input: &[u8],
     prepared: &PreparedPdfInput<'_>,
     layout: &CodestreamLayout<'_>,
@@ -748,7 +757,7 @@ fn inspect_pdf_compatible_untrimmed(
             && 2 <= end && end < input.len() && input.len() - end <= 2,
     },
 ))]
-fn pdf_eol_end(input: &[u8], error: DecodeError) -> Option<usize> {
+pub(super) fn pdf_eol_end(input: &[u8], error: DecodeError) -> Option<usize> {
     let offset = match error {
         DecodeError::MalformedInput {
             offset,
@@ -1027,7 +1036,7 @@ fn count_repair_base(
             crate::pdf_tile_count::count_repair_outcome(result) == crate::specs::part2_count_prepare_value(input@,
                 crate::options::decode_options_limits(options), error),
 ))]
-fn prepare_pdf_count_repair(
+pub(super) fn prepare_pdf_count_repair(
     input: &[u8],
     options: &DecodeOptions,
     error: DecodeError,

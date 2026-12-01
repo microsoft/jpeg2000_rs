@@ -603,7 +603,11 @@ mod compact_legacy;
 #[allow(unused_imports)]
 pub(crate) use compact_legacy::decode_compact_legacy_scratch;
 pub(crate) use compact_legacy::decode_compact_legacy_with_fast_scratch;
-pub(crate) use fast_legacy::FastLegacyScratch;
+pub(crate) use fast_ht::decode_fast_ht_cleanup_to_i32_plane;
+pub(crate) use fast_legacy::{
+    FastLegacyDirectStatus, FastLegacyScratch, try_decode_fast_legacy_discard,
+    try_decode_fast_legacy_to_i32_plane,
+};
 #[cfg_attr(verus_keep_ghost, verifier::verify)]
 mod fast_legacy;
 pub(crate) use ht_cleanup::{HtCompactScratch, decode_compact_ht_cleanup_scratch};

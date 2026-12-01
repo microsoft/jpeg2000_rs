@@ -4847,6 +4847,3235 @@ pub(super) fn decode_fast_ht_cleanup_words(
     true
 }
 
+// ============================================================================
+// Direct-to-i32-Mallat-Plane Single-Pass 64-bit HT Cleanup Decoder
+// ============================================================================
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    #[verifier::opaque]
+    spec fn plane_matches_direct_words(
+        plane: Seq<i32>,
+        orig_plane: Seq<i32>,
+        words: Seq<u64>,
+        stride: usize,
+        dst_x: usize,
+        dst_y: usize,
+        width: u16,
+        height: u16,
+        step: i64,
+        reversible: bool,
+    ) -> bool {
+        plane.len() == orig_plane.len()
+            && words.len() == (width as nat) * (height as nat)
+            && (forall|pr: int, pc: int| #![trigger plane[pr * (stride as int) + pc]]
+                0 <= pr && 0 <= pc < stride && pr * (stride as int) + pc < plane.len()
+                    && !(dst_y as int <= pr && pr < dst_y as int + height as int
+                         && dst_x as int <= pc && pc < dst_x as int + width as int) ==>
+                    plane[pr * (stride as int) + pc] == orig_plane[pr * (stride as int) + pc])
+            && (forall|r: int, c: int| #![trigger plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)]]
+                0 <= r < height && 0 <= c < width ==>
+                    crate::specs::ht_direct_cell_matches(
+                        plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)],
+                        crate::specs::compact_coefficient(words[r * (width as int) + c]),
+                        step,
+                        reversible,
+                    ))
+    }
+
+    #[verifier::opaque]
+    spec fn plane_block_zero(
+        plane: Seq<i32>,
+        stride: usize,
+        dst_x: usize,
+        dst_y: usize,
+        width: u16,
+        height: u16,
+    ) -> bool {
+        forall|r: int, c: int| #![trigger plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)]]
+            0 <= r < height && 0 <= c < width ==>
+                plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)] == 0i32
+    }
+
+    #[verifier::spinoff_prover]
+    proof fn plane_direct_init_matches(
+        plane: Seq<i32>,
+        stride: usize,
+        dst_x: usize,
+        dst_y: usize,
+        width: u16,
+        height: u16,
+        step: i64,
+        reversible: bool,
+    )
+        requires
+            width > 0 && height > 0,
+            stride > 0,
+            dst_x + (width as nat) <= stride,
+            (dst_y + (height as nat)) * stride <= plane.len(),
+            step >= 0,
+            reversible ==> step == 1,
+            forall|r: int, c: int| #![trigger plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)]]
+                0 <= r < height && 0 <= c < width ==>
+                    plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)] == 0i32,
+        ensures
+            plane_block_zero(plane, stride, dst_x, dst_y, width, height),
+            plane_matches_direct_words(
+                plane,
+                plane,
+                Seq::new((width as nat) * (height as nat), |_k: int| HT_COMPACT_EMPTY),
+                stride,
+                dst_x,
+                dst_y,
+                width,
+                height,
+                step,
+                reversible,
+            ),
+    {
+        reveal(plane_matches_direct_words);
+        reveal(plane_block_zero);
+        crate::specs::ht_direct_empty_matches_fused(step, reversible);
+        let words = Seq::new((width as nat) * (height as nat), |_k: int| HT_COMPACT_EMPTY);
+        assert forall|r: int, c: int| #![trigger plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)]]
+            0 <= r < height && 0 <= c < width implies
+                crate::specs::ht_direct_cell_matches(
+                    plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)],
+                    crate::specs::compact_coefficient(words[r * (width as int) + c]),
+                    step,
+                    reversible,
+                ) by {
+            assert(0 <= r * (width as int) + c < (width as int) * (height as int)) by (nonlinear_arith)
+                requires 0 <= r < height, 0 <= c < width;
+            assert(words[r * (width as int) + c] == HT_COMPACT_EMPTY);
+        }
+        assert(words =~= Seq::new((width as nat) * (height as nat), |_k: int| HT_COMPACT_EMPTY));
+    }
+
+    #[verifier::spinoff_prover]
+    proof fn plane_direct_update_preserves(
+        before_plane: Seq<i32>,
+        orig_plane: Seq<i32>,
+        before_words: Seq<u64>,
+        stride: usize,
+        dst_x: usize,
+        dst_y: usize,
+        width: u16,
+        height: u16,
+        step: i64,
+        reversible: bool,
+        sx: u16,
+        sy: u16,
+        mag: u64,
+        raw: u64,
+    )
+        requires
+            width > 0 && height > 0,
+            stride > 0,
+            dst_x + (width as nat) <= stride,
+            (dst_y + (height as nat)) * stride <= before_plane.len(),
+            sx < width && sy < height,
+            step >= 0,
+            reversible ==> step == 1,
+            1 <= mag <= crate::specs::ht_direct_max_mag(step, reversible),
+            plane_matches_direct_words(
+                before_plane, orig_plane, before_words, stride, dst_x, dst_y, width, height, step, reversible,
+            ),
+        ensures ({
+            let dst_idx = (dst_y as int + sy as int) * (stride as int) + (dst_x as int + sx as int);
+            let local_idx = (sy as int) * (width as int) + (sx as int);
+            let new_word = mag | HT_COMPACT_EMPTY_SIG | ((raw & 1u64) << 39u64);
+            let sample = crate::specs::ht_direct_sample_i32(mag, raw, step, reversible);
+            let after_plane = before_plane.update(dst_idx, sample);
+            let after_words = before_words.update(local_idx, new_word);
+            0 <= dst_idx < before_plane.len()
+                && 0 <= local_idx < before_words.len()
+                && plane_matches_direct_words(
+                    after_plane, orig_plane, after_words, stride, dst_x, dst_y, width, height, step, reversible,
+                )
+                && (((!reversible && step == 0) && plane_block_zero(before_plane, stride, dst_x, dst_y, width, height))
+                    ==> plane_block_zero(after_plane, stride, dst_x, dst_y, width, height))
+        }),
+    {
+        reveal(plane_matches_direct_words);
+        reveal(plane_block_zero);
+        crate::specs::ht_direct_sample_matches_fused(mag, raw, step, reversible);
+        let dst_idx = (dst_y as int + sy as int) * (stride as int) + (dst_x as int + sx as int);
+        let local_idx = (sy as int) * (width as int) + (sx as int);
+        let new_word = mag | HT_COMPACT_EMPTY_SIG | ((raw & 1u64) << 39u64);
+        let sample = crate::specs::ht_direct_sample_i32(mag, raw, step, reversible);
+        let after_plane = before_plane.update(dst_idx, sample);
+        let after_words = before_words.update(local_idx, new_word);
+
+        assert(0 <= dst_idx < before_plane.len()) by (nonlinear_arith)
+            requires
+                dst_idx == (dst_y as int + sy as int) * (stride as int) + (dst_x as int + sx as int),
+                0 <= sy < height, 0 <= sx < width,
+                dst_x + (width as nat) <= stride,
+                (dst_y + (height as nat)) * stride <= before_plane.len();
+        assert(0 <= local_idx < before_words.len()) by (nonlinear_arith)
+            requires
+                local_idx == (sy as int) * (width as int) + (sx as int),
+                0 <= sy < height, 0 <= sx < width,
+                before_words.len() == (width as nat) * (height as nat);
+
+        assert forall|pr: int, pc: int| #![trigger after_plane[pr * (stride as int) + pc]]
+            0 <= pr && 0 <= pc < stride && pr * (stride as int) + pc < after_plane.len()
+                && !(dst_y as int <= pr && pr < dst_y as int + height as int
+                     && dst_x as int <= pc && pc < dst_x as int + width as int)
+            implies after_plane[pr * (stride as int) + pc] == orig_plane[pr * (stride as int) + pc] by {
+            crate::specs::rowwise_index(pr, pc, stride as int);
+            crate::specs::rowwise_index(dst_y as int + sy as int, dst_x as int + sx as int, stride as int);
+            assert(pr * (stride as int) + pc != dst_idx);
+            let _ = before_plane[pr * (stride as int) + pc];
+        }
+
+        assert forall|r: int, c: int| #![trigger after_plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)]]
+            0 <= r < height && 0 <= c < width implies
+                crate::specs::ht_direct_cell_matches(
+                    after_plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)],
+                    crate::specs::compact_coefficient(after_words[r * (width as int) + c]),
+                    step,
+                    reversible,
+                ) by {
+            if r == sy as int && c == sx as int {
+                assert(after_words[local_idx] == new_word);
+                assert(after_plane[dst_idx] == sample);
+            } else {
+                crate::specs::rowwise_index(r, c, width as int);
+                crate::specs::rowwise_index(sy as int, sx as int, width as int);
+                crate::specs::rowwise_index(dst_y as int + r, dst_x as int + c, stride as int);
+                crate::specs::rowwise_index(dst_y as int + sy as int, dst_x as int + sx as int, stride as int);
+                assert(r * (width as int) + c != local_idx);
+                assert((dst_y as int + r) * (stride as int) + (dst_x as int + c) != dst_idx);
+                let _ = before_plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)];
+            }
+        }
+
+        if (!reversible && step == 0) && plane_block_zero(before_plane, stride, dst_x, dst_y, width, height) {
+            assert(sample == 0i32);
+            assert forall|r: int, c: int| #![trigger after_plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)]]
+                0 <= r < height && 0 <= c < width implies
+                    after_plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)] == 0i32 by {
+                let _ = before_plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)];
+            }
+        }
+    }
+}
+
+/// Register-local single-sample direct-to-`i32`-plane extractor for `sig == 0x0f`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Always-inlined register-local direct-to-plane sample step compiles to straight-line code."
+)]
+#[cfg_attr(
+    verus_keep_ghost,
+    verifier::spinoff_prover,
+    verifier::rlimit(40),
+    verus_spec(result =>
+        requires
+            width > 0 && height > 0,
+            old(ghost_words)@.len() == (width as nat) * (height as nat),
+            old(ghost_words)@.len() <= 4096,
+            stride > 0,
+            dst_x + (width as nat) <= stride,
+            (dst_y + (height as nat)) * stride <= old(plane).len(),
+            step >= 0,
+            REVERSIBLE ==> step == 1,
+            max_mag == crate::specs::ht_direct_max_mag(step, REVERSIBLE),
+            quads_per_row <= 32,
+            col < quads_per_row,
+            sample < 4,
+            1 <= completed_u <= 12,
+            shift <= 30,
+            quad@.x + 1 < width && quad@.y + 1 < height,
+            quad@.significance == 0x0fu8,
+            quad@.embedded_magnitude == emb_1 && quad@.embedded_bit_mask == emb_k,
+            dst_idx == ((dst_y + quad@.y as nat + (sample & 1u8) as nat) * (stride as nat)
+                + (dst_x + quad@.x as nat + (sample >> 1u8) as nat)),
+            dst_idx < old(plane).len(),
+            old(ghost_words)@[((quad@.y as nat + (sample & 1u8) as nat) * (width as nat)
+                + (quad@.x as nat + (sample >> 1u8) as nat)) as int] == HT_COMPACT_EMPTY,
+            12 <= *old(mbits) <= 64,
+            *old(mbits) < 64 ==> (*old(mbuf) >> (*old(mbits) as u64)) == 0u64,
+            old(magsgn).wf(cleanup_len@, count@, scanned@),
+            old(magsgn).buf == *old(mbuf) && old(magsgn).bits == *old(mbits),
+            scanned@ + 1 <= count@,
+            count@ == (width as nat) * (height as nat),
+            old(magsgn).ghost_stats@.coefficients_scanned == scanned@,
+            old(magsgn).ghost_stats@.coding_symbols <= scanned@,
+            old(magsgn).ghost_stats@.newly_significant <= scanned@,
+            forall|k: int| 0 <= k < quads_per_row + 1 ==> old(cur_exp)@[k] <= 33u8,
+            plane_matches_direct_words(
+                old(plane)@, orig_plane@, old(ghost_words)@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+            ),
+        ensures
+            final(plane).len() == old(plane).len(),
+            final(ghost_words)@.len() == old(ghost_words)@.len(),
+            result ==> ({
+                let local_idx = ((quad@.y as nat + (sample & 1u8) as nat) * (width as nat)
+                    + (quad@.x as nat + (sample >> 1u8) as nat)) as int;
+                final(magsgn).wf(cleanup_len@, count@, scanned@ + 1)
+                    && *final(mbits) + 12 >= *old(mbits)
+                    && *final(mbits) <= *old(mbits)
+                    && (*final(mbits) < 64 ==> (*final(mbuf) >> (*final(mbits) as u64)) == 0u64)
+                    && final(magsgn).buf == *final(mbuf) && final(magsgn).bits == *final(mbits)
+                    && final(magsgn).ghost_stats@.coefficients_scanned == scanned@ + 1
+                    && final(magsgn).ghost_stats@.coding_symbols <= scanned@ + 1
+                    && final(magsgn).ghost_stats@.newly_significant <= scanned@ + 1
+                    && (forall|k: int| 0 <= k < quads_per_row + 1 ==> final(cur_exp)@[k] <= 33u8)
+                    && (forall|k: int| 0 <= k < final(ghost_words)@.len() && k != local_idx
+                        ==> final(ghost_words)@[k] == old(ghost_words)@[k])
+                    && plane_matches_direct_words(
+                        final(plane)@, orig_plane@, final(ghost_words)@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+                    )
+                    && (((!REVERSIBLE && step == 0) && plane_block_zero(old(plane)@, stride, dst_x, dst_y, width, height))
+                        ==> plane_block_zero(final(plane)@, stride, dst_x, dst_y, width, height))
+                    && crate::specs::ht_plane_sample(
+                        fast_plane_view(width, height, old(ghost_words)@, old(magsgn).view_state(), prev_exp@, old(cur_exp)@, quads_per_row, old(magsgn).ghost_stats@),
+                        quad@, width, height, col as nat, completed_u, (shift + 1) as u16, sample,
+                    ) == (
+                        Ok::<(), crate::DecodeError>(()),
+                        fast_plane_view(width, height, final(ghost_words)@, final(magsgn).view_state(), prev_exp@, final(cur_exp)@, quads_per_row, final(magsgn).ghost_stats@),
+                    )
+            }),
+    )
+)]
+#[inline(always)]
+fn decode_sample_48_all_sig_i32<const REVERSIBLE: bool>(
+    plane: &mut [i32],
+    magsgn: &mut FastMagSgn<'_>,
+    mbuf: &mut u64,
+    mbits: &mut u8,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] prev_exp: &[u8; 34],
+    cur_exp: &mut [u8; 34],
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] width: u16,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] height: u16,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] stride: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] dst_x: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] dst_y: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] quads_per_row: usize,
+    col: usize,
+    dst_idx: usize,
+    sample: u8,
+    emb_1: u8,
+    emb_k: u8,
+    completed_u: u8,
+    shift: u8,
+    step: i64,
+    max_mag: u64,
+    #[cfg(verus_keep_ghost)] ghost_words: &mut Ghost<Seq<u64>>,
+    #[cfg(verus_keep_ghost)] orig_plane: Ghost<Seq<i32>>,
+    #[cfg(verus_keep_ghost)] quad: Ghost<super::HtQuadMetadata>,
+    #[cfg(verus_keep_ghost)] cleanup_len: Ghost<nat>,
+    #[cfg(verus_keep_ghost)] count: Ghost<nat>,
+    #[cfg(verus_keep_ghost)] scanned: Ghost<nat>,
+) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(FastMagSgn::wf);
+        assert(((emb_k >> sample) & 1u8) <= 1u8) by (bit_vector) requires sample < 4u8;
+    }
+    let mn = completed_u - ((emb_k >> sample) & 1);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((1u64 << (mn as u64)) >= 1u64) by (bit_vector) requires mn <= 12u8;
+    }
+    let raw = *mbuf & ((1_u64 << u64::from(mn)) - 1);
+    let bin = (raw | (u64::from((emb_1 >> sample) & 1) << u64::from(mn))) | 1;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let mb = *mbuf;
+        assert(1u64 <= bin && bin <= 0x1fffu64) by (bit_vector)
+            requires sample < 4u8, mn <= 12u8, raw == (mb & sub(1u64 << (mn as u64), 1u64)),
+                bin == ((raw | ((((emb_1 >> sample) & 1u8) as u64) << (mn as u64))) | 1u64);
+    }
+    let mag = ((bin + 2) << shift) >> 1;
+    if mag > max_mag {
+        return false;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(mag >= 1u64) by (bit_vector)
+            requires 1u64 <= bin && bin <= 0x1fffu64, shift <= 30u8,
+                mag == ((add(bin, 2u64) << (shift as u64)) >> 1u64);
+        crate::specs::ht_direct_sample_matches_fused(mag, raw, step, REVERSIBLE);
+    }
+    let abs_val: i32 = if REVERSIBLE {
+        mag as i32
+    } else {
+        (((2_i64 * (mag as i64) + 1_i64) * step) >> 1) as i32
+    };
+    let val = if (raw & 1) != 0 { -abs_val } else { abs_val };
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost p_before = plane@;
+        let ghost w_before = ghost_words@;
+        let ghost ce_before = cur_exp@;
+    }
+    plane[dst_idx] = val;
+    if sample == 1 {
+        let exp = (64 - bin.leading_zeros()) as u8;
+        if exp > cur_exp[col] {
+            cur_exp[col] = exp;
+        }
+    } else if sample == 3 {
+        let exp = (64 - bin.leading_zeros()) as u8;
+        cur_exp[col + 1] = exp;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let sx = (quad@.x as nat + (sample >> 1u8) as nat) as u16;
+        let sy = (quad@.y as nat + (sample & 1u8) as nat) as u16;
+        let local_idx = (sy as int) * (width as int) + (sx as int);
+        assert(
+            (0x0fu8 & (1u8 << sample)) != 0u8
+                && (sample >> 1u8) <= 1u8 && (sample & 1u8) <= 1u8
+                && (((emb_k >> sample) & 1u8) == if (emb_k & (1u8 << sample)) != 0u8 { 1u8 } else { 0u8 })
+                && (((emb_1 >> sample) & 1u8) == if (emb_1 & (1u8 << sample)) != 0u8 { 1u8 } else { 0u8 })
+                && ((1u64 << (mn as u64)) - 1u64) as u64 == crate::specs::low_mask_u64(mn)
+                && ((((emb_1 >> sample) & 1u8) as u64) << (mn as u64))
+                    == if (emb_1 & (1u8 << sample)) != 0u8 { 1u64 << (mn as u64) } else { 0u64 }
+        ) by (bit_vector) requires sample < 4u8, mn <= 12u8;
+        let new_word = mag | HT_COMPACT_EMPTY_SIG | ((raw & 1u64) << 39u64);
+        plane_direct_update_preserves(
+            p_before, orig_plane@, w_before, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+            sx, sy, mag, raw,
+        );
+        *ghost_words = Ghost(w_before.update(local_idx, new_word));
+        let g_exp = (64 - vstd::std_specs::bits::u64_leading_zeros(bin)) as u8;
+        if sample == 1 {
+            assert(cur_exp@ =~= ce_before.update(
+                col as int,
+                if g_exp > ce_before[col as int] { g_exp } else { ce_before[col as int] },
+            ));
+        }
+        fast_sample_step_proof(
+            width, height, w_before, ghost_words@, magsgn.ghost_state@, *mbuf, *mbits, prev_exp@, ce_before, cur_exp@,
+            quads_per_row, magsgn.ghost_stats@, quad@, col, completed_u, shift, sample, mn, raw, mag, g_exp,
+        );
+        crate::specs::magsgn_read_bits_props(magsgn.ghost_state@, mn as nat);
+        let old_b = *mbuf;
+        let old_n = *mbits;
+        if old_n - mn < 64 {
+            assert(((old_b >> (mn as u64)) >> ((old_n - mn) as u64)) == 0u64) by (bit_vector)
+                requires
+                    mn <= 12u8, mn <= old_n, old_n <= 64u8,
+                    sub(old_n as u64, mn as u64) < 64u64,
+                    (old_n < 64u8 ==> (old_b >> (old_n as u64)) == 0u64);
+        }
+        magsgn.ghost_state = Ghost(crate::specs::magsgn_read_bits_spec(magsgn.ghost_state@, mn as nat).1);
+        let st = magsgn.ghost_stats@;
+        magsgn.ghost_stats = Ghost(super::Tier1PassStatistics {
+            coefficients_scanned: (st.coefficients_scanned + 1) as u32,
+            coding_symbols: (st.coding_symbols + 1) as u32,
+            newly_significant: (st.newly_significant + 1) as u32,
+            ..st
+        });
+    }
+    *mbuf >>= u64::from(mn);
+    *mbits -= mn;
+    magsgn.buf = *mbuf;
+    magsgn.bits = *mbits;
+    true
+}
+
+/// Branchless `sig == 0x0f` direct-to-`i32`-plane 48-bit single-refill quad path.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Register-local sig == 0x0f direct-to-plane quad path avoids branches and refills."
+)]
+#[cfg_attr(
+    verus_keep_ghost,
+    verifier::spinoff_prover,
+    verifier::rlimit(40),
+    verus_spec(result =>
+        requires
+            width > 0 && height > 0,
+            old(ghost_words)@.len() == (width as nat) * (height as nat),
+            old(ghost_words)@.len() <= 4096,
+            stride > 0,
+            dst_x + (width as nat) <= stride,
+            (dst_y + (height as nat)) * stride <= old(plane).len(),
+            row0_base == (dst_y + y as nat) * stride + dst_x,
+            step >= 0,
+            REVERSIBLE ==> step == 1,
+            max_mag == crate::specs::ht_direct_max_mag(step, REVERSIBLE),
+            quads_per_row <= 32,
+            col < quads_per_row,
+            1 <= completed_u <= 12,
+            shift <= 30,
+            quad@.x == x && quad@.y == y && quad@.significance == 0x0fu8
+                && quad@.embedded_magnitude == emb_1 && quad@.embedded_bit_mask == emb_k,
+            x + 1 < width,
+            y + 1 < height,
+            old(magsgn).wf(cleanup_len@, count@, scanned@),
+            old(magsgn).bits >= 48,
+            scanned@ + 4 <= count@,
+            count@ == (width as nat) * (height as nat),
+            old(magsgn).ghost_stats@.coefficients_scanned == scanned@,
+            old(magsgn).ghost_stats@.coding_symbols <= scanned@,
+            old(magsgn).ghost_stats@.newly_significant <= scanned@,
+            old(ghost_words)@[(y as nat * width as nat + x as nat) as int] == HT_COMPACT_EMPTY,
+            old(ghost_words)@[((y as nat + 1) * width as nat + x as nat) as int] == HT_COMPACT_EMPTY,
+            old(ghost_words)@[(y as nat * width as nat + x as nat + 1) as int] == HT_COMPACT_EMPTY,
+            old(ghost_words)@[((y as nat + 1) * width as nat + x as nat + 1) as int] == HT_COMPACT_EMPTY,
+            forall|k: int| 0 <= k < quads_per_row + 1 ==> old(cur_exp)@[k] <= 33u8,
+            plane_matches_direct_words(
+                old(plane)@, orig_plane@, old(ghost_words)@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+            ),
+        ensures
+            final(plane).len() == old(plane).len(),
+            final(ghost_words)@.len() == old(ghost_words)@.len(),
+            result ==> (
+                final(magsgn).wf(cleanup_len@, count@, scanned@ + 4)
+                    && final(magsgn).ghost_stats@.coefficients_scanned == scanned@ + 4
+                    && final(magsgn).ghost_stats@.coding_symbols <= scanned@ + 4
+                    && final(magsgn).ghost_stats@.newly_significant <= scanned@ + 4
+                    && (forall|k: int| 0 <= k < quads_per_row + 1 ==> final(cur_exp)@[k] <= 33u8)
+                    && (forall|k: int| 0 <= k < final(ghost_words)@.len()
+                        && k != (y as int * width as int + x as int)
+                        && k != ((y as int + 1) * width as int + x as int)
+                        && k != (y as int * width as int + x as int + 1)
+                        && k != ((y as int + 1) * width as int + x as int + 1)
+                        ==> final(ghost_words)@[k] == old(ghost_words)@[k])
+                    && plane_matches_direct_words(
+                        final(plane)@, orig_plane@, final(ghost_words)@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+                    )
+                    && (((!REVERSIBLE && step == 0) && plane_block_zero(old(plane)@, stride, dst_x, dst_y, width, height))
+                        ==> plane_block_zero(final(plane)@, stride, dst_x, dst_y, width, height))
+                    && crate::specs::ht_plane_samples(
+                        fast_plane_view(width, height, old(ghost_words)@, old(magsgn).view_state(), prev_exp@, old(cur_exp)@, quads_per_row, old(magsgn).ghost_stats@),
+                        quad@, width, height, col as nat, completed_u, (shift + 1) as u16, 4,
+                    ) == (
+                        Ok::<(), crate::DecodeError>(()),
+                        fast_plane_view(width, height, final(ghost_words)@, final(magsgn).view_state(), prev_exp@, final(cur_exp)@, quads_per_row, final(magsgn).ghost_stats@),
+                    )
+            ),
+    )
+)]
+#[inline(always)]
+fn decode_quad_fast_48_all_sig_i32<const REVERSIBLE: bool>(
+    plane: &mut [i32],
+    magsgn: &mut FastMagSgn<'_>,
+    prev_exp: &[u8; 34],
+    cur_exp: &mut [u8; 34],
+    width: u16,
+    height: u16,
+    stride: usize,
+    dst_x: usize,
+    dst_y: usize,
+    row0_base: usize,
+    quads_per_row: usize,
+    col: usize,
+    x: u16,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] y: u16,
+    emb_1: u8,
+    emb_k: u8,
+    completed_u: u8,
+    shift: u8,
+    step: i64,
+    max_mag: u64,
+    #[cfg(verus_keep_ghost)] ghost_words: &mut Ghost<Seq<u64>>,
+    #[cfg(verus_keep_ghost)] orig_plane: Ghost<Seq<i32>>,
+    #[cfg(verus_keep_ghost)] quad: Ghost<super::HtQuadMetadata>,
+    #[cfg(verus_keep_ghost)] cleanup_len: Ghost<nat>,
+    #[cfg(verus_keep_ghost)] count: Ghost<nat>,
+    #[cfg(verus_keep_ghost)] scanned: Ghost<nat>,
+) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(magsgn.bits <= 64 && (magsgn.bits < 64 ==> (magsgn.buf >> (magsgn.bits as u64)) == 0u64)) by {
+            reveal(FastMagSgn::wf);
+        };
+        assert(
+            row0_base + (x as nat) < plane.len()
+                && row0_base + (x as nat) + stride + 1 < plane.len()
+                && (dst_y + (y as nat)) * stride + dst_x + (x as nat) + 1 < (dst_y + (y as nat) + 1) * stride + dst_x + (x as nat)
+                && (dst_y + (y as nat) + 1) * stride + dst_x + (x as nat) + 1 < plane.len()
+        ) by (nonlinear_arith)
+            requires
+                row0_base == (dst_y + y as nat) * stride + dst_x,
+                x + 1 < width, y + 1 < height,
+                dst_x + (width as nat) <= stride,
+                (dst_y + (height as nat)) * stride <= plane.len();
+        reveal_with_fuel(crate::specs::ht_plane_samples, 5);
+        assert(
+            (0u8 >> 1u8) == 0u8 && (0u8 & 1u8) == 0u8
+                && (1u8 >> 1u8) == 0u8 && (1u8 & 1u8) == 1u8
+                && (2u8 >> 1u8) == 1u8 && (2u8 & 1u8) == 0u8
+                && (3u8 >> 1u8) == 1u8 && (3u8 & 1u8) == 1u8
+        ) by (bit_vector);
+    }
+    let mut mbuf = magsgn.buf;
+    let mut mbits = magsgn.bits;
+    let row0 = row0_base + usize::from(x);
+    let row1 = row0 + stride;
+    if row1 + 1 >= plane.len() || row0 + 1 >= row1 {
+        return false;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let l0: int = (y as int) * (width as int) + (x as int);
+        let l1: int = (y as int + 1) * (width as int) + (x as int);
+        let l2: int = (y as int) * (width as int) + (x as int + 1);
+        let l3: int = (y as int + 1) * (width as int) + (x as int + 1);
+        assert(
+            row1 == (dst_y + y as nat + 1) * stride + (dst_x + x as nat)
+                && l0 < l2 && l2 < l1 && l1 < l3 && l3 < ghost_words@.len()
+                && ((quad@.y as nat + (0u8 & 1u8) as nat) * (width as nat) + (quad@.x as nat + (0u8 >> 1u8) as nat)) as int == l0
+                && ((quad@.y as nat + (1u8 & 1u8) as nat) * (width as nat) + (quad@.x as nat + (1u8 >> 1u8) as nat)) as int == l1
+                && ((quad@.y as nat + (2u8 & 1u8) as nat) * (width as nat) + (quad@.x as nat + (2u8 >> 1u8) as nat)) as int == l2
+                && ((quad@.y as nat + (3u8 & 1u8) as nat) * (width as nat) + (quad@.x as nat + (3u8 >> 1u8) as nat)) as int == l3
+        ) by (nonlinear_arith)
+            requires
+                row0 == (dst_y + y as nat) * stride + dst_x + x as nat,
+                row1 == row0 + stride,
+                quad@.x == x, quad@.y == y,
+                (0u8 >> 1u8) == 0u8 && (0u8 & 1u8) == 0u8,
+                (1u8 >> 1u8) == 0u8 && (1u8 & 1u8) == 1u8,
+                (2u8 >> 1u8) == 1u8 && (2u8 & 1u8) == 0u8,
+                (3u8 >> 1u8) == 1u8 && (3u8 & 1u8) == 1u8,
+                l0 == (y as int) * (width as int) + (x as int),
+                l1 == (y as int + 1) * (width as int) + (x as int),
+                l2 == (y as int) * (width as int) + (x as int + 1),
+                l3 == (y as int + 1) * (width as int) + (x as int + 1),
+                x + 1 < width, y + 1 < height,
+                ghost_words@.len() == (width as nat) * (height as nat);
+    }
+    if !decode_sample_48_all_sig_i32::<REVERSIBLE>(
+        plane,
+        magsgn,
+        &mut mbuf,
+        &mut mbits,
+        prev_exp,
+        cur_exp,
+        width,
+        height,
+        stride,
+        dst_x,
+        dst_y,
+        quads_per_row,
+        col,
+        row0,
+        0,
+        emb_1,
+        emb_k,
+        completed_u,
+        shift,
+        step,
+        max_mag,
+        #[cfg(verus_keep_ghost)]
+        ghost_words,
+        #[cfg(verus_keep_ghost)]
+        orig_plane,
+        #[cfg(verus_keep_ghost)]
+        quad,
+        #[cfg(verus_keep_ghost)]
+        cleanup_len,
+        #[cfg(verus_keep_ghost)]
+        count,
+        #[cfg(verus_keep_ghost)]
+        scanned,
+    ) {
+        return false;
+    }
+    if !decode_sample_48_all_sig_i32::<REVERSIBLE>(
+        plane,
+        magsgn,
+        &mut mbuf,
+        &mut mbits,
+        prev_exp,
+        cur_exp,
+        width,
+        height,
+        stride,
+        dst_x,
+        dst_y,
+        quads_per_row,
+        col,
+        row1,
+        1,
+        emb_1,
+        emb_k,
+        completed_u,
+        shift,
+        step,
+        max_mag,
+        #[cfg(verus_keep_ghost)]
+        ghost_words,
+        #[cfg(verus_keep_ghost)]
+        orig_plane,
+        #[cfg(verus_keep_ghost)]
+        quad,
+        #[cfg(verus_keep_ghost)]
+        cleanup_len,
+        #[cfg(verus_keep_ghost)]
+        count,
+        #[cfg(verus_keep_ghost)]
+        verus_exec_expr!(Ghost(scanned@ + 1)),
+    ) {
+        return false;
+    }
+    if !decode_sample_48_all_sig_i32::<REVERSIBLE>(
+        plane,
+        magsgn,
+        &mut mbuf,
+        &mut mbits,
+        prev_exp,
+        cur_exp,
+        width,
+        height,
+        stride,
+        dst_x,
+        dst_y,
+        quads_per_row,
+        col,
+        row0 + 1,
+        2,
+        emb_1,
+        emb_k,
+        completed_u,
+        shift,
+        step,
+        max_mag,
+        #[cfg(verus_keep_ghost)]
+        ghost_words,
+        #[cfg(verus_keep_ghost)]
+        orig_plane,
+        #[cfg(verus_keep_ghost)]
+        quad,
+        #[cfg(verus_keep_ghost)]
+        cleanup_len,
+        #[cfg(verus_keep_ghost)]
+        count,
+        #[cfg(verus_keep_ghost)]
+        verus_exec_expr!(Ghost(scanned@ + 2)),
+    ) {
+        return false;
+    }
+    decode_sample_48_all_sig_i32::<REVERSIBLE>(
+        plane,
+        magsgn,
+        &mut mbuf,
+        &mut mbits,
+        prev_exp,
+        cur_exp,
+        width,
+        height,
+        stride,
+        dst_x,
+        dst_y,
+        quads_per_row,
+        col,
+        row1 + 1,
+        3,
+        emb_1,
+        emb_k,
+        completed_u,
+        shift,
+        step,
+        max_mag,
+        #[cfg(verus_keep_ghost)]
+        ghost_words,
+        #[cfg(verus_keep_ghost)]
+        orig_plane,
+        #[cfg(verus_keep_ghost)]
+        quad,
+        #[cfg(verus_keep_ghost)]
+        cleanup_len,
+        #[cfg(verus_keep_ghost)]
+        count,
+        #[cfg(verus_keep_ghost)]
+        verus_exec_expr!(Ghost(scanned@ + 3)),
+    )
+}
+
+/// Sparse 48-bit single-refill direct-to-`i32`-plane quad path.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Register-local direct-to-plane quad path avoids per-sample refills."
+)]
+#[cfg_attr(
+    verus_keep_ghost,
+    verifier::spinoff_prover,
+    verifier::rlimit(80),
+    verus_spec(result =>
+        requires
+            width > 0 && height > 0,
+            old(ghost_words)@.len() == (width as nat) * (height as nat),
+            old(ghost_words)@.len() <= 4096,
+            stride > 0,
+            dst_x + (width as nat) <= stride,
+            (dst_y + (height as nat)) * stride <= old(plane).len(),
+            row0_base == (dst_y + y as nat) * stride + dst_x,
+            step >= 0,
+            REVERSIBLE ==> step == 1,
+            max_mag == crate::specs::ht_direct_max_mag(step, REVERSIBLE),
+            quads_per_row <= 32,
+            col < quads_per_row,
+            1 <= completed_u <= 12,
+            shift <= 30,
+            quad@.x == x && quad@.y == y && quad@.significance == sig
+                && quad@.embedded_magnitude == emb_1 && quad@.embedded_bit_mask == emb_k,
+            x + 1 < width,
+            y + 1 < height,
+            sig <= 15,
+            old(magsgn).wf(cleanup_len@, count@, scanned@),
+            old(magsgn).bits >= 48,
+            scanned@ + 4 <= count@,
+            count@ == (width as nat) * (height as nat),
+            old(magsgn).ghost_stats@.coefficients_scanned == scanned@,
+            old(magsgn).ghost_stats@.coding_symbols <= scanned@,
+            old(magsgn).ghost_stats@.newly_significant <= scanned@,
+            old(ghost_words)@[(y as nat * width as nat + x as nat) as int] == HT_COMPACT_EMPTY,
+            old(ghost_words)@[((y as nat + 1) * width as nat + x as nat) as int] == HT_COMPACT_EMPTY,
+            old(ghost_words)@[(y as nat * width as nat + x as nat + 1) as int] == HT_COMPACT_EMPTY,
+            old(ghost_words)@[((y as nat + 1) * width as nat + x as nat + 1) as int] == HT_COMPACT_EMPTY,
+            forall|k: int| 0 <= k < quads_per_row + 1 ==> old(cur_exp)@[k] <= 33u8,
+            plane_matches_direct_words(
+                old(plane)@, orig_plane@, old(ghost_words)@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+            ),
+        ensures
+            final(plane).len() == old(plane).len(),
+            final(ghost_words)@.len() == old(ghost_words)@.len(),
+            result ==> (
+                final(magsgn).wf(cleanup_len@, count@, scanned@ + 4)
+                    && final(magsgn).ghost_stats@.coefficients_scanned == scanned@ + 4
+                    && final(magsgn).ghost_stats@.coding_symbols <= scanned@ + 4
+                    && final(magsgn).ghost_stats@.newly_significant <= scanned@ + 4
+                    && (forall|k: int| 0 <= k < quads_per_row + 1 ==> final(cur_exp)@[k] <= 33u8)
+                    && (forall|k: int| 0 <= k < final(ghost_words)@.len()
+                        && k != (y as int * width as int + x as int)
+                        && k != ((y as int + 1) * width as int + x as int)
+                        && k != (y as int * width as int + x as int + 1)
+                        && k != ((y as int + 1) * width as int + x as int + 1)
+                        ==> final(ghost_words)@[k] == old(ghost_words)@[k])
+                    && plane_matches_direct_words(
+                        final(plane)@, orig_plane@, final(ghost_words)@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+                    )
+                    && (((!REVERSIBLE && step == 0) && plane_block_zero(old(plane)@, stride, dst_x, dst_y, width, height))
+                        ==> plane_block_zero(final(plane)@, stride, dst_x, dst_y, width, height))
+                    && crate::specs::ht_plane_samples(
+                        fast_plane_view(width, height, old(ghost_words)@, old(magsgn).view_state(), prev_exp@, old(cur_exp)@, quads_per_row, old(magsgn).ghost_stats@),
+                        quad@, width, height, col as nat, completed_u, (shift + 1) as u16, 4,
+                    ) == (
+                        Ok::<(), crate::DecodeError>(()),
+                        fast_plane_view(width, height, final(ghost_words)@, final(magsgn).view_state(), prev_exp@, final(cur_exp)@, quads_per_row, final(magsgn).ghost_stats@),
+                    )
+            ),
+    )
+)]
+#[inline(always)]
+fn decode_quad_fast_48_sparse_i32<const REVERSIBLE: bool>(
+    plane: &mut [i32],
+    magsgn: &mut FastMagSgn<'_>,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] prev_exp: &[u8; 34],
+    cur_exp: &mut [u8; 34],
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] width: u16,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] height: u16,
+    stride: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] dst_x: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] dst_y: usize,
+    row0_base: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] quads_per_row: usize,
+    col: usize,
+    x: u16,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] y: u16,
+    sig: u8,
+    emb_1: u8,
+    emb_k: u8,
+    completed_u: u8,
+    shift: u8,
+    step: i64,
+    max_mag: u64,
+    #[cfg(verus_keep_ghost)] ghost_words: &mut Ghost<Seq<u64>>,
+    #[cfg(verus_keep_ghost)] orig_plane: Ghost<Seq<i32>>,
+    #[cfg(verus_keep_ghost)] quad: Ghost<super::HtQuadMetadata>,
+    #[cfg(verus_keep_ghost)] cleanup_len: Ghost<nat>,
+    #[cfg(verus_keep_ghost)] count: Ghost<nat>,
+    #[cfg(verus_keep_ghost)] scanned: Ghost<nat>,
+) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(FastMagSgn::wf);
+        assert(
+            row0_base + (x as nat) < plane.len()
+                && row0_base + (x as nat) + stride + 1 < plane.len()
+                && (dst_y + (y as nat)) * stride + dst_x + (x as nat) + 1 < (dst_y + (y as nat) + 1) * stride + dst_x + (x as nat)
+                && (dst_y + (y as nat) + 1) * stride + dst_x + (x as nat) + 1 < plane.len()
+        ) by (nonlinear_arith)
+            requires
+                row0_base == (dst_y + y as nat) * stride + dst_x,
+                x + 1 < width, y + 1 < height,
+                dst_x + (width as nat) <= stride,
+                (dst_y + (height as nat)) * stride <= plane.len();
+        reveal_with_fuel(crate::specs::ht_plane_samples, 1);
+    }
+    let mut mbuf = magsgn.buf;
+    let mut mbits = magsgn.bits;
+    let row0 = row0_base + usize::from(x);
+    let row1 = row0 + stride;
+    if row1 + 1 >= plane.len() || row0 + 1 >= row1 {
+        return false;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(
+            row1 == (dst_y + y as nat + 1) * stride + (dst_x + x as nat)
+                && (y as nat) * (width as nat) + (x as nat) < (y as nat) * (width as nat) + (x as nat) + 1
+                && (y as nat) * (width as nat) + (x as nat) + 1 < (y as nat + 1) * (width as nat) + (x as nat)
+                && (y as nat + 1) * (width as nat) + (x as nat) < (y as nat + 1) * (width as nat) + (x as nat) + 1
+                && (y as nat + 1) * (width as nat) + (x as nat) + 1 < ghost_words@.len()
+        ) by (nonlinear_arith)
+            requires
+                row0 == (dst_y + y as nat) * stride + dst_x + x as nat,
+                row1 == row0 + stride,
+                x + 1 < width, y + 1 < height,
+                ghost_words@.len() == (width as nat) * (height as nat);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost mut cur_ms = magsgn.ghost_state@;
+        let ghost mut cur_stats = magsgn.ghost_stats@;
+        let ghost init_zero = plane_block_zero(plane@, stride, dst_x, dst_y, width, height);
+    }
+    let mut s: u8 = 0;
+    #[cfg_attr(
+        verus_keep_ghost,
+        verus_spec(
+            invariant
+                s <= 4,
+                width > 0 && height > 0,
+                plane.len() == old(plane).len(),
+                ghost_words@.len() == old(ghost_words)@.len(),
+                ghost_words@.len() == (width as nat) * (height as nat),
+                ghost_words@.len() <= 4096,
+                stride > 0,
+                dst_x + (width as nat) <= stride,
+                (dst_y + (height as nat)) * stride <= plane.len(),
+                row0 == (dst_y + y as nat) * stride + (dst_x + x as nat),
+                row1 == row0 + stride,
+                row1 == (dst_y + y as nat + 1) * stride + (dst_x + x as nat),
+                row0 + 1 < row1 && row1 + 1 < plane.len(),
+                step >= 0,
+                REVERSIBLE ==> step == 1,
+                max_mag == crate::specs::ht_direct_max_mag(step, REVERSIBLE),
+                quads_per_row <= 32,
+                col < quads_per_row,
+                1 <= completed_u <= 12,
+                shift <= 30,
+                quad@.x == x && quad@.y == y && quad@.significance == sig
+                    && quad@.embedded_magnitude == emb_1 && quad@.embedded_bit_mask == emb_k,
+                x + 1 < width && y + 1 < height,
+                sig <= 15,
+                mbits <= 64,
+                mbits >= (4 - s) * 12,
+                mbits < 64 ==> (mbuf >> (mbits as u64)) == 0u64,
+                cur_ms.input == magsgn.input@,
+                cur_ms.next_byte <= magsgn.input.len(),
+                cur_ms.has_byte ==> cur_ms.last_bit < 8,
+                (cur_ms.has_byte && cur_ms.current_is_physical) ==> cur_ms.next_byte >= 1,
+                (cur_ms.has_byte && !cur_ms.current_is_physical) ==> cur_ms.next_byte == magsgn.input.len(),
+                cur_ms.physical_bits_read + cur_ms.fill_bits_read == cur_ms.work_units,
+                cur_ms.work_units <= (scanned@ + s) * 32,
+                cur_ms.maximum_work_units == magsgn.ghost_state@.maximum_work_units,
+                crate::specs::magsgn_read_bits_spec(cur_ms, mbits as nat)
+                    == (
+                        Ok::<u64, crate::DecodeError>(mbuf),
+                        crate::specs::magsgn_read_bits_spec(magsgn.ghost_state@, magsgn.bits as nat).1,
+                    ),
+                cur_stats.coefficients_scanned == scanned@ + s,
+                cur_stats.coding_symbols <= scanned@ + s,
+                cur_stats.newly_significant <= scanned@ + s,
+                scanned@ + 4 <= count@,
+                count@ <= 4096,
+                s == 0 ==> ghost_words@[(y as nat * width as nat + x as nat) as int] == HT_COMPACT_EMPTY,
+                s <= 1 ==> ghost_words@[((y as nat + 1) * width as nat + x as nat) as int] == HT_COMPACT_EMPTY,
+                s <= 2 ==> ghost_words@[(y as nat * width as nat + x as nat + 1) as int] == HT_COMPACT_EMPTY,
+                s <= 3 ==> ghost_words@[((y as nat + 1) * width as nat + x as nat + 1) as int] == HT_COMPACT_EMPTY,
+                forall|k: int| 0 <= k < quads_per_row + 1 ==> cur_exp@[k] <= 33u8,
+                forall|k: int| 0 <= k < ghost_words@.len()
+                    && k != (y as int * width as int + x as int)
+                    && k != ((y as int + 1) * width as int + x as int)
+                    && k != (y as int * width as int + x as int + 1)
+                    && k != ((y as int + 1) * width as int + x as int + 1)
+                    ==> ghost_words@[k] == old(ghost_words)@[k],
+                plane_matches_direct_words(
+                    plane@, orig_plane@, ghost_words@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+                ),
+                ((!REVERSIBLE && step == 0) && init_zero) ==> plane_block_zero(plane@, stride, dst_x, dst_y, width, height),
+                crate::specs::ht_plane_samples(
+                    fast_plane_view(width, height, old(ghost_words)@, magsgn.ghost_state@, prev_exp@, old(cur_exp)@, quads_per_row, magsgn.ghost_stats@),
+                    quad@, width, height, col as nat, completed_u, (shift + 1) as u16, s as nat,
+                ) == (
+                    Ok::<(), crate::DecodeError>(()),
+                    fast_plane_view(width, height, ghost_words@, cur_ms, prev_exp@, cur_exp@, quads_per_row, cur_stats),
+                ),
+            decreases 4 - s,
+        )
+    )]
+    while s < 4 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            reveal_with_fuel(crate::specs::ht_plane_samples, 2);
+            assert(
+                (s == 0u8 ==> ((s >> 1u8) == 0u8 && (s & 1u8) == 0u8))
+                    && (s == 1u8 ==> ((s >> 1u8) == 0u8 && (s & 1u8) == 1u8))
+                    && (s == 2u8 ==> ((s >> 1u8) == 1u8 && (s & 1u8) == 0u8))
+                    && (s == 3u8 ==> ((s >> 1u8) == 1u8 && (s & 1u8) == 1u8))
+            ) by (bit_vector) requires s < 4u8;
+        }
+        if (sig & (1_u8 << s)) != 0 {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(((emb_k >> s) & 1u8) <= 1u8) by (bit_vector) requires s < 4u8;
+            }
+            let mn = completed_u - ((emb_k >> s) & 1);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert((1u64 << (mn as u64)) >= 1u64) by (bit_vector) requires mn <= 12u8;
+            }
+            let raw = mbuf & ((1_u64 << mn) - 1);
+            let bin = (raw | (u64::from((emb_1 >> s) & 1) << mn)) | 1;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(1u64 <= bin && bin <= 0x1fffu64) by (bit_vector)
+                    requires s < 4u8, mn <= 12u8, raw == (mbuf & sub(1u64 << (mn as u64), 1u64)),
+                        bin == ((raw | ((((emb_1 >> s) & 1u8) as u64) << (mn as u64))) | 1u64);
+            }
+            let mag = ((bin + 2) << shift) >> 1;
+            if mag > max_mag {
+                return false;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(mag >= 1u64) by (bit_vector)
+                    requires 1u64 <= bin && bin <= 0x1fffu64, shift <= 30u8,
+                        mag == ((add(bin, 2u64) << (shift as u64)) >> 1u64);
+                crate::specs::ht_direct_sample_matches_fused(mag, raw, step, REVERSIBLE);
+            }
+            let abs_val: i32 = if REVERSIBLE {
+                mag as i32
+            } else {
+                (((2_i64 * (mag as i64) + 1_i64) * step) >> 1) as i32
+            };
+            let val = if (raw & 1) != 0 { -abs_val } else { abs_val };
+            let dst_idx = if s == 0 {
+                row0
+            } else if s == 1 {
+                row1
+            } else if s == 2 {
+                row0 + 1
+            } else {
+                row1 + 1
+            };
+            #[cfg(verus_keep_ghost)]
+            proof_decl! {
+                let ghost p_before = plane@;
+                let ghost w_before = ghost_words@;
+                let ghost ce_before = cur_exp@;
+            }
+            plane[dst_idx] = val;
+            let exp = if s == 1 || s == 3 {
+                (64 - bin.leading_zeros()) as u8
+            } else {
+                0
+            };
+            if s == 1 {
+                if exp > cur_exp[col] {
+                    cur_exp[col] = exp;
+                }
+            } else if s == 3 {
+                cur_exp[col + 1] = exp;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let sx = (x as nat + (s >> 1u8) as nat) as u16;
+                let sy = (y as nat + (s & 1u8) as nat) as u16;
+                let local_idx = (sy as int) * (width as int) + (sx as int);
+                assert(
+                    (s == 0u8 ==> (sx == x && sy == y))
+                        && (s == 1u8 ==> (sx == x && sy == y + 1))
+                        && (s == 2u8 ==> (sx == x + 1 && sy == y))
+                        && (s == 3u8 ==> (sx == x + 1 && sy == y + 1))
+                );
+                assert(
+                    (s < 1u8 ==> local_idx != ((y as int + 1) * (width as int) + (x as int)))
+                        && (s < 2u8 ==> local_idx != ((y as int) * (width as int) + (x as int + 1)))
+                        && (s < 3u8 ==> local_idx != ((y as int + 1) * (width as int) + (x as int + 1)))
+                ) by (nonlinear_arith)
+                    requires
+                        width > 0, height > 0,
+                        s < 4u8,
+                        x + 1 < width, y + 1 < height,
+                        local_idx == (sy as int) * (width as int) + (sx as int),
+                        s == 0u8 ==> (sx == x && sy == y),
+                        s == 1u8 ==> (sx == x && sy == y + 1),
+                        s == 2u8 ==> (sx == x + 1 && sy == y),
+                        s == 3u8 ==> (sx == x + 1 && sy == y + 1);
+                assert(dst_idx as int == (dst_y as int + sy as int) * (stride as int) + (dst_x as int + sx as int));
+                assert(
+                    (((emb_k >> s) & 1u8) == if (emb_k & (1u8 << s)) != 0u8 { 1u8 } else { 0u8 })
+                        && (((emb_1 >> s) & 1u8) == if (emb_1 & (1u8 << s)) != 0u8 { 1u8 } else { 0u8 })
+                        && ((1u64 << (mn as u64)) - 1u64) as u64 == crate::specs::low_mask_u64(mn)
+                        && ((((emb_1 >> s) & 1u8) as u64) << (mn as u64))
+                            == if (emb_1 & (1u8 << s)) != 0u8 { 1u64 << (mn as u64) } else { 0u64 }
+                ) by (bit_vector) requires s < 4u8, mn <= 12u8;
+                let new_word = mag | HT_COMPACT_EMPTY_SIG | ((raw & 1u64) << 39u64);
+                plane_direct_update_preserves(
+                    p_before, orig_plane@, w_before, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+                    sx, sy, mag, raw,
+                );
+                *ghost_words = Ghost(w_before.update(local_idx, new_word));
+                let g_exp = (64 - vstd::std_specs::bits::u64_leading_zeros(bin)) as u8;
+                if s == 1 {
+                    assert(cur_exp@ =~= ce_before.update(
+                        col as int,
+                        if g_exp > ce_before[col as int] { g_exp } else { ce_before[col as int] },
+                    ));
+                }
+                fast_sample_step_proof(
+                    width, height, w_before, ghost_words@, cur_ms, mbuf, mbits, prev_exp@, ce_before, cur_exp@,
+                    quads_per_row, cur_stats, quad@, col, completed_u, shift, s, mn, raw, mag, g_exp,
+                );
+                crate::specs::magsgn_read_bits_props(cur_ms, mn as nat);
+                let next_ms = crate::specs::magsgn_read_bits_spec(cur_ms, mn as nat).1;
+                let old_mbuf = mbuf;
+                let old_mbits = mbits;
+                if old_mbits - mn < 64 {
+                    assert(((old_mbuf >> (mn as u64)) >> ((old_mbits - mn) as u64)) == 0u64) by (bit_vector)
+                        requires
+                            mn <= 12u8, mn <= old_mbits, old_mbits <= 64u8,
+                            sub(old_mbits as u64, mn as u64) < 64u64,
+                            (old_mbits < 64u8 ==> (old_mbuf >> (old_mbits as u64)) == 0u64);
+                }
+                cur_ms = next_ms;
+                cur_stats = super::Tier1PassStatistics {
+                    coefficients_scanned: (cur_stats.coefficients_scanned + 1) as u32,
+                    coding_symbols: (cur_stats.coding_symbols + 1) as u32,
+                    newly_significant: (cur_stats.newly_significant + 1) as u32,
+                    ..cur_stats
+                };
+            }
+            mbuf >>= u64::from(mn);
+            mbits -= mn;
+        } else {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                cur_stats = super::Tier1PassStatistics {
+                    coefficients_scanned: (cur_stats.coefficients_scanned + 1) as u32,
+                    ..cur_stats
+                };
+            }
+        }
+        s += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if mbits < 64 {
+            crate::specs::magsgn_read_bits_props(cur_ms, mbits as nat);
+        }
+        magsgn.ghost_state = Ghost(cur_ms);
+        magsgn.ghost_stats = Ghost(cur_stats);
+    }
+    magsgn.buf = mbuf;
+    magsgn.bits = mbits;
+    true
+}
+
+/// 48-bit single-refill direct-to-`i32`-plane quad fast path with branchless `sig == 0x0f`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Register-local direct-to-plane quad fast path avoids indirection and per-sample refills."
+)]
+#[cfg_attr(
+    verus_keep_ghost,
+    verifier::spinoff_prover,
+    verus_spec(result =>
+        requires
+            width > 0 && height > 0,
+            old(ghost_words)@.len() == (width as nat) * (height as nat),
+            old(ghost_words)@.len() <= 4096,
+            stride > 0,
+            dst_x + (width as nat) <= stride,
+            (dst_y + (height as nat)) * stride <= old(plane).len(),
+            row0_base == (dst_y + y as nat) * stride + dst_x,
+            step >= 0,
+            REVERSIBLE ==> step == 1,
+            max_mag == crate::specs::ht_direct_max_mag(step, REVERSIBLE),
+            quads_per_row <= 32,
+            col < quads_per_row,
+            1 <= completed_u <= 12,
+            shift <= 30,
+            quad@.x == x && quad@.y == y && quad@.significance == sig
+                && quad@.embedded_magnitude == emb_1 && quad@.embedded_bit_mask == emb_k,
+            x + 1 < width,
+            y + 1 < height,
+            sig <= 15,
+            old(magsgn).wf(cleanup_len@, count@, scanned@),
+            scanned@ + 4 <= count@,
+            count@ == (width as nat) * (height as nat),
+            old(magsgn).ghost_stats@.coefficients_scanned == scanned@,
+            old(magsgn).ghost_stats@.coding_symbols <= scanned@,
+            old(magsgn).ghost_stats@.newly_significant <= scanned@,
+            old(ghost_words)@[(y as nat * width as nat + x as nat) as int] == HT_COMPACT_EMPTY,
+            old(ghost_words)@[((y as nat + 1) * width as nat + x as nat) as int] == HT_COMPACT_EMPTY,
+            old(ghost_words)@[(y as nat * width as nat + x as nat + 1) as int] == HT_COMPACT_EMPTY,
+            old(ghost_words)@[((y as nat + 1) * width as nat + x as nat + 1) as int] == HT_COMPACT_EMPTY,
+            forall|k: int| 0 <= k < quads_per_row + 1 ==> old(cur_exp)@[k] <= 33u8,
+            plane_matches_direct_words(
+                old(plane)@, orig_plane@, old(ghost_words)@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+            ),
+        ensures
+            final(plane).len() == old(plane).len(),
+            final(ghost_words)@.len() == old(ghost_words)@.len(),
+            result ==> (
+                final(magsgn).wf(cleanup_len@, count@, scanned@ + 4)
+                    && final(magsgn).ghost_stats@.coefficients_scanned == scanned@ + 4
+                    && final(magsgn).ghost_stats@.coding_symbols <= scanned@ + 4
+                    && final(magsgn).ghost_stats@.newly_significant <= scanned@ + 4
+                    && (forall|k: int| 0 <= k < quads_per_row + 1 ==> final(cur_exp)@[k] <= 33u8)
+                    && (forall|k: int| 0 <= k < final(ghost_words)@.len()
+                        && k != (y as int * width as int + x as int)
+                        && k != ((y as int + 1) * width as int + x as int)
+                        && k != (y as int * width as int + x as int + 1)
+                        && k != ((y as int + 1) * width as int + x as int + 1)
+                        ==> final(ghost_words)@[k] == old(ghost_words)@[k])
+                    && plane_matches_direct_words(
+                        final(plane)@, orig_plane@, final(ghost_words)@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+                    )
+                    && (sig == 0 ==> final(plane)@ == old(plane)@)
+                    && (((!REVERSIBLE && step == 0) && plane_block_zero(old(plane)@, stride, dst_x, dst_y, width, height))
+                        ==> plane_block_zero(final(plane)@, stride, dst_x, dst_y, width, height))
+                    && crate::specs::ht_plane_samples(
+                        fast_plane_view(width, height, old(ghost_words)@, old(magsgn).view_state(), prev_exp@, old(cur_exp)@, quads_per_row, old(magsgn).ghost_stats@),
+                        quad@, width, height, col as nat, completed_u, (shift + 1) as u16, 4,
+                    ) == (
+                        Ok::<(), crate::DecodeError>(()),
+                        fast_plane_view(width, height, final(ghost_words)@, final(magsgn).view_state(), prev_exp@, final(cur_exp)@, quads_per_row, final(magsgn).ghost_stats@),
+                    )
+            ),
+    )
+)]
+#[inline(always)]
+fn decode_quad_fast_48_i32<const REVERSIBLE: bool>(
+    plane: &mut [i32],
+    magsgn: &mut FastMagSgn<'_>,
+    prev_exp: &[u8; 34],
+    cur_exp: &mut [u8; 34],
+    width: u16,
+    height: u16,
+    stride: usize,
+    dst_x: usize,
+    dst_y: usize,
+    row0_base: usize,
+    quads_per_row: usize,
+    col: usize,
+    x: u16,
+    y: u16,
+    sig: u8,
+    emb_1: u8,
+    emb_k: u8,
+    completed_u: u8,
+    shift: u8,
+    step: i64,
+    max_mag: u64,
+    #[cfg(verus_keep_ghost)] ghost_words: &mut Ghost<Seq<u64>>,
+    #[cfg(verus_keep_ghost)] orig_plane: Ghost<Seq<i32>>,
+    #[cfg(verus_keep_ghost)] quad: Ghost<super::HtQuadMetadata>,
+    #[cfg(verus_keep_ghost)] cleanup_len: Ghost<nat>,
+    #[cfg(verus_keep_ghost)] count: Ghost<nat>,
+    #[cfg(verus_keep_ghost)] scanned: Ghost<nat>,
+) -> bool {
+    if sig == 0 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            reveal(FastMagSgn::wf);
+            reveal_with_fuel(crate::specs::ht_plane_samples, 5);
+            assert(
+                (0u8 >> 1u8) == 0u8 && (0u8 & 1u8) == 0u8
+                    && (1u8 >> 1u8) == 0u8 && (1u8 & 1u8) == 1u8
+                    && (2u8 >> 1u8) == 1u8 && (2u8 & 1u8) == 0u8
+                    && (3u8 >> 1u8) == 1u8 && (3u8 & 1u8) == 1u8
+                    && (0u8 & (1u8 << 0u8)) == 0u8 && (0u8 & (1u8 << 1u8)) == 0u8
+                    && (0u8 & (1u8 << 2u8)) == 0u8 && (0u8 & (1u8 << 3u8)) == 0u8
+            ) by (bit_vector);
+            let s0 = magsgn.ghost_stats@;
+            magsgn.ghost_stats = Ghost(super::Tier1PassStatistics {
+                coefficients_scanned: (s0.coefficients_scanned + 4) as u32,
+                ..s0
+            });
+        }
+        return true;
+    }
+    if magsgn.bits < 48
+        && !magsgn.refill(
+            #[cfg(verus_keep_ghost)]
+            cleanup_len,
+            #[cfg(verus_keep_ghost)]
+            count,
+            #[cfg(verus_keep_ghost)]
+            scanned,
+        )
+    {
+        return false;
+    }
+    if sig == 0x0f {
+        decode_quad_fast_48_all_sig_i32::<REVERSIBLE>(
+            plane,
+            magsgn,
+            prev_exp,
+            cur_exp,
+            width,
+            height,
+            stride,
+            dst_x,
+            dst_y,
+            row0_base,
+            quads_per_row,
+            col,
+            x,
+            y,
+            emb_1,
+            emb_k,
+            completed_u,
+            shift,
+            step,
+            max_mag,
+            #[cfg(verus_keep_ghost)]
+            ghost_words,
+            #[cfg(verus_keep_ghost)]
+            orig_plane,
+            #[cfg(verus_keep_ghost)]
+            quad,
+            #[cfg(verus_keep_ghost)]
+            cleanup_len,
+            #[cfg(verus_keep_ghost)]
+            count,
+            #[cfg(verus_keep_ghost)]
+            scanned,
+        )
+    } else {
+        decode_quad_fast_48_sparse_i32::<REVERSIBLE>(
+            plane,
+            magsgn,
+            prev_exp,
+            cur_exp,
+            width,
+            height,
+            stride,
+            dst_x,
+            dst_y,
+            row0_base,
+            quads_per_row,
+            col,
+            x,
+            y,
+            sig,
+            emb_1,
+            emb_k,
+            completed_u,
+            shift,
+            step,
+            max_mag,
+            #[cfg(verus_keep_ghost)]
+            ghost_words,
+            #[cfg(verus_keep_ghost)]
+            orig_plane,
+            #[cfg(verus_keep_ghost)]
+            quad,
+            #[cfg(verus_keep_ghost)]
+            cleanup_len,
+            #[cfg(verus_keep_ghost)]
+            count,
+            #[cfg(verus_keep_ghost)]
+            scanned,
+        )
+    }
+}
+
+/// General direct-to-`i32`-plane quad decoder handling boundary quads and `completed_u > 12`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Explicit state fields keep Verus invariants modular and fast."
+)]
+#[cfg_attr(
+    verus_keep_ghost,
+    verifier::spinoff_prover,
+    verifier::rlimit(80),
+    verus_spec(result =>
+        requires
+            width > 0 && height > 0,
+            old(ghost_words)@.len() == (width as nat) * (height as nat),
+            old(ghost_words)@.len() <= 4096,
+            stride > 0,
+            dst_x + (width as nat) <= stride,
+            (dst_y + (height as nat)) * stride <= old(plane).len(),
+            step >= 0,
+            REVERSIBLE ==> step == 1,
+            max_mag == crate::specs::ht_direct_max_mag(step, REVERSIBLE),
+            quads_per_row <= 32,
+            col < quads_per_row,
+            1 <= completed_u <= 32,
+            shift <= 30,
+            quad@.x == x && quad@.y == y && quad@.significance == sig
+                && quad@.embedded_magnitude == emb_1 && quad@.embedded_bit_mask == emb_k,
+            x < width && y < height,
+            sig <= 15,
+            old(magsgn).wf(cleanup_len@, count@, scanned@),
+            scanned@ + (if x + 1 < width { 2nat } else { 1nat }) * (if y + 1 < height { 2nat } else { 1nat }) <= count@,
+            count@ == (width as nat) * (height as nat),
+            old(magsgn).ghost_stats@.coefficients_scanned == scanned@,
+            old(magsgn).ghost_stats@.coding_symbols <= scanned@,
+            old(magsgn).ghost_stats@.newly_significant <= scanned@,
+            old(ghost_words)@[(y as nat * width as nat + x as nat) as int] == HT_COMPACT_EMPTY,
+            y + 1 < height ==> old(ghost_words)@[((y as nat + 1) * width as nat + x as nat) as int] == HT_COMPACT_EMPTY,
+            x + 1 < width ==> old(ghost_words)@[(y as nat * width as nat + x as nat + 1) as int] == HT_COMPACT_EMPTY,
+            (x + 1 < width && y + 1 < height) ==> old(ghost_words)@[((y as nat + 1) * width as nat + x as nat + 1) as int] == HT_COMPACT_EMPTY,
+            forall|k: int| 0 <= k < quads_per_row + 1 ==> old(cur_exp)@[k] <= 33u8,
+            plane_matches_direct_words(
+                old(plane)@, orig_plane@, old(ghost_words)@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+            ),
+        ensures
+            final(plane).len() == old(plane).len(),
+            final(ghost_words)@.len() == old(ghost_words)@.len(),
+            result ==> ({
+                let added: nat = (if x + 1 < width { 2nat } else { 1nat }) * (if y + 1 < height { 2nat } else { 1nat });
+                final(magsgn).wf(cleanup_len@, count@, scanned@ + added)
+                    && final(magsgn).ghost_stats@.coefficients_scanned == scanned@ + added
+                    && final(magsgn).ghost_stats@.coding_symbols <= scanned@ + added
+                    && final(magsgn).ghost_stats@.newly_significant <= scanned@ + added
+                    && (forall|k: int| 0 <= k < quads_per_row + 1 ==> final(cur_exp)@[k] <= 33u8)
+                    && (forall|k: int| 0 <= k < final(ghost_words)@.len()
+                        && k != (y as int * width as int + x as int)
+                        && (y + 1 >= height || k != ((y as int + 1) * width as int + x as int))
+                        && (x + 1 >= width || k != (y as int * width as int + x as int + 1))
+                        && (x + 1 >= width || y + 1 >= height || k != ((y as int + 1) * width as int + x as int + 1))
+                        ==> final(ghost_words)@[k] == old(ghost_words)@[k])
+                    && plane_matches_direct_words(
+                        final(plane)@, orig_plane@, final(ghost_words)@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+                    )
+                    && (sig == 0 ==> final(plane)@ == old(plane)@)
+                    && (((!REVERSIBLE && step == 0) && plane_block_zero(old(plane)@, stride, dst_x, dst_y, width, height))
+                        ==> plane_block_zero(final(plane)@, stride, dst_x, dst_y, width, height))
+                    && crate::specs::ht_plane_samples(
+                        fast_plane_view(width, height, old(ghost_words)@, old(magsgn).view_state(), prev_exp@, old(cur_exp)@, quads_per_row, old(magsgn).ghost_stats@),
+                        quad@, width, height, col as nat, completed_u, (shift + 1) as u16, 4,
+                    ) == (
+                        Ok::<(), crate::DecodeError>(()),
+                        fast_plane_view(width, height, final(ghost_words)@, final(magsgn).view_state(), prev_exp@, final(cur_exp)@, quads_per_row, final(magsgn).ghost_stats@),
+                    )
+            }),
+    )
+)]
+#[inline]
+fn decode_quad_general_i32<const REVERSIBLE: bool>(
+    plane: &mut [i32],
+    magsgn: &mut FastMagSgn<'_>,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] prev_exp: &[u8; 34],
+    cur_exp: &mut [u8; 34],
+    width: u16,
+    height: u16,
+    stride: usize,
+    dst_x: usize,
+    dst_y: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] quads_per_row: usize,
+    col: usize,
+    x: u16,
+    y: u16,
+    sig: u8,
+    emb_1: u8,
+    emb_k: u8,
+    completed_u: u8,
+    shift: u8,
+    step: i64,
+    max_mag: u64,
+    #[cfg(verus_keep_ghost)] ghost_words: &mut Ghost<Seq<u64>>,
+    #[cfg(verus_keep_ghost)] orig_plane: Ghost<Seq<i32>>,
+    #[cfg(verus_keep_ghost)] quad: Ghost<super::HtQuadMetadata>,
+    #[cfg(verus_keep_ghost)] cleanup_len: Ghost<nat>,
+    #[cfg(verus_keep_ghost)] count: Ghost<nat>,
+    #[cfg(verus_keep_ghost)] scanned: Ghost<nat>,
+) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost mut cur_scanned = scanned@;
+        let ghost init_zero = plane_block_zero(plane@, stride, dst_x, dst_y, width, height);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(FastMagSgn::wf);
+        reveal_with_fuel(crate::specs::ht_plane_samples, 1);
+    }
+    let mut s: u8 = 0;
+    #[cfg_attr(
+        verus_keep_ghost,
+        verus_spec(
+            invariant
+                s <= 4,
+                width > 0 && height > 0,
+                plane.len() == old(plane).len(),
+                ghost_words@.len() == old(ghost_words)@.len(),
+                ghost_words@.len() == (width as nat) * (height as nat),
+                ghost_words@.len() <= 4096,
+                stride > 0,
+                dst_x + (width as nat) <= stride,
+                (dst_y + (height as nat)) * stride <= plane.len(),
+                step >= 0,
+                REVERSIBLE ==> step == 1,
+                max_mag == crate::specs::ht_direct_max_mag(step, REVERSIBLE),
+                quads_per_row <= 32,
+                col < quads_per_row,
+                1 <= completed_u <= 32,
+                shift <= 30,
+                quad@.x == x && quad@.y == y && quad@.significance == sig
+                    && quad@.embedded_magnitude == emb_1 && quad@.embedded_bit_mask == emb_k,
+                x < width && y < height,
+                sig <= 15,
+                magsgn.wf(cleanup_len@, count@, cur_scanned),
+                cur_scanned == scanned@
+                    + (if s >= 1 { 1nat } else { 0nat })
+                    + (if s >= 2 && y + 1 < height { 1nat } else { 0nat })
+                    + (if s >= 3 && x + 1 < width { 1nat } else { 0nat })
+                    + (if s >= 4 && x + 1 < width && y + 1 < height { 1nat } else { 0nat }),
+                scanned@ + (if x + 1 < width { 2nat } else { 1nat }) * (if y + 1 < height { 2nat } else { 1nat }) <= count@,
+                count@ == (width as nat) * (height as nat),
+                magsgn.ghost_stats@.coefficients_scanned == cur_scanned,
+                magsgn.ghost_stats@.coding_symbols <= cur_scanned,
+                magsgn.ghost_stats@.newly_significant <= cur_scanned,
+                forall|k: int| 0 <= k < quads_per_row + 1 ==> cur_exp@[k] <= 33u8,
+                s == 0 ==> ghost_words@[(y as nat * width as nat + x as nat) as int] == HT_COMPACT_EMPTY,
+                (s <= 1 && y + 1 < height) ==> ghost_words@[((y as nat + 1) * width as nat + x as nat) as int] == HT_COMPACT_EMPTY,
+                (s <= 2 && x + 1 < width) ==> ghost_words@[(y as nat * width as nat + x as nat + 1) as int] == HT_COMPACT_EMPTY,
+                (s <= 3 && x + 1 < width && y + 1 < height) ==> ghost_words@[((y as nat + 1) * width as nat + x as nat + 1) as int] == HT_COMPACT_EMPTY,
+                forall|k: int| 0 <= k < ghost_words@.len()
+                    && k != (y as int * width as int + x as int)
+                    && (y + 1 >= height || k != ((y as int + 1) * width as int + x as int))
+                    && (x + 1 >= width || k != (y as int * width as int + x as int + 1))
+                    && (x + 1 >= width || y + 1 >= height || k != ((y as int + 1) * width as int + x as int + 1))
+                    ==> ghost_words@[k] == old(ghost_words)@[k],
+                plane_matches_direct_words(
+                    plane@, orig_plane@, ghost_words@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+                ),
+                sig == 0 ==> plane@ == old(plane)@,
+                ((!REVERSIBLE && step == 0) && init_zero) ==> plane_block_zero(plane@, stride, dst_x, dst_y, width, height),
+                crate::specs::ht_plane_samples(
+                    fast_plane_view(width, height, old(ghost_words)@, old(magsgn).view_state(), prev_exp@, old(cur_exp)@, quads_per_row, old(magsgn).ghost_stats@),
+                    quad@, width, height, col as nat, completed_u, (shift + 1) as u16, s as nat,
+                ) == (
+                    Ok::<(), crate::DecodeError>(()),
+                    fast_plane_view(width, height, ghost_words@, magsgn.view_state(), prev_exp@, cur_exp@, quads_per_row, magsgn.ghost_stats@),
+                ),
+            decreases 4 - s,
+        )
+    )]
+    while s < 4 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            reveal(FastMagSgn::wf);
+            reveal_with_fuel(crate::specs::ht_plane_samples, 2);
+            assert(
+                (s == 0u8 ==> ((s >> 1u8) == 0u8 && (s & 1u8) == 0u8))
+                    && (s == 1u8 ==> ((s >> 1u8) == 0u8 && (s & 1u8) == 1u8))
+                    && (s == 2u8 ==> ((s >> 1u8) == 1u8 && (s & 1u8) == 0u8))
+                    && (s == 3u8 ==> ((s >> 1u8) == 1u8 && (s & 1u8) == 1u8))
+                    && (sig == 0u8 ==> (sig & (1u8 << s)) == 0u8)
+            ) by (bit_vector) requires s < 4u8;
+        }
+        let sx = x + u16::from(s >> 1);
+        let sy = y + u16::from(s & 1);
+        if sx < width && sy < height {
+            if (sig & (1_u8 << s)) != 0 {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(((emb_k >> s) & 1u8) <= 1u8) by (bit_vector) requires s < 4u8;
+                }
+                let mn = completed_u - ((emb_k >> s) & 1);
+                if magsgn.bits < mn
+                    && !magsgn.refill(
+                        #[cfg(verus_keep_ghost)]
+                        cleanup_len,
+                        #[cfg(verus_keep_ghost)]
+                        count,
+                        #[cfg(verus_keep_ghost)]
+                        verus_exec_expr!(Ghost(cur_scanned)),
+                    )
+                {
+                    return false;
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert((1u64 << (mn as u64)) >= 1u64) by (bit_vector) requires mn <= 32u8;
+                }
+                let raw = magsgn.buf & ((1_u64 << mn) - 1);
+                let bin = (raw | (u64::from((emb_1 >> s) & 1) << mn)) | 1;
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let mb = magsgn.buf;
+                    assert(1u64 <= bin && bin <= 0x1_ffff_ffffu64) by (bit_vector)
+                        requires s < 4u8, mn <= 32u8, raw == (mb & sub(1u64 << (mn as u64), 1u64)),
+                            bin == ((raw | ((((emb_1 >> s) & 1u8) as u64) << (mn as u64))) | 1u64);
+                }
+                let mag = ((bin + 2) << shift) >> 1;
+                if mag > max_mag {
+                    return false;
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(mag >= 1u64) by (bit_vector)
+                        requires 1u64 <= bin && bin <= 0x1_ffff_ffffu64, shift <= 30u8,
+                            mag == ((add(bin, 2u64) << (shift as u64)) >> 1u64);
+                    crate::specs::ht_direct_sample_matches_fused(mag, raw, step, REVERSIBLE);
+                    assert(
+                        dst_y + (sy as nat) <= dst_y + (height as nat)
+                            && dst_y + (sy as nat) < plane.len()
+                            && (dst_y + sy as nat) * stride <= plane.len()
+                            && dst_x + (sx as nat) < stride
+                            && (dst_y + sy as nat) * stride + (dst_x + sx as nat) < plane.len()
+                            && (sy as nat) * (width as nat) + (sx as nat) < (width as nat) * (height as nat)
+                    ) by (nonlinear_arith)
+                        requires
+                            stride > 0,
+                            sx < width, sy < height,
+                            dst_x + (width as nat) <= stride,
+                            (dst_y + (height as nat)) * stride <= plane.len();
+                    assert(
+                        (s == 0u8 ==> (sx == x && sy == y))
+                            && (s == 1u8 ==> (sx == x && sy == y + 1))
+                            && (s == 2u8 ==> (sx == x + 1 && sy == y))
+                            && (s == 3u8 ==> (sx == x + 1 && sy == y + 1))
+                    );
+                    assert(
+                        (s < 1u8 ==> (sy as nat) * (width as nat) + (sx as nat) != ((y as nat + 1) * (width as nat) + (x as nat)))
+                            && (s < 2u8 && x + 1 < width ==> (sy as nat) * (width as nat) + (sx as nat) != ((y as nat) * (width as nat) + (x as nat + 1)))
+                            && (s < 3u8 && x + 1 < width ==> (sy as nat) * (width as nat) + (sx as nat) != ((y as nat + 1) * (width as nat) + (x as nat + 1)))
+                    ) by (nonlinear_arith)
+                        requires
+                            width > 0, height > 0,
+                            s < 4u8,
+                            x < width, y < height,
+                            s == 0u8 ==> (sx == x && sy == y),
+                            s == 1u8 ==> (sx == x && sy == y + 1),
+                            s == 2u8 ==> (sx == x + 1 && sy == y),
+                            s == 3u8 ==> (sx == x + 1 && sy == y + 1);
+                }
+                let abs_val: i32 = if REVERSIBLE {
+                    mag as i32
+                } else {
+                    (((2_i64 * (mag as i64) + 1_i64) * step) >> 1) as i32
+                };
+                let val = if (raw & 1) != 0 { -abs_val } else { abs_val };
+                let dst_idx = (dst_y + usize::from(sy)) * stride + (dst_x + usize::from(sx));
+                #[cfg(verus_keep_ghost)]
+                proof_decl! {
+                    let ghost p_before = plane@;
+                    let ghost w_before = ghost_words@;
+                    let ghost ce_before = cur_exp@;
+                }
+                plane[dst_idx] = val;
+                let exp = if s == 1 || s == 3 {
+                    (64 - bin.leading_zeros()) as u8
+                } else {
+                    0
+                };
+                if s == 1 {
+                    if exp > cur_exp[col] {
+                        cur_exp[col] = exp;
+                    }
+                } else if s == 3 {
+                    cur_exp[col + 1] = exp;
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let local_idx = (sy as int) * (width as int) + (sx as int);
+                    assert(
+                        (((emb_k >> s) & 1u8) == if (emb_k & (1u8 << s)) != 0u8 { 1u8 } else { 0u8 })
+                            && (((emb_1 >> s) & 1u8) == if (emb_1 & (1u8 << s)) != 0u8 { 1u8 } else { 0u8 })
+                            && ((1u64 << (mn as u64)) - 1u64) as u64 == crate::specs::low_mask_u64(mn)
+                            && ((((emb_1 >> s) & 1u8) as u64) << (mn as u64))
+                                == if (emb_1 & (1u8 << s)) != 0u8 { 1u64 << (mn as u64) } else { 0u64 }
+                    ) by (bit_vector) requires s < 4u8, mn <= 32u8;
+                    let new_word = mag | HT_COMPACT_EMPTY_SIG | ((raw & 1u64) << 39u64);
+                    plane_direct_update_preserves(
+                        p_before, orig_plane@, w_before, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+                        sx, sy, mag, raw,
+                    );
+                    *ghost_words = Ghost(w_before.update(local_idx, new_word));
+                    let g_exp = (64 - vstd::std_specs::bits::u64_leading_zeros(bin)) as u8;
+                    if s == 1 {
+                        assert(cur_exp@ =~= ce_before.update(
+                            col as int,
+                            if g_exp > ce_before[col as int] { g_exp } else { ce_before[col as int] },
+                        ));
+                    }
+                    fast_sample_step_proof(
+                        width, height, w_before, ghost_words@, magsgn.ghost_state@, magsgn.buf, magsgn.bits,
+                        prev_exp@, ce_before, cur_exp@, quads_per_row, magsgn.ghost_stats@, quad@, col, completed_u,
+                        shift, s, mn, raw, mag, g_exp,
+                    );
+                    crate::specs::magsgn_read_bits_props(magsgn.ghost_state@, mn as nat);
+                    let old_buf = magsgn.buf;
+                    let old_bits = magsgn.bits;
+                    if old_bits - mn < 64 {
+                        assert(((old_buf >> (mn as u64)) >> ((old_bits - mn) as u64)) == 0u64) by (bit_vector)
+                            requires
+                                mn <= 32u8, mn <= old_bits, old_bits <= 64u8,
+                                sub(old_bits as u64, mn as u64) < 64u64,
+                                (old_bits < 64u8 ==> (old_buf >> (old_bits as u64)) == 0u64);
+                    }
+                    magsgn.ghost_state = Ghost(crate::specs::magsgn_read_bits_spec(magsgn.ghost_state@, mn as nat).1);
+                    let st = magsgn.ghost_stats@;
+                    magsgn.ghost_stats = Ghost(super::Tier1PassStatistics {
+                        coefficients_scanned: (st.coefficients_scanned + 1) as u32,
+                        coding_symbols: (st.coding_symbols + 1) as u32,
+                        newly_significant: (st.newly_significant + 1) as u32,
+                        ..st
+                    });
+                }
+                magsgn.buf >>= u64::from(mn);
+                magsgn.bits -= mn;
+            } else {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let st = magsgn.ghost_stats@;
+                    magsgn.ghost_stats = Ghost(super::Tier1PassStatistics {
+                        coefficients_scanned: (st.coefficients_scanned + 1) as u32,
+                        ..st
+                    });
+                }
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                cur_scanned = cur_scanned + 1;
+            }
+        }
+        s += 1;
+    }
+    true
+}
+
+/// Emit one quad and decode MagSgn samples directly into the `i32` Mallat plane.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Single-pass direct-to-plane quad emitter links metadata and MagSgn on stack state."
+)]
+#[cfg_attr(
+    verus_keep_ghost,
+    verifier::spinoff_prover,
+    verifier::rlimit(80),
+    verus_spec(result =>
+        requires
+            width > 0 && height > 0,
+            old(ghost_words)@.len() == (width as nat) * (height as nat),
+            old(ghost_words)@.len() <= 4096,
+            stride > 0,
+            dst_x + (width as nat) <= stride,
+            (dst_y + (height as nat)) * stride <= old(plane).len(),
+            row0_base == (dst_y + 2 * row) * stride + dst_x,
+            step >= 0,
+            REVERSIBLE ==> step == 1,
+            max_mag == crate::specs::ht_direct_max_mag(step, REVERSIBLE),
+            count@ == (width as nat) * (height as nat),
+            quads_per_row == (width as nat + 1) / 2,
+            quads_per_row <= 32,
+            col < quads_per_row,
+            2 * row < height,
+            1 <= maximum_u <= 32,
+            shift <= 30,
+            u_val >= 1,
+            sig == ((word >> 4u16) & 0x0fu16) as u8,
+            initial == (row == 0),
+            old(readers).wf(cleanup_len@, count@),
+            old(readers).ghost_ticks@ < count@ * 2,
+            old(magsgn).wf(cleanup_len@, count@, scanned_before(width, height, row, col)),
+            old(magsgn).ghost_stats@.coefficients_scanned == scanned_before(width, height, row, col),
+            old(magsgn).ghost_stats@.coding_symbols <= scanned_before(width, height, row, col),
+            old(magsgn).ghost_stats@.newly_significant <= scanned_before(width, height, row, col),
+            old(readers).ghost_significant@ <= scanned_before(width, height, row, col),
+            words_unvisited_empty(old(ghost_words)@, width, height, row, col),
+            plane_matches_direct_words(
+                old(plane)@, orig_plane@, old(ghost_words)@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+            ),
+            !*old(nonzero) ==> plane_block_zero(old(plane)@, stride, dst_x, dst_y, width, height),
+            forall|k: int| 0 <= k < quads_per_row + 1 ==> prev_exp@[k] <= 33u8,
+            forall|k: int| 0 <= k < quads_per_row + 1 ==> old(cur_exp)@[k] <= 33u8,
+            col == 0 ==> forall|k: int| 0 <= k < quads_per_row + 1 ==> old(cur_exp)@[k] == 0u8,
+            old(readers).ghost_quads@.len() == row * quads_per_row + col,
+            col > 0 ==> crate::specs::ht_plane_quads(
+                plane_start@, old(readers).ghost_quads@, width, height, maximum_u, (shift + 1) as u16,
+                quads_per_row as nat, old(readers).ghost_quads@.len(),
+            ) == (
+                Ok::<(), crate::DecodeError>(()),
+                fast_plane_view(width, height, old(ghost_words)@, old(magsgn).view_state(), prev_exp@, old(cur_exp)@, quads_per_row, old(magsgn).ghost_stats@),
+            ),
+            col == 0 ==> (
+                start_cur_exp@.len() == quads_per_row + 1
+                && crate::specs::ht_plane_quads(
+                    plane_start@, old(readers).ghost_quads@, width, height, maximum_u, (shift + 1) as u16,
+                    quads_per_row as nat, old(readers).ghost_quads@.len(),
+                ) == (
+                    Ok::<(), crate::DecodeError>(()),
+                    crate::specs::HtPlaneState {
+                        current: start_cur_exp@,
+                        ..fast_plane_view(width, height, old(ghost_words)@, old(magsgn).view_state(), prev_exp@, old(cur_exp)@, quads_per_row, old(magsgn).ghost_stats@)
+                    },
+                )
+            ),
+        ensures
+            final(plane).len() == old(plane).len(),
+            final(ghost_words)@.len() == old(ghost_words)@.len(),
+            result ==> ({
+                let input = crate::specs::HtMetadataQuadInput {
+                    index: col, row, width, height, maximum_u, word, context: ctx,
+                    significance: sig, u_value: u_val, initial,
+                };
+                let emit = crate::specs::ht_metadata_emit(
+                    old(readers).view_state(), old(readers).ghost_quads@, old(readers).ghost_significant@, input,
+                );
+                let next_scanned = scanned_before(width, height, row, (col + 1) as usize);
+                emit.0 == Ok::<(), crate::DecodeError>(())
+                    && final(readers).wf(cleanup_len@, count@)
+                    && final(readers).view_state() == emit.1
+                    && final(readers).ghost_ticks@ == old(readers).ghost_ticks@ + 1
+                    && final(readers).ghost_quads@ == emit.2
+                    && final(readers).ghost_meta_prev@ == old(readers).ghost_meta_prev@
+                    && final(readers).ghost_significant@ == emit.3
+                    && final(readers).ghost_significant@ <= next_scanned
+                    && final(magsgn).wf(cleanup_len@, count@, next_scanned)
+                    && final(magsgn).ghost_stats@.coefficients_scanned == next_scanned
+                    && final(magsgn).ghost_stats@.coding_symbols <= next_scanned
+                    && final(magsgn).ghost_stats@.newly_significant <= next_scanned
+                    && words_unvisited_empty(final(ghost_words)@, width, height, row, (col + 1) as usize)
+                    && plane_matches_direct_words(
+                        final(plane)@, orig_plane@, final(ghost_words)@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+                    )
+                    && (!*final(nonzero) ==> (!*old(nonzero) && plane_block_zero(final(plane)@, stride, dst_x, dst_y, width, height)))
+                    && (forall|k: int| 0 <= k < quads_per_row + 1 ==> final(cur_exp)@[k] <= 33u8)
+                    && (col + 1 < quads_per_row ==> crate::specs::ht_plane_quads(
+                        plane_start@, final(readers).ghost_quads@, width, height, maximum_u, (shift + 1) as u16,
+                        quads_per_row as nat, final(readers).ghost_quads@.len(),
+                    ) == (
+                        Ok::<(), crate::DecodeError>(()),
+                        fast_plane_view(width, height, final(ghost_words)@, final(magsgn).view_state(), prev_exp@, final(cur_exp)@, quads_per_row, final(magsgn).ghost_stats@),
+                    ))
+                    && (col + 1 == quads_per_row ==> crate::specs::ht_plane_quads(
+                        plane_start@, final(readers).ghost_quads@, width, height, maximum_u, (shift + 1) as u16,
+                        quads_per_row as nat, final(readers).ghost_quads@.len(),
+                    ) == (
+                        Ok::<(), crate::DecodeError>(()),
+                        fast_plane_view(width, height, final(ghost_words)@, final(magsgn).view_state(), final(cur_exp)@, prev_exp@, quads_per_row, final(magsgn).ghost_stats@),
+                    ))
+            }),
+    )
+)]
+#[inline(always)]
+fn emit_and_decode_quad_i32<const REVERSIBLE: bool>(
+    plane: &mut [i32],
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] readers: &mut FastCleanupReaders<
+        '_,
+    >,
+    magsgn: &mut FastMagSgn<'_>,
+    prev_exp: &[u8; 34],
+    cur_exp: &mut [u8; 34],
+    width: u16,
+    height: u16,
+    stride: usize,
+    dst_x: usize,
+    dst_y: usize,
+    row0_base: usize,
+    quads_per_row: usize,
+    row: usize,
+    col: usize,
+    maximum_u: u8,
+    shift: u8,
+    step: i64,
+    max_mag: u64,
+    nonzero: &mut bool,
+    word: u16,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] ctx: u8,
+    sig: u8,
+    u_val: u8,
+    initial: bool,
+    #[cfg(verus_keep_ghost)] ghost_words: &mut Ghost<Seq<u64>>,
+    #[cfg(verus_keep_ghost)] orig_plane: Ghost<Seq<i32>>,
+    #[cfg(verus_keep_ghost)] plane_start: Ghost<crate::specs::HtPlaneState>,
+    #[cfg(verus_keep_ghost)] start_cur_exp: Ghost<Seq<u8>>,
+    #[cfg(verus_keep_ghost)] cleanup_len: Ghost<nat>,
+    #[cfg(verus_keep_ghost)] count: Ghost<nat>,
+) -> bool {
+    if u_val > maximum_u {
+        return false;
+    }
+    let x = (col * 2) as u16;
+    let y = (row * 2) as u16;
+    let has_x1 = x + 1 < width;
+    let has_y1 = y + 1 < height;
+    if !has_x1 && (sig & 0x0c) != 0 {
+        return false;
+    }
+    if !has_y1 && (sig & 0x0a) != 0 {
+        return false;
+    }
+
+    let completed_u = if initial {
+        u_val
+    } else {
+        let e = if prev_exp[col] > prev_exp[col + 1] {
+            prev_exp[col]
+        } else {
+            prev_exp[col + 1]
+        };
+        let gamma = (sig & sig.wrapping_sub(1)) != 0;
+        let kappa = if gamma && e > 2 { e - 2 } else { 0 };
+        let cu = u_val + kappa;
+        if cu > maximum_u {
+            return false;
+        }
+        cu
+    };
+
+    if sig != 0 && (REVERSIBLE || step > 0) {
+        *nonzero = true;
+    }
+
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost new_quad = super::HtQuadMetadata {
+            x, y, context: ctx, initial_row: initial, significance: sig,
+            embedded_magnitude: ((word >> 8u16) & 0x0fu16) as u8,
+            embedded_bit_mask: ((word >> 12u16) & 0x0fu16) as u8,
+            u_offset: word & 8u16 != 0, u_base: u_val,
+            codeword_bits: (word & 7u16) as u8,
+        };
+        let ghost before_quads = readers.ghost_quads@;
+        let ghost before_scanned = scanned_before(width, height, row, col);
+        let ghost before_words = ghost_words@;
+    }
+
+    let emb_1 = ((word >> 8) & 0x0f) as u8;
+    let emb_k = ((word >> 12) & 0x0f) as u8;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        scanned_before_props(width, height, row, col);
+        assert(sig <= 15u8) by (bit_vector) requires sig == ((word >> 4u16) & 0x0fu16) as u8;
+        assert(y * width + x < width * height) by (nonlinear_arith)
+            requires x < width, y < height;
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod_converse(
+            (y as int) * (width as int) + (x as int), width as int, y as int, x as int,
+        );
+        if has_y1 {
+            assert((y + 1) * width + x < width * height) by (nonlinear_arith)
+                requires x < width, y + 1 < height;
+            vstd::arithmetic::div_mod::lemma_fundamental_div_mod_converse(
+                ((y + 1) as int) * (width as int) + (x as int), width as int, (y + 1) as int, x as int,
+            );
+        }
+        if has_x1 {
+            assert(y * width + (x + 1) < width * height) by (nonlinear_arith)
+                requires x + 1 < width, y < height;
+            vstd::arithmetic::div_mod::lemma_fundamental_div_mod_converse(
+                (y as int) * (width as int) + ((x + 1) as int), width as int, y as int, (x + 1) as int,
+            );
+        }
+        if has_x1 && has_y1 {
+            assert((y + 1) * width + (x + 1) < width * height) by (nonlinear_arith)
+                requires x + 1 < width, y + 1 < height;
+            vstd::arithmetic::div_mod::lemma_fundamental_div_mod_converse(
+                ((y + 1) as int) * (width as int) + ((x + 1) as int), width as int, (y + 1) as int, (x + 1) as int,
+            );
+        }
+    }
+    let ok = if completed_u <= 12 && has_x1 && has_y1 {
+        decode_quad_fast_48_i32::<REVERSIBLE>(
+            plane,
+            magsgn,
+            prev_exp,
+            cur_exp,
+            width,
+            height,
+            stride,
+            dst_x,
+            dst_y,
+            row0_base,
+            quads_per_row,
+            col,
+            x,
+            y,
+            sig,
+            emb_1,
+            emb_k,
+            completed_u,
+            shift,
+            step,
+            max_mag,
+            #[cfg(verus_keep_ghost)]
+            ghost_words,
+            #[cfg(verus_keep_ghost)]
+            orig_plane,
+            #[cfg(verus_keep_ghost)]
+            verus_exec_expr!(Ghost(new_quad)),
+            #[cfg(verus_keep_ghost)]
+            cleanup_len,
+            #[cfg(verus_keep_ghost)]
+            count,
+            #[cfg(verus_keep_ghost)]
+            verus_exec_expr!(Ghost(before_scanned)),
+        )
+    } else {
+        decode_quad_general_i32::<REVERSIBLE>(
+            plane,
+            magsgn,
+            prev_exp,
+            cur_exp,
+            width,
+            height,
+            stride,
+            dst_x,
+            dst_y,
+            quads_per_row,
+            col,
+            x,
+            y,
+            sig,
+            emb_1,
+            emb_k,
+            completed_u,
+            shift,
+            step,
+            max_mag,
+            #[cfg(verus_keep_ghost)]
+            ghost_words,
+            #[cfg(verus_keep_ghost)]
+            orig_plane,
+            #[cfg(verus_keep_ghost)]
+            verus_exec_expr!(Ghost(new_quad)),
+            #[cfg(verus_keep_ghost)]
+            cleanup_len,
+            #[cfg(verus_keep_ghost)]
+            count,
+            #[cfg(verus_keep_ghost)]
+            verus_exec_expr!(Ghost(before_scanned)),
+        )
+    };
+    if !ok {
+        return false;
+    }
+
+    #[cfg(verus_keep_ghost)]
+    readers.record_emit_quad(
+        width,
+        height,
+        quads_per_row,
+        row,
+        col,
+        maximum_u,
+        sig,
+        u_val,
+        word,
+        ctx,
+        initial,
+        cleanup_len,
+        count,
+    );
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let k = before_quads.len();
+        crate::specs::ht_plane_quads_prefix_indep(
+            plane_start@, before_quads, readers.ghost_quads@, width, height, maximum_u, (shift + 1) as u16,
+            quads_per_row as nat, k,
+        );
+        reveal_with_fuel(crate::specs::ht_plane_quads, 2);
+        assert(k == quads_per_row * row + col) by (nonlinear_arith)
+            requires k == row * quads_per_row + col;
+        vstd::arithmetic::div_mod::lemma_mod_multiples_vanish(row as int, col as int, quads_per_row as int);
+        vstd::arithmetic::div_mod::lemma_small_mod(col as nat, quads_per_row as nat);
+        assert((k as int) % (quads_per_row as int) == col as int);
+        if col == 0 {
+            assert(old(cur_exp)@.subrange(0, (quads_per_row + 1) as int)
+                =~= Seq::new((quads_per_row + 1) as nat, |_i: int| 0u8));
+            assert(Seq::new(start_cur_exp@.len(), |_i: int| 0u8)
+                =~= old(cur_exp)@.subrange(0, (quads_per_row + 1) as int));
+        }
+        assert((sig & 0xf0u8) == 0u8) by (bit_vector) requires sig == ((word >> 4u16) & 0x0fu16) as u8;
+        assert forall|ki: int|
+            0 <= ki < ghost_words@.len()
+                && (ki / (width as int) >= 2 * row + 2
+                    || (ki / (width as int) >= 2 * row && ki % (width as int) >= 2 * (col + 1)))
+            implies #[trigger] ghost_words@[ki] == HT_COMPACT_EMPTY by {
+            let ky = ki / (width as int);
+            let kx = ki % (width as int);
+            vstd::arithmetic::div_mod::lemma_fundamental_div_mod(ki, width as int);
+            assert(ki == ky * (width as int) + kx);
+            assert(ki != (y as int * width as int + x as int));
+            if has_y1 { assert(ki != ((y as int + 1) * width as int + x as int)); }
+            if has_x1 { assert(ki != (y as int * width as int + x as int + 1)); }
+            if has_x1 && has_y1 { assert(ki != ((y as int + 1) * width as int + x as int + 1)); }
+            assert(ghost_words@[ki] == before_words[ki]);
+        }
+    }
+    true
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Single-pass direct-to-plane quad-pair step operates directly on stack arrays."
+)]
+#[cfg_attr(
+    verus_keep_ghost,
+    verifier::spinoff_prover,
+    verifier::rlimit(40),
+    verus_spec(result =>
+        requires
+            width > 0 && height > 0,
+            old(ghost_words)@.len() == (width as nat) * (height as nat),
+            old(ghost_words)@.len() <= 4096,
+            stride > 0,
+            dst_x + (width as nat) <= stride,
+            (dst_y + (height as nat)) * stride <= old(plane).len(),
+            row0_base == (dst_y + 2 * row) * stride + dst_x,
+            step >= 0,
+            REVERSIBLE ==> step == 1,
+            max_mag == crate::specs::ht_direct_max_mag(step, REVERSIBLE),
+            count@ == (width as nat) * (height as nat),
+            quads_per_row == (width as nat + 1) / 2,
+            quads_per_row <= 32,
+            2 * row < height,
+            (row + 1) * quads_per_row <= count@,
+            initial == (row == 0),
+            1 <= maximum_u <= 32,
+            shift <= 30,
+            pair % 2 == 0,
+            pair < quads_per_row,
+            *old(left_ctx) <= 7,
+            start_cur_exp@.len() == quads_per_row + 1,
+            old(readers).wf(cleanup_len@, count@),
+            old(readers).ghost_ticks@ == 2 * (row * quads_per_row + pair),
+            old(readers).view_state().mel_events <= 2 * (row * quads_per_row + pair),
+            old(readers).ghost_quads@.len() == row * quads_per_row + pair,
+            old(magsgn).wf(cleanup_len@, count@, scanned_before(width, height, row, pair)),
+            old(magsgn).ghost_stats@.coefficients_scanned == scanned_before(width, height, row, pair),
+            old(magsgn).ghost_stats@.coding_symbols <= scanned_before(width, height, row, pair),
+            old(magsgn).ghost_stats@.newly_significant <= scanned_before(width, height, row, pair),
+            old(readers).ghost_significant@ <= scanned_before(width, height, row, pair),
+            words_unvisited_empty(old(ghost_words)@, width, height, row, pair),
+            plane_matches_direct_words(
+                old(plane)@, orig_plane@, old(ghost_words)@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+            ),
+            !*old(nonzero) ==> plane_block_zero(old(plane)@, stride, dst_x, dst_y, width, height),
+            pat_matches_seq(prev_pat@, old(readers).ghost_meta_prev@, quads_per_row),
+            pat_matches_seq(old(cur_pat)@, old(cur_pat_seq)@, quads_per_row),
+            forall|k: int| 0 <= k < quads_per_row + 1 ==> prev_exp@[k] <= 33u8,
+            forall|k: int| 0 <= k < quads_per_row + 1 ==> old(cur_exp)@[k] <= 33u8,
+            pair == 0 ==> forall|k: int| 0 <= k < quads_per_row + 1 ==> old(cur_exp)@[k] == 0u8,
+            pair == 0 ==> crate::specs::ht_plane_quads(
+                plane_start@, old(readers).ghost_quads@, width, height, maximum_u, (shift + 1) as u16,
+                quads_per_row as nat, old(readers).ghost_quads@.len(),
+            ) == (
+                Ok::<(), crate::DecodeError>(()),
+                crate::specs::HtPlaneState {
+                    current: start_cur_exp@,
+                    ..fast_plane_view(
+                        width, height, old(ghost_words)@, old(magsgn).view_state(),
+                        prev_exp@, old(cur_exp)@, quads_per_row, old(magsgn).ghost_stats@,
+                    )
+                },
+            ),
+            pair > 0 ==> crate::specs::ht_plane_quads(
+                plane_start@, old(readers).ghost_quads@, width, height, maximum_u, (shift + 1) as u16,
+                quads_per_row as nat, old(readers).ghost_quads@.len(),
+            ) == (
+                Ok::<(), crate::DecodeError>(()),
+                fast_plane_view(
+                    width, height, old(ghost_words)@, old(magsgn).view_state(),
+                    prev_exp@, old(cur_exp)@, quads_per_row, old(magsgn).ghost_stats@,
+                ),
+            ),
+        ensures
+            final(plane).len() == old(plane).len(),
+            final(ghost_words)@.len() == old(ghost_words)@.len(),
+            result ==> ({
+                let next_q = if pair + 2 <= quads_per_row { (pair + 2) as usize } else { quads_per_row };
+                let pair_in = crate::specs::HtMetadataPairState {
+                    readers: old(readers).view_state(),
+                    quads: old(readers).ghost_quads@,
+                    current: old(cur_pat_seq)@,
+                    significant: old(readers).ghost_significant@,
+                    left: *old(left_ctx),
+                };
+                *final(left_ctx) <= 7
+                    && final(readers).wf(cleanup_len@, count@)
+                    && final(readers).ghost_meta_prev@ == old(readers).ghost_meta_prev@
+                    && final(readers).ghost_ticks@ == 2 * (row * quads_per_row + next_q)
+                    && final(readers).view_state().mel_events <= 2 * (row * quads_per_row + next_q)
+                    && final(readers).ghost_quads@.len() == row * quads_per_row + next_q
+                    && final(magsgn).wf(cleanup_len@, count@, scanned_before(width, height, row, next_q))
+                    && final(magsgn).ghost_stats@.coefficients_scanned == scanned_before(width, height, row, next_q)
+                    && final(magsgn).ghost_stats@.coding_symbols <= scanned_before(width, height, row, next_q)
+                    && final(magsgn).ghost_stats@.newly_significant <= scanned_before(width, height, row, next_q)
+                    && final(readers).ghost_significant@ <= scanned_before(width, height, row, next_q)
+                    && words_unvisited_empty(final(ghost_words)@, width, height, row, next_q)
+                    && plane_matches_direct_words(
+                        final(plane)@, orig_plane@, final(ghost_words)@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+                    )
+                    && (!*final(nonzero) ==> (!*old(nonzero) && plane_block_zero(final(plane)@, stride, dst_x, dst_y, width, height)))
+                    && pat_matches_seq(final(cur_pat)@, final(cur_pat_seq)@, quads_per_row)
+                    && (forall|k: int| 0 <= k < quads_per_row + 1 ==> final(cur_exp)@[k] <= 33u8)
+                    && (next_q < quads_per_row ==> crate::specs::ht_plane_quads(
+                        plane_start@, final(readers).ghost_quads@, width, height, maximum_u, (shift + 1) as u16,
+                        quads_per_row as nat, final(readers).ghost_quads@.len(),
+                    ) == (
+                        Ok::<(), crate::DecodeError>(()),
+                        fast_plane_view(
+                            width, height, final(ghost_words)@, final(magsgn).view_state(),
+                            prev_exp@, final(cur_exp)@, quads_per_row, final(magsgn).ghost_stats@,
+                        ),
+                    ))
+                    && (next_q == quads_per_row ==> crate::specs::ht_plane_quads(
+                        plane_start@, final(readers).ghost_quads@, width, height, maximum_u, (shift + 1) as u16,
+                        quads_per_row as nat, final(readers).ghost_quads@.len(),
+                    ) == (
+                        Ok::<(), crate::DecodeError>(()),
+                        fast_plane_view(
+                            width, height, final(ghost_words)@, final(magsgn).view_state(),
+                            final(cur_exp)@, prev_exp@, quads_per_row, final(magsgn).ghost_stats@,
+                        ),
+                    ))
+                    && crate::specs::raw_metadata_pair(
+                        pair_in, old(readers).ghost_meta_prev@, pair as nat, row as nat, width, height, maximum_u, initial,
+                    ) == (
+                        Ok::<(), crate::DecodeError>(()),
+                        crate::specs::HtMetadataPairState {
+                            readers: final(readers).view_state(),
+                            quads: final(readers).ghost_quads@,
+                            current: final(cur_pat_seq)@,
+                            significant: final(readers).ghost_significant@,
+                            left: *final(left_ctx),
+                        },
+                    )
+            }),
+    )
+)]
+#[inline(always)]
+fn decode_fast_ht_pair_i32<const REVERSIBLE: bool>(
+    plane: &mut [i32],
+    readers: &mut FastCleanupReaders<'_>,
+    magsgn: &mut FastMagSgn<'_>,
+    prev_pat: &[u8; 36],
+    cur_pat: &mut [u8; 36],
+    prev_exp: &[u8; 34],
+    cur_exp: &mut [u8; 34],
+    left_ctx: &mut u8,
+    width: u16,
+    height: u16,
+    stride: usize,
+    dst_x: usize,
+    dst_y: usize,
+    row0_base: usize,
+    quads_per_row: usize,
+    row: usize,
+    pair: usize,
+    initial: bool,
+    maximum_u: u8,
+    shift: u8,
+    step: i64,
+    max_mag: u64,
+    nonzero: &mut bool,
+    #[cfg(verus_keep_ghost)] ghost_words: &mut Ghost<Seq<u64>>,
+    #[cfg(verus_keep_ghost)] orig_plane: Ghost<Seq<i32>>,
+    #[cfg(verus_keep_ghost)] cur_pat_seq: &mut Ghost<Seq<u8>>,
+    #[cfg(verus_keep_ghost)] plane_start: Ghost<crate::specs::HtPlaneState>,
+    #[cfg(verus_keep_ghost)] start_cur_exp: Ghost<Seq<u8>>,
+    #[cfg(verus_keep_ghost)] cleanup_len: Ghost<nat>,
+    #[cfg(verus_keep_ghost)] count: Ghost<nat>,
+) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost pair_in = crate::specs::HtMetadataPairState {
+            readers: readers.view_state(),
+            quads: readers.ghost_quads@,
+            current: cur_pat_seq@,
+            significant: readers.ghost_significant@,
+            left: *left_ctx,
+        };
+    }
+
+    let Some((w0, ctx0, sig0, w1, ctx1, sig1, u_vals)) = decode_fast_ht_pair_words(
+        readers,
+        prev_pat,
+        cur_pat,
+        left_ctx,
+        quads_per_row,
+        row,
+        pair,
+        initial,
+        #[cfg(verus_keep_ghost)]
+        cur_pat_seq,
+        #[cfg(verus_keep_ghost)]
+        cleanup_len,
+        #[cfg(verus_keep_ghost)]
+        count,
+    ) else {
+        return false;
+    };
+
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost r_after_words = crate::specs::raw_metadata_words(
+            pair_in.readers, pair_in.current, pair_in.left,
+            readers.ghost_meta_prev@, pair as nat, initial,
+        ).1;
+        let ghost r_after_u = readers.view_state();
+    }
+
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(row * quads_per_row + pair < (row + 1) * quads_per_row) by (nonlinear_arith)
+            requires pair < quads_per_row;
+        if pair + 1 < quads_per_row {
+            assert(row * quads_per_row + pair + 1 < (row + 1) * quads_per_row) by (nonlinear_arith)
+                requires pair + 1 < quads_per_row;
+        }
+    }
+
+    if !emit_and_decode_quad_i32::<REVERSIBLE>(
+        plane,
+        readers,
+        magsgn,
+        prev_exp,
+        cur_exp,
+        width,
+        height,
+        stride,
+        dst_x,
+        dst_y,
+        row0_base,
+        quads_per_row,
+        row,
+        pair,
+        maximum_u,
+        shift,
+        step,
+        max_mag,
+        nonzero,
+        w0,
+        ctx0,
+        sig0,
+        u_vals[0],
+        initial,
+        #[cfg(verus_keep_ghost)]
+        ghost_words,
+        #[cfg(verus_keep_ghost)]
+        orig_plane,
+        #[cfg(verus_keep_ghost)]
+        plane_start,
+        #[cfg(verus_keep_ghost)]
+        start_cur_exp,
+        #[cfg(verus_keep_ghost)]
+        cleanup_len,
+        #[cfg(verus_keep_ghost)]
+        count,
+    ) {
+        return false;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost r_after_e0 = readers.view_state();
+        let ghost quads_after_e0 = readers.ghost_quads@;
+        let ghost sig_after_e0 = readers.ghost_significant@;
+    }
+    let has_q1 = pair + 1 < quads_per_row;
+    if has_q1
+        && !emit_and_decode_quad_i32::<REVERSIBLE>(
+            plane,
+            readers,
+            magsgn,
+            prev_exp,
+            cur_exp,
+            width,
+            height,
+            stride,
+            dst_x,
+            dst_y,
+            row0_base,
+            quads_per_row,
+            row,
+            pair + 1,
+            maximum_u,
+            shift,
+            step,
+            max_mag,
+            nonzero,
+            w1,
+            ctx1,
+            sig1,
+            u_vals[1],
+            initial,
+            #[cfg(verus_keep_ghost)]
+            ghost_words,
+            #[cfg(verus_keep_ghost)]
+            orig_plane,
+            #[cfg(verus_keep_ghost)]
+            plane_start,
+            #[cfg(verus_keep_ghost)]
+            start_cur_exp,
+            #[cfg(verus_keep_ghost)]
+            cleanup_len,
+            #[cfg(verus_keep_ghost)]
+            count,
+        )
+    {
+        return false;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::lemma_raw_metadata_pair_combine(
+            pair_in, readers.ghost_meta_prev@, pair as nat, row as nat, width, height, maximum_u, initial,
+            w0, ctx0, sig0, w1, ctx1, sig1, u_vals, cur_pat_seq@, *left_ctx,
+            r_after_words, r_after_u,
+            r_after_e0, quads_after_e0, sig_after_e0,
+            readers.view_state(), readers.ghost_quads@, readers.ghost_significant@,
+        );
+    }
+    true
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    clippy::manual_swap,
+    reason = "Single-pass direct-to-plane quad-row decoder operates directly on stack arrays."
+)]
+#[cfg_attr(
+    verus_keep_ghost,
+    verifier::spinoff_prover,
+    verifier::rlimit(40),
+    verus_spec(result =>
+        requires
+            width > 0 && height > 0,
+            old(ghost_words)@.len() == (width as nat) * (height as nat),
+            old(ghost_words)@.len() <= 4096,
+            stride > 0,
+            dst_x + (width as nat) <= stride,
+            (dst_y + (height as nat)) * stride <= old(plane).len(),
+            step >= 0,
+            REVERSIBLE ==> step == 1,
+            max_mag == crate::specs::ht_direct_max_mag(step, REVERSIBLE),
+            count@ == (width as nat) * (height as nat),
+            quads_per_row == (width as nat + 1) / 2,
+            quads_per_row <= 32,
+            2 * row < height,
+            1 <= maximum_u <= 32,
+            shift <= 30,
+            old(readers).wf(cleanup_len@, count@),
+            old(readers).ghost_ticks@ == 2 * row * quads_per_row,
+            old(readers).view_state().mel_events <= 2 * row * quads_per_row,
+            old(magsgn).wf(cleanup_len@, count@, scanned_before(width, height, row, 0)),
+            old(magsgn).ghost_stats@.coefficients_scanned == scanned_before(width, height, row, 0),
+            old(magsgn).ghost_stats@.coding_symbols <= scanned_before(width, height, row, 0),
+            old(magsgn).ghost_stats@.newly_significant <= scanned_before(width, height, row, 0),
+            old(readers).ghost_significant@ <= scanned_before(width, height, row, 0),
+            words_unvisited_empty(old(ghost_words)@, width, height, row, 0),
+            plane_matches_direct_words(
+                old(plane)@, orig_plane@, old(ghost_words)@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+            ),
+            !*old(nonzero) ==> plane_block_zero(old(plane)@, stride, dst_x, dst_y, width, height),
+            pat_matches_seq(old(prev_pat)@, old(readers).ghost_meta_prev@, quads_per_row),
+            forall|k: int| 0 <= k < quads_per_row + 1 ==> old(prev_exp)@[k] <= 33u8,
+            old(readers).ghost_quads@.len() == row * quads_per_row,
+            crate::specs::ht_plane_quads(
+                plane_start@, old(readers).ghost_quads@, width, height, maximum_u, (shift + 1) as u16,
+                quads_per_row as nat, old(readers).ghost_quads@.len(),
+            ) == (
+                Ok::<(), crate::DecodeError>(()),
+                fast_plane_view(
+                    width, height, old(ghost_words)@, old(magsgn).view_state(),
+                    old(prev_exp)@, old(cur_exp)@, quads_per_row, old(magsgn).ghost_stats@,
+                ),
+            ),
+        ensures
+            final(plane).len() == old(plane).len(),
+            final(ghost_words)@.len() == old(ghost_words)@.len(),
+            result ==> ({
+                let row_in = crate::specs::HtMetadataRowState {
+                    readers: old(readers).view_state(),
+                    quads: old(readers).ghost_quads@,
+                    previous: old(readers).ghost_meta_prev@,
+                    significant: old(readers).ghost_significant@,
+                };
+                let row_out = crate::specs::raw_metadata_row(row_in, row as nat, width, height, maximum_u);
+                let next_scanned = scanned_before(width, height, (row + 1) as usize, 0);
+                row_out.0 == Ok::<(), crate::DecodeError>(())
+                    && row_out == (Ok::<(), crate::DecodeError>(()), row_out.1)
+                    && final(readers).wf(cleanup_len@, count@)
+                    && final(readers).view_state() == row_out.1.readers
+                    && final(readers).ghost_ticks@ == 2 * (row + 1) * quads_per_row
+                    && final(readers).view_state().mel_events <= 2 * (row + 1) * quads_per_row
+                    && final(readers).ghost_quads@ == row_out.1.quads
+                    && final(readers).ghost_quads@.len() == (row + 1) * quads_per_row
+                    && final(readers).ghost_significant@ == row_out.1.significant
+                    && final(readers).ghost_significant@ <= next_scanned
+                    && final(readers).ghost_meta_prev@ == row_out.1.previous
+                    && pat_matches_seq(final(prev_pat)@, final(readers).ghost_meta_prev@, quads_per_row)
+                    && final(magsgn).wf(cleanup_len@, count@, next_scanned)
+                    && final(magsgn).ghost_stats@.coefficients_scanned == next_scanned
+                    && final(magsgn).ghost_stats@.coding_symbols <= next_scanned
+                    && final(magsgn).ghost_stats@.newly_significant <= next_scanned
+                    && words_unvisited_empty(final(ghost_words)@, width, height, (row + 1) as usize, 0)
+                    && plane_matches_direct_words(
+                        final(plane)@, orig_plane@, final(ghost_words)@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+                    )
+                    && (!*final(nonzero) ==> (!*old(nonzero) && plane_block_zero(final(plane)@, stride, dst_x, dst_y, width, height)))
+                    && (forall|k: int| 0 <= k < quads_per_row + 1 ==> final(prev_exp)@[k] <= 33u8)
+                    && crate::specs::ht_plane_quads(
+                        plane_start@, final(readers).ghost_quads@, width, height, maximum_u, (shift + 1) as u16,
+                        quads_per_row as nat, final(readers).ghost_quads@.len(),
+                    ) == (
+                        Ok::<(), crate::DecodeError>(()),
+                        fast_plane_view(
+                            width, height, final(ghost_words)@, final(magsgn).view_state(),
+                            final(prev_exp)@, final(cur_exp)@, quads_per_row, final(magsgn).ghost_stats@,
+                        ),
+                    )
+            }),
+    )
+)]
+fn decode_fast_ht_row_i32<const REVERSIBLE: bool>(
+    plane: &mut [i32],
+    readers: &mut FastCleanupReaders<'_>,
+    magsgn: &mut FastMagSgn<'_>,
+    prev_pat: &mut [u8; 36],
+    cur_pat: &mut [u8; 36],
+    prev_exp: &mut [u8; 34],
+    cur_exp: &mut [u8; 34],
+    width: u16,
+    height: u16,
+    stride: usize,
+    dst_x: usize,
+    dst_y: usize,
+    quads_per_row: usize,
+    row: usize,
+    maximum_u: u8,
+    shift: u8,
+    step: i64,
+    max_mag: u64,
+    nonzero: &mut bool,
+    #[cfg(verus_keep_ghost)] ghost_words: &mut Ghost<Seq<u64>>,
+    #[cfg(verus_keep_ghost)] orig_plane: Ghost<Seq<i32>>,
+    #[cfg(verus_keep_ghost)] plane_start: Ghost<crate::specs::HtPlaneState>,
+    #[cfg(verus_keep_ghost)] cleanup_len: Ghost<nat>,
+    #[cfg(verus_keep_ghost)] count: Ghost<nat>,
+) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost start_cur_exp = cur_exp@.subrange(0, (quads_per_row + 1) as int);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(
+            dst_y + 2 * row < plane.len()
+                && (dst_y + 2 * row) * stride <= plane.len()
+                && (dst_y + 2 * row) * stride + dst_x < plane.len()
+        ) by (nonlinear_arith)
+            requires
+                stride > 0,
+                2 * row < height, width > 0,
+                dst_x + (width as nat) <= stride,
+                (dst_y + (height as nat)) * stride <= plane.len();
+    }
+    let row0_base = (dst_y + 2 * row) * stride + dst_x;
+    let initial = row == 0;
+    *cur_pat = [0_u8; 36];
+    *cur_exp = [0_u8; 34];
+    let mut left_ctx = 0_u8;
+    let mut pair = 0_usize;
+
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost start_row = crate::specs::HtMetadataRowState {
+            readers: readers.view_state(),
+            quads: readers.ghost_quads@,
+            previous: readers.ghost_meta_prev@,
+            significant: readers.ghost_significant@,
+        };
+        let ghost start_pair = crate::specs::ht_metadata_row_initial(start_row);
+    }
+    #[cfg(verus_keep_ghost)]
+    let mut cur_pat_seq: Ghost<Seq<u8>> =
+        verus_exec_expr!(Ghost(Seq::new(quads_per_row as nat, |_i: int| 0u8)));
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::proofs::spec_properties::ht_quad_count_is_bounded_by_samples(width as nat, height as nat);
+        assert(2 * (row * quads_per_row) == 2 * row * quads_per_row) by (nonlinear_arith);
+        assert((row + 1) * quads_per_row <= (width as nat) * (height as nat)) by (nonlinear_arith)
+            requires
+                quads_per_row == (width as nat + 1) / 2,
+                row + 1 <= (height as nat + 1) / 2,
+                quads_per_row * ((height as nat + 1) / 2) <= (width as nat) * (height as nat);
+        assert(pat_matches_seq(cur_pat@, cur_pat_seq@, quads_per_row));
+        assert(cur_exp@.subrange(0, (quads_per_row + 1) as int)
+            =~= Seq::new((quads_per_row + 1) as nat, |_i: int| 0u8));
+        assert(crate::specs::HtPlaneState {
+            current: start_cur_exp,
+            ..fast_plane_view(
+                width, height, ghost_words@, magsgn.view_state(),
+                prev_exp@, cur_exp@, quads_per_row, magsgn.ghost_stats@,
+            )
+        } == fast_plane_view(
+            width, height, old(ghost_words)@, old(magsgn).view_state(),
+            old(prev_exp)@, old(cur_exp)@, quads_per_row, old(magsgn).ghost_stats@,
+        ));
+    }
+
+    #[cfg_attr(
+        verus_keep_ghost,
+        verus_spec(
+            invariant
+                width > 0 && height > 0,
+                plane.len() == old(plane).len(),
+                ghost_words@.len() == old(ghost_words)@.len(),
+                ghost_words@.len() == (width as nat) * (height as nat),
+                ghost_words@.len() <= 4096,
+                stride > 0,
+                dst_x + (width as nat) <= stride,
+                (dst_y + (height as nat)) * stride <= plane.len(),
+                row0_base == (dst_y + 2 * row) * stride + dst_x,
+                step >= 0,
+                REVERSIBLE ==> step == 1,
+                max_mag == crate::specs::ht_direct_max_mag(step, REVERSIBLE),
+                count@ == (width as nat) * (height as nat),
+                quads_per_row == (width as nat + 1) / 2,
+                quads_per_row <= 32,
+                2 * row < height,
+                (row + 1) * quads_per_row <= count@,
+                initial == (row == 0),
+                1 <= maximum_u <= 32,
+                shift <= 30,
+                pair % 2 == 0,
+                pair <= quads_per_row + 1,
+                left_ctx <= 7,
+                start_cur_exp.len() == quads_per_row + 1,
+                readers.wf(cleanup_len@, count@),
+                readers.ghost_meta_prev@ == old(readers).ghost_meta_prev@,
+                readers.ghost_ticks@ == 2 * (row * quads_per_row + (if pair <= quads_per_row { pair } else { quads_per_row })),
+                readers.view_state().mel_events <= 2 * (row * quads_per_row + (if pair <= quads_per_row { pair } else { quads_per_row })),
+                readers.ghost_quads@.len() == row * quads_per_row + (if pair <= quads_per_row { pair } else { quads_per_row }),
+                magsgn.wf(cleanup_len@, count@, scanned_before(width, height, row, if pair <= quads_per_row { pair } else { quads_per_row })),
+                magsgn.ghost_stats@.coefficients_scanned == scanned_before(width, height, row, if pair <= quads_per_row { pair } else { quads_per_row }),
+                magsgn.ghost_stats@.coding_symbols <= scanned_before(width, height, row, if pair <= quads_per_row { pair } else { quads_per_row }),
+                magsgn.ghost_stats@.newly_significant <= scanned_before(width, height, row, if pair <= quads_per_row { pair } else { quads_per_row }),
+                readers.ghost_significant@ <= scanned_before(width, height, row, if pair <= quads_per_row { pair } else { quads_per_row }),
+                words_unvisited_empty(ghost_words@, width, height, row, if pair <= quads_per_row { pair } else { quads_per_row }),
+                plane_matches_direct_words(
+                    plane@, orig_plane@, ghost_words@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+                ),
+                !*nonzero ==> (!*old(nonzero) && plane_block_zero(plane@, stride, dst_x, dst_y, width, height)),
+                pair == 0 ==> crate::specs::ht_plane_quads(
+                    plane_start@, readers.ghost_quads@, width, height, maximum_u, (shift + 1) as u16,
+                    quads_per_row as nat, readers.ghost_quads@.len(),
+                ) == (
+                    Ok::<(), crate::DecodeError>(()),
+                    crate::specs::HtPlaneState {
+                        current: start_cur_exp,
+                        ..fast_plane_view(
+                            width, height, ghost_words@, magsgn.view_state(),
+                            prev_exp@, cur_exp@, quads_per_row, magsgn.ghost_stats@,
+                        )
+                    },
+                ),
+                0 < pair < quads_per_row ==> crate::specs::ht_plane_quads(
+                    plane_start@, readers.ghost_quads@, width, height, maximum_u, (shift + 1) as u16,
+                    quads_per_row as nat, readers.ghost_quads@.len(),
+                ) == (
+                    Ok::<(), crate::DecodeError>(()),
+                    fast_plane_view(
+                        width, height, ghost_words@, magsgn.view_state(),
+                        prev_exp@, cur_exp@, quads_per_row, magsgn.ghost_stats@,
+                    ),
+                ),
+                pair >= quads_per_row ==> crate::specs::ht_plane_quads(
+                    plane_start@, readers.ghost_quads@, width, height, maximum_u, (shift + 1) as u16,
+                    quads_per_row as nat, readers.ghost_quads@.len(),
+                ) == (
+                    Ok::<(), crate::DecodeError>(()),
+                    fast_plane_view(
+                        width, height, ghost_words@, magsgn.view_state(),
+                        cur_exp@, prev_exp@, quads_per_row, magsgn.ghost_stats@,
+                    ),
+                ),
+                pat_matches_seq(prev_pat@, readers.ghost_meta_prev@, quads_per_row),
+                pat_matches_seq(cur_pat@, cur_pat_seq@, quads_per_row),
+                forall|k: int| 0 <= k < quads_per_row + 1 ==> prev_exp@[k] <= 33u8,
+                forall|k: int| 0 <= k < quads_per_row + 1 ==> cur_exp@[k] <= 33u8,
+                pair == 0 ==> forall|k: int| 0 <= k < quads_per_row + 1 ==> cur_exp@[k] == 0u8,
+                crate::specs::raw_metadata_pairs(
+                    start_pair, readers.ghost_meta_prev@, row as nat, width, height, maximum_u, (pair / 2) as nat,
+                ) == (
+                    Ok::<(), crate::DecodeError>(()),
+                    crate::specs::HtMetadataPairState {
+                        readers: readers.view_state(),
+                        quads: readers.ghost_quads@,
+                        current: cur_pat_seq@,
+                        significant: readers.ghost_significant@,
+                        left: left_ctx,
+                    },
+                ),
+            decreases (quads_per_row + 1) - pair,
+        )
+    )]
+    while pair < quads_per_row {
+        if !decode_fast_ht_pair_i32::<REVERSIBLE>(
+            plane,
+            readers,
+            magsgn,
+            prev_pat,
+            cur_pat,
+            prev_exp,
+            cur_exp,
+            &mut left_ctx,
+            width,
+            height,
+            stride,
+            dst_x,
+            dst_y,
+            row0_base,
+            quads_per_row,
+            row,
+            pair,
+            initial,
+            maximum_u,
+            shift,
+            step,
+            max_mag,
+            nonzero,
+            #[cfg(verus_keep_ghost)]
+            ghost_words,
+            #[cfg(verus_keep_ghost)]
+            orig_plane,
+            #[cfg(verus_keep_ghost)]
+            &mut cur_pat_seq,
+            #[cfg(verus_keep_ghost)]
+            plane_start,
+            #[cfg(verus_keep_ghost)]
+            verus_exec_expr!(Ghost(start_cur_exp)),
+            #[cfg(verus_keep_ghost)]
+            cleanup_len,
+            #[cfg(verus_keep_ghost)]
+            count,
+        ) {
+            return false;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(2 * (pair / 2) == pair);
+        }
+        pair += 2;
+    }
+
+    *prev_pat = *cur_pat;
+    let tmp_exp = *prev_exp;
+    *prev_exp = *cur_exp;
+    *cur_exp = tmp_exp;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(FastCleanupReaders::wf);
+        readers.ghost_meta_prev = Ghost(cur_pat_seq@);
+        assert(
+            row * quads_per_row + quads_per_row == (row + 1) * quads_per_row
+                && 2 * (row * quads_per_row + quads_per_row) == 2 * (row + 1) * quads_per_row
+        ) by (nonlinear_arith);
+        assert(scanned_before(width, height, row, quads_per_row)
+            == scanned_before(width, height, (row + 1) as usize, 0)) by (nonlinear_arith)
+            requires width > 0, height > 0, 2 * row < height, quads_per_row == (width as nat + 1) / 2;
+        assert(pair / 2 == (quads_per_row + 1) / 2);
+        let row_out = crate::specs::raw_metadata_row(start_row, row as nat, width, height, maximum_u);
+        assert(row_out == (Ok::<(), crate::DecodeError>(()), row_out.1));
+        assert forall|k: int|
+            0 <= k < ghost_words@.len()
+                && (k / (width as int) >= 2 * (row + 1) + 2
+                    || (k / (width as int) >= 2 * (row + 1) && k % (width as int) >= 0))
+            implies #[trigger] ghost_words@[k] == HT_COMPACT_EMPTY by {
+            assert(k / (width as int) >= 2 * row + 2);
+        }
+        assert(words_unvisited_empty(ghost_words@, width, height, (row + 1) as usize, 0));
+    }
+    true
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Const-specialized direct-to-i32-plane HT cleanup decoder."
+)]
+#[cfg_attr(
+    verus_keep_ghost,
+    verifier::spinoff_prover,
+    verifier::rlimit(80),
+    verus_spec(result =>
+        requires
+            width > 0 && height > 0,
+            (width as nat) * (height as nat) <= 4096,
+            significant_bitplanes > 0 && significant_bitplanes <= 31,
+            zero_bitplanes < significant_bitplanes,
+            ht_magnitude_bound > 0 && ht_magnitude_bound <= crate::tier1::tier1_max_ht_magnitude_bits(),
+            stride > 0,
+            dst_x + (width as nat) <= stride,
+            (dst_y + (height as nat)) * stride <= old(plane).len(),
+            step >= 0,
+            REVERSIBLE ==> step == 1,
+            forall|r: int, c: int| 0 <= r < height && 0 <= c < width ==>
+                #[trigger] old(plane)[(dst_y as int + r) * (stride as int) + (dst_x as int + c)] == 0i32,
+        ensures
+            final(plane).len() == old(plane).len(),
+            result ==> ({
+                let work = crate::limits::resource_work_limit(limits);
+                let byte_limit = crate::limits::resource_code_block_byte_limit(limits);
+                let max_passes = (3 * ((significant_bitplanes - zero_bitplanes) as nat) - 2) as u32;
+                let max_u = crate::specs::part15_cleanup_u_bound(zero_bitplanes as nat, 0, ht_magnitude_bound as nat) as u8;
+                let empty = crate::specs::tier1_empty_plane(width, height).get_Ok_0();
+                let seg = crate::specs::ht_parse_block_segments(body@, None, byte_limit);
+                let prep = crate::specs::ht_cleanup_prepare(empty, seg.get_Ok_0().cleanup, max_passes, max_u, 0, work);
+                let raw_plane = prep.get_Ok_0().0;
+                seg.is_ok()
+                    && seg.get_Ok_0().refinement.is_none()
+                    && prep.is_ok()
+                    && prep.get_Ok_0().1 == raw_plane
+                    && prep.get_Ok_0().3 == (significant_bitplanes - zero_bitplanes) as u16
+                    && raw_plane.width == width
+                    && raw_plane.height == height
+                    && raw_plane.coefficients.len() == (width as nat) * (height as nat)
+                    && (forall|k: int| 0 <= k < raw_plane.coefficients.len() ==> #[trigger] raw_plane.coefficients[k].limbs.len() == 6)
+                    && (forall|pr: int, pc: int| #![trigger final(plane)[pr * (stride as int) + pc]]
+                        0 <= pr && 0 <= pc < stride && pr * (stride as int) + pc < final(plane).len()
+                            && !(dst_y as int <= pr && pr < dst_y as int + height as int
+                                 && dst_x as int <= pc && pc < dst_x as int + width as int) ==>
+                            final(plane)[pr * (stride as int) + pc] == old(plane)[pr * (stride as int) + pc])
+                    && (forall|r: int, c: int| #![trigger final(plane)[(dst_y as int + r) * (stride as int) + (dst_x as int + c)]]
+                        0 <= r < height && 0 <= c < width ==>
+                            crate::specs::ht_direct_cell_matches(
+                                final(plane)[(dst_y as int + r) * (stride as int) + (dst_x as int + c)],
+                                raw_plane.coefficients[r * (width as int) + c],
+                                step,
+                                REVERSIBLE,
+                            )
+                            && (!*final(nonzero) ==> final(plane)[(dst_y as int + r) * (stride as int) + (dst_x as int + c)] == 0i32))
+                    && (!*final(nonzero) ==> !*old(nonzero))
+            }),
+    )
+)]
+fn decode_fast_ht_cleanup_to_i32_plane_impl<const REVERSIBLE: bool>(
+    width: u16,
+    height: u16,
+    significant_bitplanes: u16,
+    zero_bitplanes: u16,
+    ht_magnitude_bound: u8,
+    body: &[u8],
+    plane: &mut [i32],
+    stride: usize,
+    dst_x: usize,
+    dst_y: usize,
+    step: i64,
+    nonzero: &mut bool,
+    limits: &ResourceLimits,
+) -> bool {
+    let eff_bp = significant_bitplanes - zero_bitplanes;
+    let shift = (eff_bp - 1) as u8;
+    let bound_raw = u32::from(zero_bitplanes) + 2_u32;
+    let cap_limit = u32::from(ht_magnitude_bound) + 1_u32;
+    let maximum_u_u32 = if bound_raw <= cap_limit {
+        bound_raw
+    } else {
+        cap_limit
+    };
+    if maximum_u_u32 == 0 || maximum_u_u32 > 32 || maximum_u_u32 > u32::from(MAX_HT_MAGSGN_BITS) {
+        return false;
+    }
+    let maximum_u = maximum_u_u32 as u8;
+
+    let count = usize::from(width) * usize::from(height);
+    #[allow(
+        clippy::manual_div_ceil,
+        reason = "Direct (w + 1) / 2 matches Verus spec arithmetic without div_ceil specs."
+    )]
+    let quads_per_row = (usize::from(width) + 1) / 2;
+    #[allow(
+        clippy::manual_div_ceil,
+        reason = "Direct (h + 1) / 2 matches Verus spec arithmetic without div_ceil specs."
+    )]
+    let quad_rows = (usize::from(height) + 1) / 2;
+    if quads_per_row > 32 {
+        return false;
+    }
+
+    let max_mag: u64 = if REVERSIBLE {
+        134_217_728_u64
+    } else if step == 0 {
+        0xffff_ffff_u64
+    } else {
+        let q = 134_217_729_i64 / step;
+        if q == 0 { 0_u64 } else { ((q - 1) / 2) as u64 }
+    };
+
+    let Ok(segments) = parse_ht_block_segments(body, None, limits) else {
+        return false;
+    };
+    let cleanup = segments.cleanup();
+    let cleanup_len = cleanup.encoded().len();
+    let budget = (count as u64) * 40 + (cleanup_len as u64) * 16 + 128;
+    let max_work = limits.maximum_work_units();
+    if budget > max_work {
+        return false;
+    }
+
+    let Some(mut readers) = fast_cleanup_readers_new(
+        cleanup.mel().bytes(),
+        cleanup.vlc().bytes(),
+        #[cfg(verus_keep_ghost)]
+        verus_exec_expr!(Ghost(cleanup_len as nat)),
+        #[cfg(verus_keep_ghost)]
+        verus_exec_expr!(Ghost(count as nat)),
+        #[cfg(verus_keep_ghost)]
+        verus_exec_expr!(Ghost(max_work)),
+        #[cfg(verus_keep_ghost)]
+        verus_exec_expr!(Ghost(quads_per_row as nat)),
+    ) else {
+        return false;
+    };
+    let mut magsgn = fast_magsgn_new(
+        cleanup.mag_sgn().bytes(),
+        #[cfg(verus_keep_ghost)]
+        verus_exec_expr!(Ghost(cleanup_len as nat)),
+        #[cfg(verus_keep_ghost)]
+        verus_exec_expr!(Ghost(count as nat)),
+        #[cfg(verus_keep_ghost)]
+        verus_exec_expr!(Ghost(max_work)),
+    );
+
+    let mut prev_pat = [0_u8; 36];
+    let mut cur_pat = [0_u8; 36];
+    let mut prev_exp = [0_u8; 34];
+    let mut cur_exp = [0_u8; 34];
+    let mut nz = *nonzero;
+
+    #[cfg(verus_keep_ghost)]
+    let mut ghost_words: Ghost<Seq<u64>> =
+        verus_exec_expr!(Ghost(Seq::new(count as nat, |_k: int| HT_COMPACT_EMPTY)));
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost orig_plane = plane@;
+        let ghost initial_meta_row = crate::specs::HtMetadataRowState {
+            readers: readers.view_state(),
+            quads: Seq::empty(),
+            previous: Seq::new(quads_per_row as nat, |_i: int| 0u8),
+            significant: 0u16,
+        };
+        let ghost plane_start = fast_plane_view(
+            width, height, ghost_words@, magsgn.view_state(), prev_exp@, cur_exp@, quads_per_row, magsgn.ghost_stats@,
+        );
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(crate::specs::raw_readers_wf(initial_meta_row.readers)) by {
+            reveal(FastCleanupReaders::wf);
+        };
+        fast_ht_empty_coeff();
+        let empty = crate::specs::tier1_empty_plane(width, height).get_Ok_0();
+        assert(plane_start.output.coefficients =~= empty.coefficients);
+        assert(plane_start.output == empty);
+        assert(plane_start.previous =~= Seq::new((quads_per_row + 1) as nat, |_i: int| 0u8));
+        assert(plane_start.current =~= Seq::new((quads_per_row + 1) as nat, |_i: int| 0u8));
+        assert(0nat * (width as nat) == 0 && (if 2 <= height { 2nat } else { 1nat }) * 0nat == 0);
+        assert(scanned_before(width, height, 0, 0) == 0);
+        assert(pat_matches_seq(prev_pat@, readers.ghost_meta_prev@, quads_per_row));
+        plane_direct_init_matches(plane@, stride, dst_x, dst_y, width, height, step, REVERSIBLE);
+        reveal_with_fuel(crate::specs::ht_plane_quads, 1);
+    }
+
+    let mut row = 0_usize;
+    #[cfg_attr(
+        verus_keep_ghost,
+        verus_spec(
+            invariant
+                row <= quad_rows,
+                width > 0 && height > 0,
+                orig_plane == old(plane)@,
+                plane.len() == orig_plane.len(),
+                ghost_words@.len() == count,
+                count == (width as nat) * (height as nat),
+                count <= 4096,
+                stride > 0,
+                dst_x + (width as nat) <= stride,
+                (dst_y + (height as nat)) * stride <= plane.len(),
+                step >= 0,
+                REVERSIBLE ==> step == 1,
+                max_mag == crate::specs::ht_direct_max_mag(step, REVERSIBLE),
+                quads_per_row == (width as nat + 1) / 2,
+                quad_rows == (height as nat + 1) / 2,
+                quads_per_row <= 32,
+                1 <= maximum_u <= 32,
+                shift <= 30,
+                eff_bp == (shift + 1) as u16,
+                crate::specs::raw_readers_wf(initial_meta_row.readers),
+                readers.wf(cleanup_len as nat, count as nat),
+                readers.ghost_ticks@ == 2 * row * quads_per_row,
+                readers.view_state().mel_events <= 2 * row * quads_per_row,
+                magsgn.wf(cleanup_len as nat, count as nat, scanned_before(width, height, row, 0)),
+                magsgn.ghost_stats@.coefficients_scanned == scanned_before(width, height, row, 0),
+                magsgn.ghost_stats@.coding_symbols <= scanned_before(width, height, row, 0),
+                magsgn.ghost_stats@.newly_significant <= scanned_before(width, height, row, 0),
+                readers.ghost_significant@ <= scanned_before(width, height, row, 0),
+                words_unvisited_empty(ghost_words@, width, height, row, 0),
+                plane_matches_direct_words(
+                    plane@, orig_plane, ghost_words@, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
+                ),
+                !nz ==> (!*old(nonzero) && plane_block_zero(plane@, stride, dst_x, dst_y, width, height)),
+                pat_matches_seq(prev_pat@, readers.ghost_meta_prev@, quads_per_row),
+                forall|k: int| 0 <= k < quads_per_row + 1 ==> prev_exp@[k] <= 33u8,
+                readers.ghost_quads@.len() == row * quads_per_row,
+                crate::specs::raw_metadata_rows(initial_meta_row, width, height, maximum_u, row as nat)
+                    == (
+                        Ok::<(), crate::DecodeError>(()),
+                        crate::specs::HtMetadataRowState {
+                            readers: readers.view_state(),
+                            quads: readers.ghost_quads@,
+                            previous: readers.ghost_meta_prev@,
+                            significant: readers.ghost_significant@,
+                        },
+                    ),
+                crate::specs::ht_plane_quads(
+                    plane_start, readers.ghost_quads@, width, height, maximum_u, eff_bp,
+                    quads_per_row as nat, readers.ghost_quads@.len(),
+                ) == (
+                    Ok::<(), crate::DecodeError>(()),
+                    fast_plane_view(
+                        width, height, ghost_words@, magsgn.view_state(),
+                        prev_exp@, cur_exp@, quads_per_row, magsgn.ghost_stats@,
+                    ),
+                ),
+            decreases quad_rows - row,
+        )
+    )]
+    while row < quad_rows {
+        #[cfg(all(feature = "cooperative-deadlines", not(verus_keep_ghost)))]
+        if crate::deadline::checkpoint_periodic(row).is_err() {
+            return false;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost prev_row_state = crate::specs::HtMetadataRowState {
+                readers: readers.view_state(),
+                quads: readers.ghost_quads@,
+                previous: readers.ghost_meta_prev@,
+                significant: readers.ghost_significant@,
+            };
+        }
+        if !decode_fast_ht_row_i32::<REVERSIBLE>(
+            plane,
+            &mut readers,
+            &mut magsgn,
+            &mut prev_pat,
+            &mut cur_pat,
+            &mut prev_exp,
+            &mut cur_exp,
+            width,
+            height,
+            stride,
+            dst_x,
+            dst_y,
+            quads_per_row,
+            row,
+            maximum_u,
+            shift,
+            step,
+            max_mag,
+            &mut nz,
+            #[cfg(verus_keep_ghost)]
+            &mut ghost_words,
+            #[cfg(verus_keep_ghost)]
+            verus_exec_expr!(Ghost(orig_plane)),
+            #[cfg(verus_keep_ghost)]
+            verus_exec_expr!(Ghost(plane_start)),
+            #[cfg(verus_keep_ghost)]
+            verus_exec_expr!(Ghost(cleanup_len as nat)),
+            #[cfg(verus_keep_ghost)]
+            verus_exec_expr!(Ghost(count as nat)),
+        ) {
+            return false;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(crate::specs::raw_metadata_rows(initial_meta_row, width, height, maximum_u, (row + 1) as nat)
+                == crate::specs::raw_metadata_row(prev_row_state, row as nat, width, height, maximum_u));
+        }
+        row += 1;
+    }
+
+    if !readers.finish_claims(
+        #[cfg(verus_keep_ghost)]
+        verus_exec_expr!(Ghost(cleanup_len as nat)),
+        #[cfg(verus_keep_ghost)]
+        verus_exec_expr!(Ghost(count as nat)),
+    ) {
+        return false;
+    }
+    if !magsgn.finish_check(
+        #[cfg(verus_keep_ghost)]
+        verus_exec_expr!(Ghost(cleanup_len as nat)),
+        #[cfg(verus_keep_ghost)]
+        verus_exec_expr!(Ghost(count as nat)),
+        #[cfg(verus_keep_ghost)]
+        verus_exec_expr!(Ghost(scanned_before(width, height, quad_rows, 0))),
+    ) {
+        return false;
+    }
+
+    *nonzero = nz;
+
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(plane_matches_direct_words);
+        reveal(plane_block_zero);
+        lemma_ht_vlc_initial_ok();
+        lemma_ht_vlc_non_initial_ok();
+        let end_r = readers.view_state();
+        crate::specs::raw_metadata_rows_mono(initial_meta_row, width, height, maximum_u, quad_rows as nat);
+        assert(crate::specs::claims_bounded(end_r, end_r.mel_last_byte, end_r.vlc_last_byte));
+        crate::specs::raw_metadata_rows_matches_real(
+            initial_meta_row, width, height, maximum_u, quad_rows as nat,
+            end_r.mel_last_byte, end_r.vlc_last_byte,
+        );
+        assert(((3 * (eff_bp as nat) - 2) + 2) / 3 == eff_bp as nat);
+        let rp = crate::specs::compact_plane(width as usize, height as usize, ghost_words@);
+        assert forall|k: int| 0 <= k < rp.coefficients.len() implies #[trigger] rp.coefficients[k].limbs.len() == 6 by {}
+        assert forall|r: int, c: int| #![trigger plane@[(dst_y as int + r) * (stride as int) + (dst_x as int + c)]]
+            0 <= r < height && 0 <= c < width implies
+                crate::specs::ht_direct_cell_matches(
+                    plane@[(dst_y as int + r) * (stride as int) + (dst_x as int + c)],
+                    rp.coefficients[r * (width as int) + c],
+                    step,
+                    REVERSIBLE,
+                )
+                && (!nz ==> plane@[(dst_y as int + r) * (stride as int) + (dst_x as int + c)] == 0i32) by {
+            assert(0 <= r * (width as int) + c < (width as int) * (height as int)) by (nonlinear_arith)
+                requires 0 <= r < height, 0 <= c < width;
+            assert(rp.coefficients[r * (width as int) + c] == crate::specs::compact_coefficient(ghost_words@[r * (width as int) + c]));
+            let _ = plane@[(dst_y as int + r) * (stride as int) + (dst_x as int + c)];
+        }
+    }
+    true
+}
+
+/// Verified single-pass zero-allocation 64-bit HTJ2K cleanup decoder writing dequantized `i32`
+/// samples directly into a Mallat pyramid plane (`roi_shift == 0`), eliminating the intermediate
+/// `Vec<u64>` scratch buffer and both placement passes.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Direct-to-i32-plane HT cleanup decoder entry."
+)]
+#[cfg_attr(
+    verus_keep_ghost,
+    verifier::spinoff_prover,
+    verus_spec(result =>
+        requires
+            width > 0 && height > 0,
+            (width as nat) * (height as nat) <= 4096,
+            significant_bitplanes > 0 && significant_bitplanes <= 31,
+            zero_bitplanes < significant_bitplanes,
+            ht_magnitude_bound > 0 && ht_magnitude_bound <= crate::tier1::tier1_max_ht_magnitude_bits(),
+            stride > 0,
+            dst_x + (width as nat) <= stride,
+            (dst_y + (height as nat)) * stride <= old(plane).len(),
+            step >= 0,
+            reversible ==> step == 1,
+            forall|r: int, c: int| 0 <= r < height && 0 <= c < width ==>
+                #[trigger] old(plane)[(dst_y as int + r) * (stride as int) + (dst_x as int + c)] == 0i32,
+        ensures
+            final(plane).len() == old(plane).len(),
+            result ==> ({
+                let work = crate::limits::resource_work_limit(limits);
+                let byte_limit = crate::limits::resource_code_block_byte_limit(limits);
+                let max_passes = (3 * ((significant_bitplanes - zero_bitplanes) as nat) - 2) as u32;
+                let max_u = crate::specs::part15_cleanup_u_bound(zero_bitplanes as nat, 0, ht_magnitude_bound as nat) as u8;
+                let empty = crate::specs::tier1_empty_plane(width, height).get_Ok_0();
+                let seg = crate::specs::ht_parse_block_segments(body@, None, byte_limit);
+                let prep = crate::specs::ht_cleanup_prepare(empty, seg.get_Ok_0().cleanup, max_passes, max_u, 0, work);
+                let raw_plane = prep.get_Ok_0().0;
+                seg.is_ok()
+                    && seg.get_Ok_0().refinement.is_none()
+                    && prep.is_ok()
+                    && prep.get_Ok_0().1 == raw_plane
+                    && prep.get_Ok_0().3 == (significant_bitplanes - zero_bitplanes) as u16
+                    && raw_plane.width == width
+                    && raw_plane.height == height
+                    && raw_plane.coefficients.len() == (width as nat) * (height as nat)
+                    && (forall|k: int| 0 <= k < raw_plane.coefficients.len() ==> #[trigger] raw_plane.coefficients[k].limbs.len() == 6)
+                    && (forall|pr: int, pc: int| #![trigger final(plane)[pr * (stride as int) + pc]]
+                        0 <= pr && 0 <= pc < stride && pr * (stride as int) + pc < final(plane).len()
+                            && !(dst_y as int <= pr && pr < dst_y as int + height as int
+                                 && dst_x as int <= pc && pc < dst_x as int + width as int) ==>
+                            final(plane)[pr * (stride as int) + pc] == old(plane)[pr * (stride as int) + pc])
+                    && (forall|r: int, c: int| #![trigger final(plane)[(dst_y as int + r) * (stride as int) + (dst_x as int + c)]]
+                        0 <= r < height && 0 <= c < width ==>
+                            crate::specs::ht_direct_cell_matches(
+                                final(plane)[(dst_y as int + r) * (stride as int) + (dst_x as int + c)],
+                                raw_plane.coefficients[r * (width as int) + c],
+                                step,
+                                reversible,
+                            )
+                            && (!*final(nonzero) ==> final(plane)[(dst_y as int + r) * (stride as int) + (dst_x as int + c)] == 0i32))
+                    && (!*final(nonzero) ==> !*old(nonzero))
+            }),
+    )
+)]
+pub(crate) fn decode_fast_ht_cleanup_to_i32_plane(
+    width: u16,
+    height: u16,
+    significant_bitplanes: u16,
+    zero_bitplanes: u16,
+    ht_magnitude_bound: u8,
+    body: &[u8],
+    plane: &mut [i32],
+    stride: usize,
+    dst_x: usize,
+    dst_y: usize,
+    step: i64,
+    reversible: bool,
+    nonzero: &mut bool,
+    limits: &ResourceLimits,
+) -> bool {
+    if reversible {
+        decode_fast_ht_cleanup_to_i32_plane_impl::<true>(
+            width,
+            height,
+            significant_bitplanes,
+            zero_bitplanes,
+            ht_magnitude_bound,
+            body,
+            plane,
+            stride,
+            dst_x,
+            dst_y,
+            step,
+            nonzero,
+            limits,
+        )
+    } else {
+        decode_fast_ht_cleanup_to_i32_plane_impl::<false>(
+            width,
+            height,
+            significant_bitplanes,
+            zero_bitplanes,
+            ht_magnitude_bound,
+            body,
+            plane,
+            stride,
+            dst_x,
+            dst_y,
+            step,
+            nonzero,
+            limits,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5074,6 +8303,159 @@ mod tests {
             &[0x00, 0x02],
             &mut words,
             &tight
+        ));
+    }
+
+    #[test]
+    fn direct_ht_cleanup_to_i32_plane_matches_words_and_quantization() {
+        assert_eq!(134_217_728_i32, crate::transform::MAX_5_3_1D_INPUT);
+        assert_eq!(67_108_864_i32, crate::transform::MAX_9_7_1D_INPUT);
+
+        let limits = ResourceLimits::default();
+        // Construct valid HTJ2K cleanup segments (Scup = (last << 4) | (prev & 0x0f)):
+        // 1. All-zero 4x4 and odd 5x3: Scup=2, MEL byte 0 = 0xf2 (| 0x0f = 0xff -> 1-bits = zero runs).
+        let zero_block = [0xf2_u8, 0x00];
+        // 2. Valid 2x2 sig == 0x0f (u_off == 0, completed_u = 1):
+        //    Scup = 3 (MEL+VLC = [mel_byte, (vlc_lo4 << 4) | 3, 0x00], MagSgn = [ms_byte]).
+        //    Pick an initial VLC entry with sig == 0x0f, u_off == 0, len <= 4 so it fits in the
+        //    terminal nibble (or len <= 7 across [vlc_hi, scup_lo, 0x00] with Scup = 4).
+        let (vlc_code_0f, vlc_len_0f, emb_k_0f) = (0_u16..128)
+            .find_map(|code| {
+                let w = ht_vlc_lookup(true, usize::from(code));
+                let sig = ((w >> 4) & 0x0f) as u8;
+                let u_off = (w & 8) != 0;
+                let len = (w & 7) as u8;
+                if sig == 0x0f && !u_off && (code & 7) != 7 {
+                    Some((code, len, ((w >> 12) & 0x0f) as u8))
+                } else {
+                    None
+                }
+            })
+            .expect("initial VLC table contains sig == 0x0f with u_off == 0");
+        assert!(vlc_len_0f <= 7);
+        // MagSgn bits consumed = sum_{s=0..4}(1 - ((emb_k >> s) & 1)). Remaining high bits must be 1.
+        let ms_bits_0f: u32 = (0..4).map(|s| 1 - u32::from((emb_k_0f >> s) & 1)).sum();
+        let ms_byte_0f: u8 = (!((1_u8 << ms_bits_0f) - 1)) | (0x05_u8 & ((1_u8 << ms_bits_0f) - 1));
+        // Scup = 4: MEL+VLC = [0x00 (MEL bit 0 = sig), vlc_hi, (vlc_lo << 4) | 4, 0x00]
+        let vlc_lo_0f = (vlc_code_0f & 0x0f) as u8;
+        let vlc_hi_0f = (vlc_code_0f >> 4) as u8;
+        let scup4_lo = (vlc_lo_0f << 4) | 4;
+        let sig_0f_2x2 = [ms_byte_0f, 0x00, vlc_hi_0f, scup4_lo, 0x00];
+
+        // 3. Valid 3x3 sparse block with 1st quad sig == 0x01 (sample 0 only, u_off == 0) and
+        //    remaining quads zero via MEL bit 1:
+        let (vlc_code_01, emb_k_01) = (0_u16..128)
+            .find_map(|code| {
+                let w = ht_vlc_lookup(true, usize::from(code));
+                let sig = ((w >> 4) & 0x0f) as u8;
+                let u_off = (w & 8) != 0;
+                if sig == 0x01 && !u_off && (code & 7) != 7 {
+                    Some((code, ((w >> 12) & 0x0f) as u8))
+                } else {
+                    None
+                }
+            })
+            .expect("initial VLC table contains sig == 0x01 with u_off == 0");
+        let ms_bits_01: u32 = 1 - u32::from(emb_k_01 & 1);
+        let ms_byte_01: u8 = (!((1_u8 << ms_bits_01) - 1)) | (0x01_u8 & ((1_u8 << ms_bits_01) - 1));
+        // MEL byte 0 = 0x7f -> bit0=0 (quad 0 significant), bits 1..7 = 1 (subsequent quads zero).
+        let sig_01_3x3 = [
+            ms_byte_01,
+            0x7f,
+            (vlc_code_01 >> 4) as u8,
+            (((vlc_code_01 & 0x0f) as u8) << 4) | 4,
+            0x00,
+        ];
+        type DirectCase<'a> = (u16, u16, u16, u16, u8, &'a [u8], bool);
+        // Also test 4x4 with same sparse quad 0 (exercises 48-bit sparse fast path!).
+        let cases: &[DirectCase<'_>] = &[
+            (4, 4, 8, 0, 8, &zero_block, false),
+            (5, 3, 8, 0, 8, &zero_block, false),
+            (2, 2, 8, 0, 8, &sig_0f_2x2, true),
+            (3, 3, 8, 0, 8, &sig_01_3x3, true),
+            (4, 4, 8, 0, 8, &sig_01_3x3, true),
+        ];
+
+        for &(w, h, bp, zbp, bound, body, expect_nz) in cases {
+            let mut ref_words = Vec::new();
+            assert!(
+                decode_fast_ht_cleanup_words(w, h, bp, zbp, bound, body, &mut ref_words, &limits),
+                "expected valid HT cleanup block for {w}x{h}"
+            );
+
+            // Test reversible (5/3), irreversible (9/7) with step > 0, and step == 0.
+            for &(reversible, step) in &[(true, 1_i64), (false, 1024_i64), (false, 0_i64)] {
+                let stride = usize::from(w) + 5;
+                let dst_x = 2_usize;
+                let dst_y = 3_usize;
+                let plane_h = usize::from(h) + 6;
+                let sentinel = 0x1234_5678_i32;
+                let mut plane = vec![sentinel; stride * plane_h];
+                for r in 0..usize::from(h) {
+                    for c in 0..usize::from(w) {
+                        plane[(dst_y + r) * stride + (dst_x + c)] = 0;
+                    }
+                }
+                let mut nz = false;
+                assert!(decode_fast_ht_cleanup_to_i32_plane(
+                    w, h, bp, zbp, bound, body, &mut plane, stride, dst_x, dst_y, step, reversible,
+                    &mut nz, &limits,
+                ));
+                assert_eq!(nz, expect_nz && (reversible || step > 0));
+                for pr in 0..plane_h {
+                    for pc in 0..stride {
+                        let actual = plane[pr * stride + pc];
+                        if pr >= dst_y
+                            && pr < dst_y + usize::from(h)
+                            && pc >= dst_x
+                            && pc < dst_x + usize::from(w)
+                        {
+                            let r = pr - dst_y;
+                            let c = pc - dst_x;
+                            let word = ref_words[r * usize::from(w) + c];
+                            let mag = word & 0xffff_ffff;
+                            let neg = (word & (1_u64 << 39)) != 0;
+                            let expected = crate::transform::quantize_bounded_magnitude(
+                                mag, neg, step, reversible,
+                            ) as i32;
+                            assert_eq!(
+                                actual, expected,
+                                "mismatch at ({r},{c}) rev={reversible} step={step}"
+                            );
+                        } else {
+                            assert_eq!(actual, sentinel, "frame clobbered at ({pr},{pc})");
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bound rejection: irreversible step huge enough to exceed MAX_9_7_1D_INPUT on sig block.
+        let mut plane = vec![0_i32; 16];
+        let mut nz = false;
+        assert!(!decode_fast_ht_cleanup_to_i32_plane(
+            2,
+            2,
+            8,
+            0,
+            8,
+            &sig_0f_2x2,
+            &mut plane,
+            4,
+            0,
+            0,
+            200_000_000,
+            false,
+            &mut nz,
+            &limits,
+        ));
+
+        // Malformed trailing MagSgn byte rejected cleanly.
+        let bad_ms = [ms_byte_0f, 0x00, 0x00, vlc_hi_0f, scup4_lo, 0x00];
+        let mut plane = vec![0_i32; 16];
+        let mut nz = false;
+        assert!(!decode_fast_ht_cleanup_to_i32_plane(
+            2, 2, 8, 0, 8, &bad_ms, &mut plane, 4, 0, 0, 1, true, &mut nz, &limits,
         ));
     }
 }

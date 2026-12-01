@@ -4284,4 +4284,165 @@ pub(crate) proof fn fast_lbp_cleanup_stripes(
     }
 }
 
+#[verifier::spinoff_prover]
+pub(crate) proof fn fast_cell_mag_narrow_equiv(m: u32, c: Tier1RawCoefficient)
+    requires
+        c.significant,
+        fast_cell_mag_ok(m, c),
+    ensures
+        ({
+            let raw = (m >> 1u32) as u64;
+            1u64 <= raw && raw < 0x8000_0000u64
+                && part2_narrow_magnitude(c) == Some(raw)
+                && part1_maxshift_restore(raw, 0u8) == raw
+        }),
+{
+    let lbp = c.legacy_bitplane.get_Some_0();
+    let limbs0 = c.limbs[0];
+    let mp: u64 = if lbp == 0u16 { 0u64 } else { 1u64 << ((lbp - 1u16) as u64) };
+    assert(part1_tier1_midpoint_delta(lbp) == mp);
+    assert(
+        ((m >> 1u32) as u64) == limbs0 + mp
+        && 1u64 <= ((m >> 1u32) as u64)
+        && ((m >> 1u32) as u64) < 0x8000_0000u64
+        && (1u64 << 0u8) == 1u64
+        && (((m >> 1u32) as u64) >> 0u8) == ((m >> 1u32) as u64)
+    ) by (bit_vector)
+        requires
+            lbp < 31u16,
+            limbs0 < 0x8000_0000u64,
+            limbs0 != 0u64,
+            (limbs0 & (((1u64 << (lbp as u64)) - 1u64) as u64)) == 0u64,
+            (m as u64) == ((limbs0 << 1u64) | (1u64 << (lbp as u64))),
+            mp == (if lbp == 0u16 { 0u64 } else { 1u64 << ((lbp - 1u16) as u64) });
+}
+
+#[verifier::spinoff_prover]
+pub(crate) proof fn fast_direct_empty_sample_equiv(
+    c: Tier1RawCoefficient,
+    step: i64,
+    reversible: bool,
+)
+    requires
+        !c.significant,
+        fast_cell_mag_ok(0u32, c),
+        step >= 0,
+    ensures
+        part2_narrow_magnitude(c) == Some(0u64),
+        part1_maxshift_restore(0u64, 0u8) == 0u64,
+        part1_maxshift_restore(0u64, 0u8) <= part2_fused_maximum(step, reversible),
+        part2_fused_sample(c, 0u8, step, reversible) == 0i64,
+{
+    assert((1u64 << 0u8) == 1u64) by (bit_vector);
+}
+
+#[verifier::spinoff_prover]
+pub(crate) proof fn fast_direct_5_3_sample_equiv(m: u32, c: Tier1RawCoefficient, neg: bool)
+    requires
+        c.significant,
+        fast_cell_mag_ok(m, c),
+        neg == c.negative,
+        (m >> 1u32) <= 134_217_728u32,
+    ensures
+        ({
+            let raw = m >> 1u32;
+            let sample: i32 = if neg { (-(raw as i32)) as i32 } else { raw as i32 };
+            1u32 <= raw && raw <= 134_217_728u32
+                && part2_narrow_magnitude(c) == Some(raw as u64)
+                && part1_maxshift_restore(raw as u64, 0u8) <= part2_fused_maximum(1i64, true)
+                && part2_fused_sample(c, 0u8, 1i64, true) == sample as i64
+                && -134_217_728i64 <= part2_fused_sample(c, 0u8, 1i64, true)
+                && part2_fused_sample(c, 0u8, 1i64, true) <= 134_217_728i64
+                && sample != 0i32
+        }),
+{
+    fast_cell_mag_narrow_equiv(m, c);
+}
+
+#[verifier::spinoff_prover]
+pub(crate) proof fn fast_direct_9_7_sample_equiv(
+    m: u32,
+    c: Tier1RawCoefficient,
+    neg: bool,
+    step: i64,
+    half_step: i64,
+    eff_max: u32,
+)
+    requires
+        c.significant,
+        fast_cell_mag_ok(m, c),
+        neg == c.negative,
+        step > 0i64,
+        half_step == (step >> 1i64),
+        eff_max == if half_step > 67_108_864i64 {
+            0u32
+        } else {
+            ((67_108_864int - half_step as int) / (step as int)) as u32
+        },
+        (m >> 1u32) <= eff_max,
+    ensures
+        ({
+            let raw = m >> 1u32;
+            let q: i32 = ((raw as i32) * (step as i32) + (half_step as i32)) as i32;
+            let sample: i32 = if neg { (-q) as i32 } else { q };
+            1u32 <= raw && raw <= eff_max && eff_max <= 67_108_864u32
+                && 1i64 <= step && step <= 67_108_864i64
+                && 0i64 <= half_step && half_step <= 33_554_432i64
+                && 1 <= (raw as int) * (step as int) + (half_step as int)
+                && (raw as int) * (step as int) + (half_step as int) <= 67_108_864
+                && part2_narrow_magnitude(c) == Some(raw as u64)
+                && part1_maxshift_restore(raw as u64, 0u8) <= part2_fused_maximum(step, false)
+                && part2_fused_sample(c, 0u8, step, false) == sample as i64
+                && -67_108_864i64 <= part2_fused_sample(c, 0u8, step, false)
+                && part2_fused_sample(c, 0u8, step, false) <= 67_108_864i64
+                && sample != 0i32
+        }),
+{
+    fast_cell_mag_narrow_equiv(m, c);
+    let raw = m >> 1u32;
+    assert(half_step == step / 2 && step == 2 * half_step + (step % 2)
+        && (step % 2 == 0 || step % 2 == 1)) by (bit_vector)
+        requires step > 0i64, half_step == (step >> 1i64);
+    assert(eff_max >= 1u32);
+    assert(half_step <= 67_108_864i64);
+    let rem_cap: int = 67_108_864int - half_step as int;
+    lemma_fundamental_div_mod(rem_cap, step as int);
+    lemma_mod_bound(rem_cap, step as int);
+    let q_eff: int = rem_cap / (step as int);
+    assert(0 <= q_eff && q_eff <= 67_108_864int && q_eff * (step as int) <= rem_cap) by (nonlinear_arith)
+        requires
+            rem_cap == 67_108_864int - half_step as int,
+            0 <= half_step as int <= 67_108_864int,
+            step > 0i64,
+            rem_cap == (step as int) * q_eff + rem_cap % (step as int),
+            0 <= rem_cap % (step as int) < step as int;
+    assert(eff_max as int == q_eff);
+    let prod: int = (raw as int) * (step as int) + (half_step as int);
+    assert(
+        1i64 <= step && step <= 67_108_864i64
+        && 0i64 <= half_step && half_step <= 33_554_432i64
+        && 1 <= prod && prod <= 67_108_864int
+        && (2 * (raw as int) + 1) * (step as int) == 2 * prod + (step as int) % 2
+        && (2 * (raw as int) + 1) * (step as int) <= 134_217_729int
+        && ((2 * (raw as int) + 1) * (step as int)) / 2 == prod
+    ) by (nonlinear_arith)
+        requires
+            1 <= raw as int <= q_eff,
+            1 <= q_eff <= 67_108_864int,
+            q_eff * (step as int) <= 67_108_864int - half_step as int,
+            step > 0i64,
+            step as int == 2 * (half_step as int) + (step as int) % 2,
+            (step as int) % 2 == 0 || (step as int) % 2 == 1,
+            prod == (raw as int) * (step as int) + (half_step as int);
+    lemma_fundamental_div_mod(i64::MAX as int, step as int);
+    lemma_mod_bound(i64::MAX as int, step as int);
+    let q_max: int = (i64::MAX as int) / (step as int);
+    assert(2 * (raw as int) + 1 <= q_max && raw as int <= (q_max - 1) / 2) by (nonlinear_arith)
+        requires
+            (2 * (raw as int) + 1) * (step as int) <= 134_217_729int,
+            i64::MAX as int == (step as int) * q_max + (i64::MAX as int) % (step as int),
+            0 <= (i64::MAX as int) % (step as int) < step as int,
+            step > 0i64;
+}
+
 }

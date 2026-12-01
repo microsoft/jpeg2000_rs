@@ -18,6 +18,9 @@ extern size_t jpeg2000_compat_component_count_v3(const void *);
 extern bool jpeg2000_compat_plane_v3(const void *, uint32_t, struct Plane *);
 extern bool jpeg2000_compat_copy_plane_v3(const void *, uint32_t, int32_t *, size_t,
                              const struct Plane *);
+extern int32_t *jpeg2000_compat_take_plane_v3(void *, uint32_t, size_t,
+                                 const struct Plane *);
+extern bool jpeg2000_compat_free_plane_v3(int32_t *);
 extern void jpeg2000_compat_destroy_v3(void *);
 
 struct Codec {
@@ -141,14 +144,17 @@ void opj_image_destroy(opj_image_t *image) {
     if (!image)
         return;
     for (uint32_t i = 0; i < image->numcomps; ++i)
-        free(image->comps[i].data);
+        opj_image_data_free(image->comps[i].data);
     free(image->comps);
     free(image->icc_profile_buf);
     free(image);
 }
 
 void *opj_image_data_alloc(OPJ_SIZE_T size) { return malloc(size); }
-void opj_image_data_free(void *data) { free(data); }
+void opj_image_data_free(void *data) {
+    if (data && !jpeg2000_compat_free_plane_v3((int32_t *)data))
+        free(data);
+}
 
 static uint32_t component_offset(uint32_t origin, uint32_t sampling) {
     return (uint32_t)(((uint64_t)origin + sampling - 1) / sampling);
@@ -301,11 +307,18 @@ OPJ_BOOL opj_decode(opj_codec_t *codec_handle, opj_stream_t *stream_handle,
         }
         uint64_t samples = (uint64_t)plane.width * plane.height;
         if (!plane.dx || !plane.dy || !plane.precision || plane.precision > 31 ||
-            !samples || samples > remaining ||
-            !(c->data = opj_image_data_alloc((size_t)samples * sizeof(*c->data))) ||
-            !jpeg2000_compat_copy_plane_v3(decoded, (uint32_t)i, c->data, (size_t)samples, &plane)) {
+            !samples || samples > remaining) {
             ok = false;
             break;
+        }
+        c->data = jpeg2000_compat_take_plane_v3(decoded, (uint32_t)i, (size_t)samples, &plane);
+        if (!c->data) {
+            c->data = opj_image_data_alloc((size_t)samples * sizeof(*c->data));
+            if (!c->data ||
+                !jpeg2000_compat_copy_plane_v3(decoded, (uint32_t)i, c->data, (size_t)samples, &plane)) {
+                ok = false;
+                break;
+            }
         }
         c->w = plane.width;
         c->h = plane.height;
@@ -322,7 +335,7 @@ OPJ_BOOL opj_decode(opj_codec_t *codec_handle, opj_stream_t *stream_handle,
     jpeg2000_compat_destroy_v3(decoded);
     if (!ok) {
         for (size_t i = 0; i < count; ++i)
-            free(components[i].data);
+            opj_image_data_free(components[i].data);
         free(components);
         return fail(codec, "Unsupported JPEG 2000 output plane");
     }
