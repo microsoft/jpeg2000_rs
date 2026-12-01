@@ -106,6 +106,11 @@ pub(crate) use arithmetic::checked_area;
 #[cfg_attr(verus_keep_ghost, verifier::verify)]
 mod coefficients;
 #[cfg_attr(verus_keep_ghost, verifier::verify)]
+mod fast_dwt;
+pub(crate) use fast_dwt::{
+    FastDwtScratch, MAX_5_3_1D_INPUT, MAX_9_7_1D_INPUT, inverse_level_in_place_i32,
+};
+#[cfg_attr(verus_keep_ghost, verifier::verify)]
 mod geometry;
 pub(crate) use geometry::transform_offset;
 #[cfg_attr(verus_keep_ghost, verifier::verify)]
