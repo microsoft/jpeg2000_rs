@@ -108,24 +108,26 @@ pub use decode::{
     decode_codestream_reconstructed_recover_present_tile_selected,
     decode_codestream_reconstructed_recover_trailer_selected,
     decode_codestream_reconstructed_selected, decode_codestream_recover_present_tile_selected,
-    decode_codestream_recover_trailer_selected, decode_codestream_selected, decode_jp2,
-    decode_jp2_color, decode_jp2_color_compatible, decode_jp2_color_selected,
-    decode_jp2_reconstructed, decode_jp2_reconstructed_recover_dimensions,
+    decode_codestream_recover_trailer_selected, decode_codestream_selected,
+    decode_codestream_selected_compact, decode_jp2, decode_jp2_color, decode_jp2_color_compatible,
+    decode_jp2_color_selected, decode_jp2_reconstructed,
+    decode_jp2_reconstructed_recover_dimensions,
     decode_jp2_reconstructed_recover_present_tile_selected,
     decode_jp2_reconstructed_recover_trailer_selected, decode_jp2_reconstructed_selected,
     decode_jp2_recover_dimensions, decode_jp2_recover_present_tile_selected,
-    decode_jp2_recover_trailer_selected, decode_jp2_selected, decode_jph, decode_jph_color,
-    decode_jph_color_selected, decode_jph_selected, decode_jpx_codestream,
-    decode_jpx_codestream_color, decode_jpx_codestream_color_selected,
-    decode_jpx_codestream_selected, decode_pdf_compatible, decode_pdf_reconstructed,
-    inspect_jp2_recover_dimensions, inspect_pdf_compatible,
+    decode_jp2_recover_trailer_selected, decode_jp2_selected, decode_jp2_selected_compact,
+    decode_jph, decode_jph_color, decode_jph_color_selected, decode_jph_selected,
+    decode_jpx_codestream, decode_jpx_codestream_color, decode_jpx_codestream_color_selected,
+    decode_jpx_codestream_selected, decode_pdf_compatible, decode_pdf_compatible_compact,
+    decode_pdf_reconstructed, inspect_jp2_recover_dimensions, inspect_pdf_compatible,
 };
 pub use error::{
     DecodeError, IoKind, JpipMappingAmbiguity, MalformedKind, Resource, SelectionError,
     UnsupportedColorConversion,
 };
 pub use image::{
-    ChannelAssociation, ChannelDefinition, ChannelType, TypedComponent, TypedImage, TypedSamples,
+    ChannelAssociation, ChannelDefinition, ChannelType, CompactComponent, CompactImage,
+    DecodedImageOutput, TypedComponent, TypedImage, TypedSamples,
 };
 pub use jp2::inspect_jph;
 pub use jpip::{

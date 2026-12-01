@@ -312,7 +312,7 @@ pub fn assemble_image(
         assembly_size_view(size), component, (extent[0], extent[1]), selection,
     ),
 ))]
-fn assembly_component_dimensions(
+pub(crate) fn assembly_component_dimensions(
     size: &ImageSize,
     component: u16,
     extent: [u32; 2],
@@ -381,7 +381,7 @@ fn assembly_component_dimensions(
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures result == crate::specs::part1_assembly_component_crop(assembly_size_view(size), dimensions, selected),
 ))]
-fn assembly_component_crop(
+pub(crate) fn assembly_component_crop(
     size: &ImageSize,
     dimensions: AssemblyDimensions,
     selected: bool,
@@ -419,7 +419,7 @@ fn assembly_component_crop(
         count as nat, *old(bytes), maximum,
     ),
 ))]
-pub(super) fn charge_assembly_bytes(
+pub(crate) fn charge_assembly_bytes(
     count: usize,
     bytes: &mut u64,
     maximum: u64,
@@ -633,7 +633,7 @@ pub(crate) fn assemble_selected_image(
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures result == crate::specs::part1_assembly_selected_header(region, discard_levels),
 ))]
-fn assembly_selected_header(
+pub(crate) fn assembly_selected_header(
     region: [u32; 4],
     discard_levels: u8,
 ) -> Result<(u32, u32, u32, u32, u32), DecodeError> {

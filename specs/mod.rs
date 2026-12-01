@@ -59,6 +59,8 @@ mod compact_legacy_block;
 pub(crate) use compact_legacy_block::*;
 mod compact_legacy_frames;
 pub(crate) use compact_legacy_frames::*;
+mod fast_legacy;
+pub(crate) use fast_legacy::*;
 mod cold_compact_legacy;
 pub(crate) use cold_compact_legacy::*;
 mod private_legacy;

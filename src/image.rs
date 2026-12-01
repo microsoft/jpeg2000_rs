@@ -152,6 +152,8 @@ mod arithmetic;
 #[cfg_attr(verus_keep_ghost, verifier::verify)]
 mod assembly;
 #[cfg_attr(verus_keep_ghost, verifier::verify)]
+mod compact;
+#[cfg_attr(verus_keep_ghost, verifier::verify)]
 mod component_transform;
 #[cfg_attr(verus_keep_ghost, verifier::verify)]
 mod layout;
@@ -182,10 +184,23 @@ use crate::{MalformedKind, Resource, ResourceLimits};
 #[cfg(test)]
 use arithmetic::{arithmetic_overflow, invalid_image, invalid_transform, validate_bytes};
 pub use assembly::assemble_image;
-pub(crate) use assembly::assemble_selected_image;
-#[cfg(test)]
-use assembly::charge_assembly_bytes;
-pub(crate) use assembly::{assemble_owned_full_cover, has_owned_full_cover};
+pub(crate) use assembly::{
+    assemble_owned_full_cover, assemble_selected_image, assembly_component_crop,
+    assembly_component_dimensions, assembly_selected_header, charge_assembly_bytes,
+    has_owned_full_cover,
+};
+pub use compact::{CompactComponent, CompactImage, DecodedImageOutput};
+#[cfg(verus_keep_ghost)]
+pub use compact::{
+    compact_component_definitions, compact_component_output_view, compact_component_samples,
+    compact_component_valid, compact_component_view, compact_component_view_known,
+    compact_components_output_view, compact_components_valid, compact_components_view,
+    compact_image_component_views, compact_image_components, compact_image_definition_views,
+    compact_image_geometry, compact_image_outcome, compact_image_valid, compact_image_value_view,
+    compact_samples_nonnegative, compact_samples_view, decoded_image_output_outcome,
+    decoded_image_output_view,
+};
+pub(crate) use compact::{compact_component_from_parts, compact_image_from_components_with_origin};
 #[cfg(test)]
 use component_transform::apply_component_pixel;
 pub(crate) use component_transform::inverse_component_values;
