@@ -2915,6 +2915,7 @@ fn reconstruct_private_legacy_tile_components_i32(
     let mut scratch: Vec<u64> = Vec::new();
     let mut concat_buf: Vec<u8> = Vec::new();
     let mut ht_scratch = HtCompactScratch::new();
+    let mut fast_scratch = FastLegacyScratch::new();
     let mut dwt_scratch = FastDwtScratch::new();
     let mut comp_idx = 0_usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -2972,6 +2973,7 @@ fn reconstruct_private_legacy_tile_components_i32(
                 scratch,
                 &mut concat_buf,
                 &mut ht_scratch,
+                &mut fast_scratch,
                 &mut dwt_scratch,
                 limits,
             );

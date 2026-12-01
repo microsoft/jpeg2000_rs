@@ -2837,6 +2837,7 @@ pub(super) fn reconstruct_private_legacy_component_mallat(
     scratch: Vec<u64>,
     concat_buf: &mut Vec<u8>,
     ht_scratch: &mut HtCompactScratch,
+    fast_scratch: &mut FastLegacyScratch,
     dwt_scratch: &mut FastDwtScratch,
     limits: &ResourceLimits,
 ) -> (Option<PreparedTileComponent>, Vec<u64>) {
@@ -2849,6 +2850,7 @@ pub(super) fn reconstruct_private_legacy_component_mallat(
         scratch,
         concat_buf,
         ht_scratch,
+        fast_scratch,
         dwt_scratch,
         limits,
     );
