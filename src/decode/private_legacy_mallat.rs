@@ -14,7 +14,7 @@ use crate::packet::{
 };
 use crate::tier1::{
     HtCompactScratch, Tier1BlockCoding, decode_compact_ht_cleanup_scratch,
-    decode_compact_legacy_scratch,
+    decode_compact_legacy_scratch, decode_fast_ht_cleanup_to_i32_plane,
 };
 use crate::transform::{
     FastDwtScratch, MAX_5_3_1D_INPUT, MAX_9_7_1D_INPUT, inverse_level_in_place_i32,
@@ -1850,6 +1850,307 @@ proof fn mallat_fused_band_to_prepare_placement(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verifier::rlimit(60), verus_spec(result =>
+    requires
+        stride == plan_w as usize,
+        plan_w > 0 && plan_h > 0,
+        old(plane).len() == stride * (plan_h as usize),
+        block_idx < blocks.len(),
+        private_legacy_blocks_fields_ok(blocks@),
+        private_legacy_blocks_valid(private_legacy_blocks_view(blocks@), limits),
+        blocks@[block_idx as int].first.is_some(),
+        blocks@[block_idx as int].style.block_coding is HighThroughput,
+        geometry.roi_shift == 0,
+        old(band).x as nat + old(band).width as nat <= plan_w as nat,
+        old(band).y as nat + old(band).height as nat <= plan_h as nat,
+        mallat_cursor_valid(*old(band)),
+        mallat_unvisited_zero(old(plane)@, stride as nat, *old(band)),
+        !old(band).nonzero ==> crate::specs::fast_dwt_region_zero(
+            old(plane)@, stride as nat, old(band).x as nat, old(band).y as nat, old(band).width as nat, old(band).height as nat,
+        ),
+    ensures
+        final(plane).len() == old(plane).len(),
+        result ==> ({
+            let frac = crate::specs::part1_prepare_fraction(reversible);
+            let b0 = *old(band);
+            let b1 = *final(band);
+            let b_view = private_legacy_blocks_view(blocks@);
+            let pass_limit = crate::limits::resource_code_block_pass_limit(limits);
+            let byte_limit = crate::limits::resource_code_block_byte_limit(limits);
+            let input_limit = crate::limits::resource_input_byte_limit(limits);
+            let work_limit = crate::limits::resource_work_limit(limits);
+            let logical_plane = crate::specs::private_legacy_block_logical(
+                b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
+            ).plane;
+            crate::specs::private_legacy_block_segment_ok(b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit)
+                && b1.x == b0.x && b1.y == b0.y && b1.width == b0.width && b1.height == b0.height
+                && mallat_cursor_valid(b1)
+                && mallat_unvisited_zero(final(plane)@, stride as nat, b1)
+                && (!b1.nonzero ==> crate::specs::fast_dwt_region_zero(
+                    final(plane)@, stride as nat, b1.x as nat, b1.y as nat, b1.width as nat, b1.height as nat,
+                ))
+                && (forall|r: int, c: int|
+                    0 <= r < plan_h && 0 <= c < plan_w
+                        && !(b0.y as int <= r && r < b0.y as int + b0.height as int && b0.x as int <= c && c < b0.x as int + b0.width as int) ==>
+                        #[trigger] final(plane)@[r * (stride as int) + c] == old(plane)@[r * (stride as int) + c])
+                && (Ok::<(), crate::DecodeError>(()), mallat_working_band(final(plane)@, stride as nat, b1, frac))
+                    == crate::specs::part2_fused_band_value(
+                        mallat_working_band(old(plane)@, stride as nat, b0, frac),
+                        logical_plane,
+                        geometry,
+                        x,
+                        y,
+                        reversible,
+                        crate::limits::resource_decoded_bytes_limit(limits),
+                    )
+        }),
+))]
+fn decode_and_place_ht_direct_mallat(
+    blocks: &[PrivateLegacyBlock<'_>],
+    block_idx: usize,
+    geometry: SubbandGeometry,
+    x: u32,
+    y: u32,
+    reversible: bool,
+    plane: &mut [i32],
+    stride: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] plan_w: u32,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] plan_h: u32,
+    band: &mut MallatBand,
+    limits: &ResourceLimits,
+) -> bool {
+    let block = &blocks[block_idx];
+    let Some(first_contrib) = block.first else {
+        return false;
+    };
+    let w_u32 = u32::from(block.width);
+    let h_u32 = u32::from(block.height);
+    let w = usize::from(block.width);
+    let h = usize::from(block.height);
+    let count = w * h;
+    let budget_ok = match (count as u64).checked_mul(8) {
+        Some(bytes) => bytes <= limits.maximum_decoded_bytes(),
+        None => false,
+    };
+    if count == 0
+        || band.width != geometry.width
+        || band.height != geometry.height
+        || geometry.dynamic_range == 0
+        || geometry.dynamic_range > 38
+        || geometry.quantization_step.exponent > 31
+        || geometry.quantization_step.mantissa > 2047
+        || !budget_ok
+    {
+        return false;
+    }
+    let step = if reversible {
+        1_i64
+    } else {
+        let Ok(value) = quantization_step_q16(geometry.quantization_step, geometry.dynamic_range)
+        else {
+            return false;
+        };
+        value
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! { crate::specs::part2_fused_step_nonnegative(geometry, reversible); }
+    let mut next_band = *band;
+    if !advance_mallat_cursor(&mut next_band, x, y, w_u32, h_u32) {
+        return false;
+    }
+    let dst_x = (band.x as usize) + (x as usize);
+    let dst_y = (band.y as usize) + (y as usize);
+    let mut nz = next_band.nonzero;
+
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost orig_plane = plane@;
+        let ghost frac = crate::specs::part1_prepare_fraction(reversible);
+        let ghost orig_band = mallat_working_band(plane@, stride as nat, *band, frac);
+        let ghost band_after_adv = next_band;
+        let ghost b_view = private_legacy_blocks_view(blocks@);
+        let ghost pass_limit = crate::limits::resource_code_block_pass_limit(limits);
+        let ghost byte_limit = crate::limits::resource_code_block_byte_limit(limits);
+        let ghost input_limit = crate::limits::resource_input_byte_limit(limits);
+        let ghost work_limit = crate::limits::resource_work_limit(limits);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(
+            dst_x + (block.width as nat) <= stride
+                && (dst_y + (block.height as nat)) * stride <= plane.len()
+        ) by (nonlinear_arith)
+            requires
+                dst_x == (band.x as nat) + (x as nat),
+                dst_y == (band.y as nat) + (y as nat),
+                x as nat + block.width as nat <= band.width as nat,
+                y as nat + block.height as nat <= band.height as nat,
+                band.x as nat + band.width as nat <= plan_w as nat,
+                band.y as nat + band.height as nat <= plan_h as nat,
+                stride == plan_w as usize,
+                plane.len() == stride * (plan_h as usize);
+        assert forall|r: int, c: int| 0 <= r < block.height && 0 <= c < block.width implies
+            #[trigger] plane@[(dst_y as int + r) * (stride as int) + (dst_x as int + c)] == 0i32 by {
+            assert(!mallat_cell_visited(*band, y as int + r, x as int + c));
+            assert(0 <= y as int + r < band.height && 0 <= x as int + c < band.width);
+            assert(dst_y as int + r == band.y as int + (y as int + r));
+            assert(dst_x as int + c == band.x as int + (x as int + c));
+            let _ = plane@[(band.y as int + (y as int + r)) * (stride as int) + (band.x as int + (x as int + c))];
+        }
+    }
+
+    if !decode_fast_ht_cleanup_to_i32_plane(
+        block.width,
+        block.height,
+        block.significant_bitplanes,
+        first_contrib.zero_bitplanes,
+        block.ht_magnitude_bound,
+        first_contrib.body,
+        plane,
+        stride,
+        dst_x,
+        dst_y,
+        step,
+        reversible,
+        &mut nz,
+        limits,
+    ) {
+        return false;
+    }
+
+    next_band.nonzero = nz;
+    *band = next_band;
+
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(crate::specs::tier1_empty_plane(block.width, block.height).get_Ok_0().coefficients
+            =~= crate::specs::private_legacy_empty_plane(block.width, block.height).coefficients);
+        assert(crate::specs::tier1_empty_plane(block.width, block.height).get_Ok_0()
+            == crate::specs::private_legacy_empty_plane(block.width, block.height));
+        assert(crate::specs::private_legacy_block_segment_ok(
+            b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
+        ));
+        crate::specs::private_ht_block_characterize(
+            b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
+        );
+        let b0 = *old(band);
+        let raw_plane = crate::specs::private_legacy_block_logical(
+            b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
+        ).plane;
+        let values = crate::specs::part2_fused_values(raw_plane, geometry.roi_shift, step, reversible);
+        assert(w > 0 && h > 0
+            && (b0.width as nat) * (b0.height as nat) <= (plan_w as nat) * (plan_h as nat)
+            && (h as int) * (w as int) == (w as int) * (h as int)) by (nonlinear_arith)
+            requires count > 0, count == w * h,
+                b0.width <= plan_w, b0.height <= plan_h;
+        assert(crate::specs::part2_fused_shape(orig_band, raw_plane, geometry, x, y, reversible, crate::limits::resource_decoded_bytes_limit(limits)));
+        assert forall|r: int, c: int| 0 <= r < h && 0 <= c < w implies
+            #[trigger] crate::specs::part2_fused_cell_valid(orig_band, raw_plane, x, y, geometry.roi_shift, step, reversible, r, c) by {
+            let _ = plane@[(dst_y as int + r) * (stride as int) + (dst_x as int + c)];
+            let coeff = raw_plane.coefficients[r * (w as int) + c];
+            let mv = crate::specs::part2_narrow_magnitude(coeff);
+            assert(mv.is_some());
+            let m = mv.get_Some_0();
+            assert((1u64 << 0u8) == 1u64 && (m >> 0u8) == m) by (bit_vector);
+            assert(crate::specs::part1_maxshift_restore(m, 0u8) == m);
+            let idx_b = (y as int + r) * (b0.width as int) + (x as int + c);
+            assert(0 <= idx_b < (b0.width as int) * (b0.height as int)) by (nonlinear_arith)
+                requires idx_b == (y as int + r) * (b0.width as int) + (x as int + c),
+                    0 <= r < h, 0 <= c < w,
+                    x as int + w as int <= b0.width as int,
+                    y as int + h as int <= b0.height as int;
+            crate::specs::rowwise_index(y as int + r, x as int + c, b0.width as int);
+            assert(!mallat_cell_visited(b0, y as int + r, x as int + c));
+            assert(!orig_band.4[idx_b]);
+        }
+        assert(crate::specs::part2_fused_eligible(orig_band, raw_plane, geometry, x, y, reversible, crate::limits::resource_decoded_bytes_limit(limits)));
+        crate::specs::part2_fused_band_equivalent(orig_band, raw_plane, geometry, x, y, reversible, crate::limits::resource_decoded_bytes_limit(limits));
+        crate::specs::fast_dwt_fused_rows_closed_form(orig_band, values, w_u32, x, y, h as nat);
+
+        assert(mallat_cursor_valid(*band));
+        assert forall|r: int, c: int|
+            mallat_cell_visited(*band, r, c) == mallat_cell_visited(band_after_adv, r, c) by {}
+
+        let after_wb = mallat_working_band(plane@, stride as nat, *band, frac);
+        let expected_wb = crate::specs::part2_fused_rows(orig_band, values, w_u32, x, y, h as nat);
+        assert(after_wb.3 =~= expected_wb.3) by {
+            assert forall|idx: int| 0 <= idx < (band.width as int) * (band.height as int) implies
+                after_wb.3[idx] == expected_wb.3[idx] by {
+                crate::specs::rowwise_coordinates(idx, band.width as int, band.height as int);
+                let r = idx / (band.width as int);
+                let c = idx % (band.width as int);
+                assert(r * (band.width as int) + c == idx);
+                let _ = expected_wb.3[r * (band.width as int) + c];
+                let pr = band.y as int + r;
+                let pc = band.x as int + c;
+                assert(0 <= pr < plan_h && 0 <= pc < plan_w);
+                assert(pr * (stride as int) + pc < plane.len()) by (nonlinear_arith)
+                    requires 0 <= pr < plan_h, 0 <= pc < plan_w, stride == plan_w as usize, plane.len() == stride * (plan_h as usize);
+                if y as int <= r && r < y as int + h as int && x as int <= c && c < x as int + w as int {
+                    let r0 = r - y as int;
+                    let c0 = c - x as int;
+                    assert(dst_y as int + r0 == pr && dst_x as int + c0 == pc);
+                    assert(0 <= r0 * (w as int) + c0 < count as int) by (nonlinear_arith)
+                        requires 0 <= r0 < h, 0 <= c0 < w, count == w * h;
+                    let _ = plane@[(dst_y as int + r0) * (stride as int) + (dst_x as int + c0)];
+                } else {
+                    let _ = plane@[pr * (stride as int) + pc];
+                }
+            }
+        }
+        assert(after_wb.4 =~= expected_wb.4) by {
+            assert forall|idx: int| 0 <= idx < (band.width as int) * (band.height as int) implies
+                after_wb.4[idx] == expected_wb.4[idx] by {
+                crate::specs::rowwise_coordinates(idx, band.width as int, band.height as int);
+                let r = idx / (band.width as int);
+                let c = idx % (band.width as int);
+                assert(r * (band.width as int) + c == idx);
+                let _ = expected_wb.3[r * (band.width as int) + c];
+                let _ = mallat_cell_visited(band_after_adv, r, c);
+            }
+        }
+        assert(after_wb == expected_wb);
+        assert forall|r: int, c: int|
+            0 <= r < band.height && 0 <= c < band.width && !mallat_cell_visited(*band, r, c) implies
+            #[trigger] plane@[(band.y as int + r) * (stride as int) + (band.x as int + c)] == 0i32 by {
+            let pr = band.y as int + r;
+            let pc = band.x as int + c;
+            assert(pr * (stride as int) + pc < plane.len()) by (nonlinear_arith)
+                requires 0 <= pr < plan_h, 0 <= pc < plan_w, stride == plan_w as usize, plane.len() == stride * (plan_h as usize);
+            let _ = mallat_cell_visited(band_after_adv, r, c);
+            assert(mallat_cell_visited(*band, r, c) == ((y as int <= r && r < y as int + h as int && x as int <= c && c < x as int + w as int) || mallat_cell_visited(*old(band), r, c)));
+            let _ = plane@[pr * (stride as int) + pc];
+        }
+        if !band.nonzero {
+            assert forall|r: int, c: int| 0 <= r < band.height && 0 <= c < band.width implies
+                #[trigger] plane@[(band.y as int + r) * (stride as int) + (band.x as int + c)] == 0i32 by {
+                let pr = band.y as int + r;
+                let pc = band.x as int + c;
+                assert(pr * (stride as int) + pc < plane.len()) by (nonlinear_arith)
+                    requires 0 <= pr < plan_h, 0 <= pc < plan_w, stride == plan_w as usize, plane.len() == stride * (plan_h as usize);
+                if y as int <= r && r < y as int + h as int && x as int <= c && c < x as int + w as int {
+                    let r0 = r - y as int;
+                    let c0 = c - x as int;
+                    assert(dst_y as int + r0 == pr && dst_x as int + c0 == pc);
+                    let _ = plane@[(dst_y as int + r0) * (stride as int) + (dst_x as int + c0)];
+                } else {
+                    let _ = plane@[pr * (stride as int) + pc];
+                }
+            }
+        }
+        assert forall|r: int, c: int|
+            0 <= r < plan_h && 0 <= c < plan_w
+                && !(band.y as int <= r && r < band.y as int + band.height as int && band.x as int <= c && c < band.x as int + band.width as int) implies
+            #[trigger] plane@[r * (stride as int) + c] == orig_plane[r * (stride as int) + c] by {
+            assert(r * (stride as int) + c < plane.len()) by (nonlinear_arith)
+                requires 0 <= r < plan_h, 0 <= c < plan_w, stride == plan_w as usize, plane.len() == stride * (plan_h as usize);
+            let _ = plane@[r * (stride as int) + c];
+        }
+    }
+    true
+}
+
+#[allow(clippy::too_many_arguments)]
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(result =>
     requires
         stride == plan_w as usize,
@@ -1962,49 +2263,58 @@ fn decode_and_place_band_mallat(
         Some(first_contrib) => {
             let count = usize::from(block.width) * usize::from(block.height);
             if matches!(block.style.block_coding, Tier1BlockCoding::HighThroughput) {
-                if !decode_compact_ht_cleanup_scratch(
-                    block.width,
-                    block.height,
-                    block.significant_bitplanes,
-                    first_contrib.zero_bitplanes,
-                    block.ht_magnitude_bound,
-                    first_contrib.body,
-                    ht_scratch,
-                    limits,
-                ) {
-                    return (false, scratch);
-                }
-                let ht_words = ht_scratch.words();
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert(crate::specs::tier1_empty_plane(block.width, block.height).get_Ok_0().coefficients
-                        =~= crate::specs::private_legacy_empty_plane(block.width, block.height).coefficients);
-                    assert(crate::specs::tier1_empty_plane(block.width, block.height).get_Ok_0()
-                        == crate::specs::private_legacy_empty_plane(block.width, block.height));
-                    assert(crate::specs::private_legacy_block_segment_ok(
-                        b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
-                    ));
-                    crate::specs::private_ht_block_characterize(
-                        b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
-                    );
-                    assert(ht_words@.subrange(0, count as int) =~= ht_words@);
-                }
-                if !place_compact_words_to_mallat_i32(
-                    block.width,
-                    block.height,
-                    &ht_words[..count],
-                    plane,
-                    stride,
-                    plan_w,
-                    plan_h,
-                    band,
-                    geometry,
-                    x,
-                    y,
-                    reversible,
-                    limits,
-                ) {
-                    return (false, scratch);
+                if geometry.roi_shift == 0 && block.width <= 64 {
+                    if !decode_and_place_ht_direct_mallat(
+                        blocks, block_idx, geometry, x, y, reversible, plane, stride, plan_w,
+                        plan_h, band, limits,
+                    ) {
+                        return (false, scratch);
+                    }
+                } else {
+                    if !decode_compact_ht_cleanup_scratch(
+                        block.width,
+                        block.height,
+                        block.significant_bitplanes,
+                        first_contrib.zero_bitplanes,
+                        block.ht_magnitude_bound,
+                        first_contrib.body,
+                        ht_scratch,
+                        limits,
+                    ) {
+                        return (false, scratch);
+                    }
+                    let ht_words = ht_scratch.words();
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        assert(crate::specs::tier1_empty_plane(block.width, block.height).get_Ok_0().coefficients
+                            =~= crate::specs::private_legacy_empty_plane(block.width, block.height).coefficients);
+                        assert(crate::specs::tier1_empty_plane(block.width, block.height).get_Ok_0()
+                            == crate::specs::private_legacy_empty_plane(block.width, block.height));
+                        assert(crate::specs::private_legacy_block_segment_ok(
+                            b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
+                        ));
+                        crate::specs::private_ht_block_characterize(
+                            b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
+                        );
+                        assert(ht_words@.subrange(0, count as int) =~= ht_words@);
+                    }
+                    if !place_compact_words_to_mallat_i32(
+                        block.width,
+                        block.height,
+                        &ht_words[..count],
+                        plane,
+                        stride,
+                        plan_w,
+                        plan_h,
+                        band,
+                        geometry,
+                        x,
+                        y,
+                        reversible,
+                        limits,
+                    ) {
+                        return (false, scratch);
+                    }
                 }
             } else {
                 let eff_bp = block.significant_bitplanes - first_contrib.zero_bitplanes;
