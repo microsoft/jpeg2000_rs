@@ -84,6 +84,48 @@ pub(crate) proof fn fast_dwt_region_frame_outside(
 }
 
 #[verifier::spinoff_prover]
+pub(crate) proof fn fast_dwt_oob_or_monotone(uk: u32, oob: u32, u: u32)
+    ensures
+        (uk | oob) == oob ==> (uk | (oob | u)) == (oob | u),
+        (u | (oob | u)) == (oob | u),
+{
+    assert((uk | oob) == oob ==> (uk | (oob | u)) == (oob | u)) by(bit_vector);
+    assert((u | (oob | u)) == (oob | u)) by(bit_vector);
+}
+
+#[verifier::spinoff_prover]
+pub(crate) proof fn fast_dwt_oob_check_implies_range(v: i32, oob: u32, bound: i32, limit: u32)
+    requires
+        (bound == 67_108_864i32 && limit == 134_217_728u32)
+            || (bound == 134_217_728i32 && limit == 268_435_456u32),
+        oob < limit,
+        ((((v as i64) + (bound as i64)) as u32) | oob) == oob,
+    ensures
+        -bound <= v && v <= bound,
+{
+    let u = ((v as i64) + (bound as i64)) as u32;
+    assert(u < limit) by(bit_vector)
+        requires
+            (limit == 134_217_728u32 || limit == 268_435_456u32),
+            oob < limit,
+            (u | oob) == oob;
+    assert(-bound <= v && v <= bound) by(bit_vector)
+        requires
+            (bound == 67_108_864i32 && limit == 134_217_728u32)
+                || (bound == 134_217_728i32 && limit == 268_435_456u32),
+            u == ((v as i64) + (bound as i64)) as u32,
+            u < limit;
+}
+
+#[verifier::spinoff_prover]
+pub(crate) proof fn fast_dwt_q16_mul_zero(factor: i32)
+    ensures
+        (((0i64 * (factor as i64) + 32768i64) as i64) >> 16i64) == 0i64,
+{
+    assert((((0i64 * (factor as i64) + 32768i64) as i64) >> 16i64) == 0i64) by(bit_vector);
+}
+
+#[verifier::spinoff_prover]
 pub(crate) proof fn fast_dwt_q16_mul_bound(value: i64, factor: i64, in_bound: i64, out_bound: i64)
     requires
         0 <= in_bound <= 600_000_000i64,
