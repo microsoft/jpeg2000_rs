@@ -68,6 +68,11 @@ verus! {
         (size.width, size.height, size.x_origin, size.y_origin, size.components, size.component_info@)
     }
 
+    pub(crate) proof fn assembly_size_view_known(size: &ImageSize)
+        ensures
+            assembly_size_view(size) == (size.width, size.height, size.x_origin, size.y_origin, size.components, size.component_info@),
+    {}
+
     pub open spec fn assembly_tile_view(tile: TileComponent<'_>) -> crate::specs::Part1AssemblyTile {
         (tile.component, tile.x, tile.y, tile.width, tile.height, tile.fraction_bits, tile.samples@)
     }
