@@ -2508,6 +2508,32 @@ pub(super) open spec fn mallat_planes_i32_view(
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures result ==> final(buf)@ == Seq::new(area as nat, |_k: int| 0i32),
+))]
+fn prepare_zeroed_i32_plane(buf: &mut Vec<i32>, area: usize) -> bool {
+    buf.clear();
+    if area == 0 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(buf@ =~= Seq::new(0nat, |_k: int| 0i32));
+        }
+        return true;
+    }
+    if crate::allocation::reserve_additional(buf, area).is_err() {
+        return false;
+    }
+    buf.resize(area, 0_i32);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|k: int| 0 <= k < area as int implies buf@[k] == 0i32 by {
+            assert(vstd::pervasive::cloned::<i32>(0i32, buf@[k]));
+        }
+        assert(buf@ =~= Seq::new(area as nat, |_k: int| 0i32));
+    }
+    true
+}
+
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verifier::rlimit(40), verus_spec(result =>
     requires
@@ -2553,12 +2579,13 @@ pub(super) open spec fn mallat_planes_i32_view(
             },
         },
 ))]
-pub(super) fn reconstruct_private_legacy_component_mallat_i32(
+pub(super) fn reconstruct_private_legacy_component_mallat_i32_into(
     plan: &PlannedTileComponent,
     #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] comp_block_start: usize,
     first: &TilePartPayload<'_>,
     precincts: &[PrivateLegacyPrecinct],
     blocks: &[PrivateLegacyBlock<'_>],
+    mut plane: Vec<i32>,
     mut scratch: Vec<u64>,
     concat_buf: &mut Vec<u8>,
     ht_scratch: &mut HtCompactScratch,
@@ -2591,9 +2618,9 @@ pub(super) fn reconstruct_private_legacy_component_mallat_i32(
     };
     let stride = plan.width as usize;
     let area = stride * (plan.height as usize);
-    let Ok(mut plane) = crate::allocation::filled_values(0_i32, area) else {
+    if !prepare_zeroed_i32_plane(&mut plane, area) {
         return (None, scratch);
-    };
+    }
 
     #[cfg(verus_keep_ghost)]
     proof_decl! {
@@ -2841,12 +2868,13 @@ pub(super) fn reconstruct_private_legacy_component_mallat(
     dwt_scratch: &mut FastDwtScratch,
     limits: &ResourceLimits,
 ) -> (Option<PreparedTileComponent>, Vec<u64>) {
-    let (plane_opt, scratch) = reconstruct_private_legacy_component_mallat_i32(
+    let (plane_opt, scratch) = reconstruct_private_legacy_component_mallat_i32_into(
         plan,
         comp_block_start,
         first,
         precincts,
         blocks,
+        Vec::new(),
         scratch,
         concat_buf,
         ht_scratch,

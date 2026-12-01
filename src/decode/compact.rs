@@ -8,11 +8,13 @@ use super::pdf_compat::{
     prepare_pdf_input, validate_pdf_layout,
 };
 use super::pdf_present_tile::{automatic_tile, effective_selection, finish_report};
+use super::private_legacy::{
+    CompactTileScratch, tile_eligible_compact, try_decode_tile_i32, try_decode_tile_i32_into,
+};
 #[cfg(verus_keep_ghost)]
 use super::private_legacy::{
     reconstruct_components_prefix_prepend, tile_packets_imply_trailer_packets,
 };
-use super::private_legacy::{tile_eligible_compact, try_decode_tile_i32};
 use super::private_legacy_mallat::MallatPlaneI32;
 #[cfg(verus_keep_ghost)]
 use super::private_legacy_mallat::{mallat_plane_i32_view, mallat_planes_i32_view};
@@ -1271,6 +1273,251 @@ fn finalize_plane_in_place_i32(samples: &mut [i32], fraction_bits: u8, info: Com
     }
 }
 
+const ICT_CR_TO_R_Q16: i32 = 91_881;
+const ICT_CB_TO_G_Q16: i32 = 22_553;
+const ICT_CR_TO_G_Q16: i32 = 46_797;
+const ICT_CB_TO_B_Q16: i32 = 116_130;
+const U8_Q16_BIAS: i64 = 8_421_376;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+spec fn compact_u8_sample_matches_i64(
+    sample: i64,
+    fraction_bits: u8,
+    out: i32,
+) -> bool {
+    (fraction_bits == 0u8 || fraction_bits == 16u8)
+        && out >= 0i32
+        && crate::specs::part1_decoded_unsigned_value(
+            sample,
+            fraction_bits,
+            128i64,
+            255u64,
+        ) == Ok::<u64, DecodeError>(out as u64)
+}
+
+#[verifier::spinoff_prover]
+proof fn lemma_u8_sample_matches_info(
+    sample: i64,
+    fraction_bits: u8,
+    info: ComponentInfo,
+    out: i32,
+)
+    requires
+        !info.signed,
+        info.precision == 8u8,
+        compact_u8_sample_matches_i64(sample, fraction_bits, out),
+    ensures
+        compact_sample_matches_i64(sample, fraction_bits, info, out),
+{
+    assert((1i64 << 7u8) == 128i64) by(bit_vector);
+    assert(((1u64 << 8u8) - 1u64) == 255u64) by(bit_vector);
+}
+
+#[verifier::spinoff_prover]
+proof fn lemma_u8_q16_bias_shift(raw: i64, biased: i64)
+    requires
+        -50_000_000_000i64 <= raw <= 50_000_000_000i64,
+        biased == (raw + 8_421_376i64) as i64,
+    ensures
+        (biased >> 16u32) == (((raw + 32_768i64) as i64) >> 16i64) + 128i64,
+        -1_000_000i64 <= (((raw + 32_768i64) as i64) >> 16i64) <= 1_000_000i64,
+{
+    assert((biased >> 16u32) == (((raw + 32_768i64) as i64) >> 16i64) + 128i64) by(bit_vector)
+        requires -50_000_000_000i64 <= raw <= 50_000_000_000i64,
+            biased == (raw + 8_421_376i64) as i64;
+    assert(-1_000_000i64 <= (((raw + 32_768i64) as i64) >> 16i64) <= 1_000_000i64) by(bit_vector)
+        requires -50_000_000_000i64 <= raw <= 50_000_000_000i64;
+}
+
+} // verus!
+
+#[inline(always)]
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures
+        0i32 <= result <= 255i32,
+        v <= 0i64 ==> result == 0i32,
+        v >= 255i64 ==> result == 255i32,
+        0i64 <= v <= 255i64 ==> result as i64 == v,
+))]
+fn clamp_u8_i64(v: i64) -> i32 {
+    if v <= 0 {
+        0_i32
+    } else if v >= 255 {
+        255_i32
+    } else {
+        v as i32
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(
+    requires
+        old(r).len() == old(g).len() && old(r).len() == old(b).len(),
+    ensures
+        final(r).len() == old(r).len(),
+        final(g).len() == old(g).len(),
+        final(b).len() == old(b).len(),
+        !irreversible ==> forall|k: int| 0 <= k < old(r).len() ==> {
+            let y = #[trigger] old(r)@[k] as i64;
+            let cb = old(g)@[k] as i64;
+            let cr = old(b)@[k] as i64;
+            let grn = (y - (((cb + cr) as i64) >> 2i64)) as i64;
+            let red = (grn + cr) as i64;
+            let blu = (grn + cb) as i64;
+            compact_u8_sample_matches_i64(red, 0u8, final(r)@[k])
+                && compact_u8_sample_matches_i64(grn, 0u8, final(g)@[k])
+                && compact_u8_sample_matches_i64(blu, 0u8, final(b)@[k])
+        },
+        irreversible ==> forall|k: int| 0 <= k < old(r).len() ==> {
+            let y = #[trigger] old(r)@[k] as i64;
+            let cb = old(g)@[k] as i64;
+            let cr = old(b)@[k] as i64;
+            let r_mul = ((cr * 91_881i64 + 32_768i64) as i64) >> 16i64;
+            let g1_mul = ((cb * 22_553i64 + 32_768i64) as i64) >> 16i64;
+            let g2_mul = ((cr * 46_797i64 + 32_768i64) as i64) >> 16i64;
+            let b_mul = ((cb * 116_130i64 + 32_768i64) as i64) >> 16i64;
+            let red = (y + r_mul) as i64;
+            let grn = (y - g1_mul - g2_mul) as i64;
+            let blu = (y + b_mul) as i64;
+            compact_u8_sample_matches_i64(red, 16u8, final(r)@[k])
+                && compact_u8_sample_matches_i64(grn, 16u8, final(g)@[k])
+                && compact_u8_sample_matches_i64(blu, 16u8, final(b)@[k])
+        },
+))]
+fn apply_i32_standard_ct_and_finalize_u8(
+    r: &mut [i32],
+    g: &mut [i32],
+    b: &mut [i32],
+    irreversible: bool,
+) {
+    let len = r.len();
+    if g.len() != len || b.len() != len {
+        return;
+    }
+    if !irreversible {
+        let mut i = 0_usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                i <= len,
+                !irreversible,
+                len == r.len() && len == g.len() && len == b.len(),
+                len == old(r).len() && len == old(g).len() && len == old(b).len(),
+                forall|k: int| 0 <= k < i ==> {
+                    let y = #[trigger] old(r)@[k] as i64;
+                    let cb = old(g)@[k] as i64;
+                    let cr = old(b)@[k] as i64;
+                    let grn = (y - (((cb + cr) as i64) >> 2i64)) as i64;
+                    let red = (grn + cr) as i64;
+                    let blu = (grn + cb) as i64;
+                    compact_u8_sample_matches_i64(red, 0u8, r@[k])
+                        && compact_u8_sample_matches_i64(grn, 0u8, g@[k])
+                        && compact_u8_sample_matches_i64(blu, 0u8, b@[k])
+                },
+                forall|k: int| i <= k < len ==>
+                    r@[k] == old(r)@[k] && g@[k] == old(g)@[k] && b@[k] == old(b)@[k],
+            decreases len - i,
+        ))]
+        while i < len {
+            let y = i64::from(r[i]);
+            let cb = i64::from(g[i]);
+            let cr = i64::from(b[i]);
+            let sum = cb + cr;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert((sum >> 2u32) == (sum >> 2i64)) by(bit_vector);
+                assert(-1_073_741_824i64 <= (sum >> 2i64) <= 1_073_741_824i64) by(bit_vector)
+                    requires -4_294_967_296i64 <= sum <= 4_294_967_294i64;
+            }
+            let green_biased = y - (sum >> 2) + 128;
+            let red_biased = green_biased + cr;
+            let blue_biased = green_biased + cb;
+            r[i] = clamp_u8_i64(red_biased);
+            g[i] = clamp_u8_i64(green_biased);
+            b[i] = clamp_u8_i64(blue_biased);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let _ = old(r)@[i as int];
+            }
+            i += 1;
+        }
+    } else {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert((1i64 << 15u32) == 32_768i64) by(bit_vector);
+        }
+        let mut i = 0_usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                i <= len,
+                irreversible,
+                (1i64 << 15u32) == 32_768i64,
+                len == r.len() && len == g.len() && len == b.len(),
+                len == old(r).len() && len == old(g).len() && len == old(b).len(),
+                forall|k: int| 0 <= k < i ==> {
+                    let y = #[trigger] old(r)@[k] as i64;
+                    let cb = old(g)@[k] as i64;
+                    let cr = old(b)@[k] as i64;
+                    let r_mul = ((cr * 91_881i64 + 32_768i64) as i64) >> 16i64;
+                    let g1_mul = ((cb * 22_553i64 + 32_768i64) as i64) >> 16i64;
+                    let g2_mul = ((cr * 46_797i64 + 32_768i64) as i64) >> 16i64;
+                    let b_mul = ((cb * 116_130i64 + 32_768i64) as i64) >> 16i64;
+                    let red = (y + r_mul) as i64;
+                    let grn = (y - g1_mul - g2_mul) as i64;
+                    let blu = (y + b_mul) as i64;
+                    compact_u8_sample_matches_i64(red, 16u8, r@[k])
+                        && compact_u8_sample_matches_i64(grn, 16u8, g@[k])
+                        && compact_u8_sample_matches_i64(blu, 16u8, b@[k])
+                },
+                forall|k: int| i <= k < len ==>
+                    r@[k] == old(r)@[k] && g@[k] == old(g)@[k] && b@[k] == old(b)@[k],
+            decreases len - i,
+        ))]
+        while i < len {
+            let y = r[i];
+            let cb = g[i];
+            let cr = b[i];
+            let p_r = i64::from(cr) * i64::from(ICT_CR_TO_R_Q16) + 32_768;
+            let p_g1 = i64::from(cb) * i64::from(ICT_CB_TO_G_Q16) + 32_768;
+            let p_g2 = i64::from(cr) * i64::from(ICT_CR_TO_G_Q16) + 32_768;
+            let p_b = i64::from(cb) * i64::from(ICT_CB_TO_B_Q16) + 32_768;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert((p_r >> 16u32) == (p_r >> 16i64)) by(bit_vector);
+                assert((p_g1 >> 16u32) == (p_g1 >> 16i64)) by(bit_vector);
+                assert((p_g2 >> 16u32) == (p_g2 >> 16i64)) by(bit_vector);
+                assert((p_b >> 16u32) == (p_b >> 16i64)) by(bit_vector);
+                assert(-10_000_000_000i64 <= (p_r >> 16i64) <= 10_000_000_000i64) by(bit_vector)
+                    requires -250_000_000_000_000i64 <= p_r <= 250_000_000_000_000i64;
+                assert(-10_000_000_000i64 <= (p_g1 >> 16i64) <= 10_000_000_000i64) by(bit_vector)
+                    requires -250_000_000_000_000i64 <= p_g1 <= 250_000_000_000_000i64;
+                assert(-10_000_000_000i64 <= (p_g2 >> 16i64) <= 10_000_000_000i64) by(bit_vector)
+                    requires -250_000_000_000_000i64 <= p_g2 <= 250_000_000_000_000i64;
+                assert(-10_000_000_000i64 <= (p_b >> 16i64) <= 10_000_000_000i64) by(bit_vector)
+                    requires -300_000_000_000_000i64 <= p_b <= 300_000_000_000_000i64;
+            }
+            let y_biased = i64::from(y) + U8_Q16_BIAS;
+            let red_sum = y_biased + (p_r >> 16);
+            let grn_sum = y_biased - (p_g1 >> 16) - (p_g2 >> 16);
+            let blu_sum = y_biased + (p_b >> 16);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                lemma_u8_q16_bias_shift((y as i64 + (p_r >> 16i64)) as i64, red_sum);
+                lemma_u8_q16_bias_shift((y as i64 - (p_g1 >> 16i64) - (p_g2 >> 16i64)) as i64, grn_sum);
+                lemma_u8_q16_bias_shift((y as i64 + (p_b >> 16i64)) as i64, blu_sum);
+            }
+            r[i] = clamp_u8_i64(red_sum >> 16);
+            g[i] = clamp_u8_i64(grn_sum >> 16);
+            b[i] = clamp_u8_i64(blu_sum >> 16);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let _ = old(r)@[i as int];
+            }
+            i += 1;
+        }
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(
     requires
         old(r).len() == old(g).len() && old(r).len() == old(b).len(),
@@ -1300,6 +1547,9 @@ fn finalize_rct_in_place_i32(
     infos: [ComponentInfo; 3],
 ) {
     let len = r.len();
+    if g.len() != len || b.len() != len {
+        return;
+    }
     let mut i = 0_usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -1383,6 +1633,9 @@ fn finalize_ict_in_place_i32(
     infos: [ComponentInfo; 3],
 ) {
     let len = r.len();
+    if g.len() != len || b.len() != len {
+        return;
+    }
     let mut i = 0_usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -1411,12 +1664,12 @@ fn finalize_ict_in_place_i32(
     ))]
     while i < len {
         let y = i64::from(r[i]);
-        let cb = i64::from(g[i]);
-        let cr = i64::from(b[i]);
-        let p_r = cr * 91_881 + 32_768;
-        let p_g1 = cb * 22_553 + 32_768;
-        let p_g2 = cr * 46_797 + 32_768;
-        let p_b = cb * 116_130 + 32_768;
+        let cb = g[i];
+        let cr = b[i];
+        let p_r = i64::from(cr) * i64::from(ICT_CR_TO_R_Q16) + 32_768;
+        let p_g1 = i64::from(cb) * i64::from(ICT_CB_TO_G_Q16) + 32_768;
+        let p_g2 = i64::from(cr) * i64::from(ICT_CR_TO_G_Q16) + 32_768;
+        let p_b = i64::from(cb) * i64::from(ICT_CB_TO_B_Q16) + 32_768;
         #[cfg(verus_keep_ghost)]
         proof! {
             assert((p_r >> 16u32) == (p_r >> 16i64)) by(bit_vector);
@@ -1552,7 +1805,15 @@ fn finalize_tile_planes_in_place(
         proof_decl! {
             let ghost orig_r = r_vec@;
         }
-        if irreversible {
+        let all_u8 = !info0.signed
+            && info0.precision == 8
+            && !info1.signed
+            && info1.precision == 8
+            && !info2.signed
+            && info2.precision == 8;
+        if all_u8 {
+            apply_i32_standard_ct_and_finalize_u8(&mut r_vec, &mut g_vec, &mut b_vec, irreversible);
+        } else if irreversible {
             finalize_ict_in_place_i32(&mut r_vec, &mut g_vec, &mut b_vec, [info0, info1, info2]);
         } else {
             finalize_rct_in_place_i32(&mut r_vec, &mut g_vec, &mut b_vec, [info0, info1, info2]);
@@ -1588,19 +1849,28 @@ fn finalize_tile_planes_in_place(
                         compact_sample_matches_i64(pt.6[k], pt.5, info, #[trigger] fp.samples@[k])
             } by {
                 let _ = old(planes)@[ci];
+                let info_ci = crate::specs::part1_image_size_component(
+                    codestream::image_size_component_count(size),
+                    codestream::image_size_component_infos(size),
+                    ci as u16,
+                ).get_Ok_0();
                 assert forall|k: int| 0 <= k < ct.1[ci].6.len() implies
                     compact_sample_matches_i64(
                         ct.1[ci].6[k],
                         ct.1[ci].5,
-                        crate::specs::part1_image_size_component(
-                            codestream::image_size_component_count(size),
-                            codestream::image_size_component_infos(size),
-                            ci as u16,
-                        ).get_Ok_0(),
+                        info_ci,
                         #[trigger] planes@[ci].samples@[k],
                     ) by {
                     let _ = orig_r[k];
                     let _ = orig_raw[0].6[k];
+                    if all_u8 {
+                        lemma_u8_sample_matches_info(
+                            ct.1[ci].6[k],
+                            ct.1[ci].5,
+                            info_ci,
+                            planes@[ci].samples@[k],
+                        );
+                    }
                 }
             }
         }
@@ -1976,6 +2246,26 @@ fn finalize_prepared_tile_to_i32(
     Some(out)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec())]
+fn recycle_tile_planes(tile_scratch: &mut CompactTileScratch, mut planes: Vec<MallatPlaneI32>) {
+    let n = planes.len();
+    let mut i = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= n, n == planes.len(),
+        decreases n - i,
+    ))]
+    while i < n {
+        let mut buf = Vec::new();
+        core::mem::swap(&mut planes[i].samples, &mut buf);
+        if i < tile_scratch.tile_planes.len() {
+            tile_scratch.tile_planes[i] = buf;
+        } else if crate::allocation::reserve_additional(&mut tile_scratch.tile_planes, 1).is_ok() {
+            tile_scratch.tile_planes.push(buf);
+        }
+        i += 1;
+    }
+}
+
 type CompactTileOutput = (Vec<MallatPlaneI32>, (u64, u64, u64), u64);
 
 #[allow(clippy::too_many_arguments)]
@@ -2021,6 +2311,7 @@ fn try_decode_one_tile_compact(
     tile_parts: &[codestream::TilePartPayload<'_>],
     profile: &codestream::CodestreamProfile,
     discard_levels: u8,
+    tile_scratch: &mut CompactTileScratch,
     limits: &ResourceLimits,
     counters: (u64, u64, u64),
     mct_work: u64,
@@ -2041,13 +2332,14 @@ fn try_decode_one_tile_compact(
             reason = "MSRV 1.88 and Verus require separate if-let bindings."
         )]
         if let Ok(metadata) = metadata_res {
-            if let Some(mut decoded_tile) = try_decode_tile_i32(
+            if let Some(mut decoded_tile) = try_decode_tile_i32_into(
                 size,
                 tile_index,
                 tile_parts,
                 profile,
                 Some(discard_levels),
                 &metadata,
+                tile_scratch,
                 limits,
                 counters,
             ) {
@@ -3822,6 +4114,7 @@ fn try_decode_multi_tile_compact(
         ci += 1;
     }
 
+    let mut tile_scratch = CompactTileScratch::new();
     let mut counters = (0_u64, 0_u64, 0_u64);
     let mut mct_work = 0_u64;
     #[cfg(verus_keep_ghost)]
@@ -3934,6 +4227,7 @@ fn try_decode_multi_tile_compact(
             &tile_parts,
             &layout.info.profile,
             selection.discard_levels,
+            &mut tile_scratch,
             limits,
             counters,
             mct_work,
@@ -4099,6 +4393,7 @@ fn try_decode_multi_tile_compact(
             }
             comp_i += 1;
         }
+        recycle_tile_planes(&mut tile_scratch, final_planes);
         #[cfg(verus_keep_ghost)]
         proof! {
             reveal_with_fuel(crate::specs::part2_selected_layout_tiles, 1);
@@ -5606,5 +5901,268 @@ mod tests {
         assert_eq!(taken.as_ptr(), orig_ptr);
         assert_eq!(taken.len(), orig_len);
         assert!(comp.samples().is_empty());
+    }
+
+    fn build_rgb_48x48_2x2_tiled_j2k(reversible: bool, mct: bool, s_byte: u8) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&[0xff, 0x4f]); // SOC
+        // SIZ: 48x48 image, 32x32 tiles -> 2x2 non-uniform tiles (32x32, 16x32, 32x16, 16x16)
+        let siz_len = 38_u16 + 3 * 3;
+        bytes.extend_from_slice(&[0xff, 0x51]);
+        bytes.extend_from_slice(&siz_len.to_be_bytes());
+        bytes.extend_from_slice(&0_u16.to_be_bytes());
+        bytes.extend_from_slice(&48_u32.to_be_bytes());
+        bytes.extend_from_slice(&48_u32.to_be_bytes());
+        bytes.extend_from_slice(&0_u32.to_be_bytes());
+        bytes.extend_from_slice(&0_u32.to_be_bytes());
+        bytes.extend_from_slice(&32_u32.to_be_bytes());
+        bytes.extend_from_slice(&32_u32.to_be_bytes());
+        bytes.extend_from_slice(&0_u32.to_be_bytes());
+        bytes.extend_from_slice(&0_u32.to_be_bytes());
+        bytes.extend_from_slice(&3_u16.to_be_bytes());
+        for _ in 0..3 {
+            bytes.extend_from_slice(&[s_byte, 0x01, 0x01]);
+        }
+        let transform = if reversible { 0x01_u8 } else { 0x00_u8 };
+        let mct_byte = u8::from(mct);
+        bytes.extend_from_slice(&[
+            0xff, 0x52, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x01, mct_byte, 0x02, 0x03, 0x03, 0x00,
+            transform,
+        ]);
+        let prec = (s_byte & 0x7f) + 1;
+        let exp_delta = u16::from(prec.saturating_sub(8));
+        if reversible {
+            let e0 = ((8 + exp_delta) as u8) << 3;
+            let e1 = ((9 + exp_delta) as u8) << 3;
+            let e2 = ((10 + exp_delta) as u8) << 3;
+            bytes.extend_from_slice(&[0xff, 0x5c, 0x00, 0x0a, 0x20, e0, e1, e1, e2, e1, e1, e2]);
+        } else {
+            bytes.extend_from_slice(&[0xff, 0x5c, 0x00, 0x11, 0x22]);
+            for &(exp, mant) in &[
+                (9_u16 + exp_delta, 128_u16),
+                (9 + exp_delta, 256),
+                (9 + exp_delta, 256),
+                (8 + exp_delta, 512),
+                (8 + exp_delta, 256),
+                (8 + exp_delta, 256),
+                (7 + exp_delta, 512),
+            ] {
+                bytes.extend_from_slice(&((exp << 11) | mant).to_be_bytes());
+            }
+        }
+        let tile_payloads: [[u8; 15]; 4] = [
+            [
+                0xe2, 0x2a, 0x55, 0xe2, 0x11, 0x33, 0xe2, 0x44, 0x22, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00,
+            ],
+            [
+                0xe2, 0x71, 0x19, 0xe2, 0x38, 0x62, 0xe2, 0x05, 0x4c, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00,
+            ],
+            [
+                0xe2, 0x5c, 0x21, 0xe2, 0x63, 0x14, 0xe2, 0x29, 0x7a, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00,
+            ],
+            [
+                0xe2, 0x18, 0x6f, 0xe2, 0x42, 0x31, 0xe2, 0x55, 0x0e, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00,
+            ],
+        ];
+        for (tile, tile_data) in tile_payloads.iter().enumerate() {
+            let psot = (12 + 2 + tile_data.len()) as u32;
+            bytes.extend_from_slice(&[0xff, 0x90, 0x00, 0x0a]);
+            bytes.extend_from_slice(&(tile as u16).to_be_bytes());
+            bytes.extend_from_slice(&psot.to_be_bytes());
+            bytes.extend_from_slice(&[0x00, 1_u8, 0xff, 0x93]);
+            bytes.extend_from_slice(tile_data);
+        }
+        bytes.extend_from_slice(&[0xff, 0xd9]);
+        bytes
+    }
+
+    #[test]
+    fn compact_multitile_reuses_scratch_buffers_and_matches_baseline() {
+        let options = DecodeOptions::default();
+        let limits = options.limits();
+        for reversible in [true, false] {
+            for s_byte in [0x07_u8, 0x87_u8, 0x05_u8] {
+                let stream = build_rgb_48x48_2x2_tiled_j2k(reversible, true, s_byte);
+                let sel = DecodeSelection::default();
+                let wide = decode_codestream_selected(&stream, &options, &sel).unwrap();
+                let compact_out =
+                    decode_codestream_selected_compact(&stream, &options, &sel).unwrap();
+                let compact = compact_out
+                    .as_compact()
+                    .expect("tiled RGB stream must use compact path");
+                assert_compact_matches_typed(compact, &wide);
+
+                // Verify backing Vec<i32> plane buffers are reused without reallocation across tiles.
+                let layout = codestream::parse_layout(&stream, limits).unwrap();
+                let size = &layout.info.image_size;
+                let mut tile_scratch = CompactTileScratch::new();
+                let mut first_ptrs: [Option<*const i32>; 3] = [None; 3];
+                let mut first_caps = [0_usize; 3];
+                for tile_idx in 0_u16..4 {
+                    let tile_parts =
+                        collect_tile_parts_with_index(&layout.tile_parts, tile_idx, &None).unwrap();
+                    let meta = prepare_tile_decode_metadata(&tile_parts, size.components, Some(0))
+                        .unwrap();
+                    let decoded = try_decode_tile_i32_into(
+                        size,
+                        tile_idx,
+                        &tile_parts,
+                        &layout.info.profile,
+                        Some(0),
+                        &meta,
+                        &mut tile_scratch,
+                        limits,
+                        (0, 0, 0),
+                    )
+                    .unwrap_or_else(|| {
+                        panic!("try_decode_tile_i32_into returned None for reversible={reversible} s_byte={s_byte:#x} tile={tile_idx}")
+                    });
+                    let mut planes = decoded.planes;
+                    assert!(finalize_tile_planes_in_place(
+                        &mut planes,
+                        size,
+                        decoded.standard
+                    ));
+                    assert_eq!(planes.len(), 3);
+                    for c in 0..3 {
+                        if tile_idx == 0 {
+                            first_ptrs[c] = Some(planes[c].samples.as_ptr());
+                            first_caps[c] = planes[c].samples.capacity();
+                            assert!(first_caps[c] >= 32 * 32);
+                        } else {
+                            assert_eq!(
+                                Some(planes[c].samples.as_ptr()),
+                                first_ptrs[c],
+                                "ptr changed for reversible={reversible} s_byte={s_byte:#x} tile={tile_idx} comp={c} cap={} first_cap={}",
+                                planes[c].samples.capacity(),
+                                first_caps[c]
+                            );
+                            assert_eq!(planes[c].samples.capacity(), first_caps[c]);
+                        }
+                    }
+                    recycle_tile_planes(&mut tile_scratch, planes);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn compact_fused_u8_rct_and_ict_match_general_finalize_bit_exact() {
+        let u8_info = ComponentInfo {
+            precision: 8,
+            signed: false,
+            x_subsampling: 1,
+            y_subsampling: 1,
+            x_registration: 0,
+            y_registration: 0,
+        };
+        let infos = [u8_info; 3];
+
+        // Cover rounding boundaries, clamping edges, and full i32 extremes.
+        let mut r_base = vec![
+            0_i32,
+            -128,
+            127,
+            -129,
+            128,
+            -1_000,
+            1_000,
+            -(128 << 16),
+            127 << 16,
+            -(128 << 16) - 32_768,
+            -(128 << 16) - 32_769,
+            (127 << 16) + 32_767,
+            (127 << 16) + 32_768,
+            -67_108_864,
+            67_108_864,
+            i32::MIN,
+            i32::MAX,
+        ];
+        let mut g_base = vec![
+            0_i32,
+            -128,
+            127,
+            127,
+            -128,
+            512,
+            -512,
+            32_768,
+            -32_768,
+            32_767,
+            -32_769,
+            1 << 16,
+            -(1 << 16),
+            67_108_864,
+            -67_108_864,
+            i32::MIN,
+            i32::MAX,
+        ];
+        let mut b_base = vec![
+            0_i32,
+            127,
+            -128,
+            -128,
+            127,
+            -256,
+            768,
+            -32_768,
+            32_768,
+            -32_767,
+            32_769,
+            -(1 << 16),
+            1 << 16,
+            -67_108_864,
+            67_108_864,
+            i32::MAX,
+            i32::MIN,
+        ];
+
+        // Add deterministic pseudo-random sweep across normal and Q16 dynamic ranges.
+        let mut state = 0x1234_5678_9abc_def0_u64;
+        for step in 0..512 {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let s0 = (state >> 32) as i32;
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let s1 = (state >> 32) as i32;
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let s2 = (state >> 32) as i32;
+            if step % 2 == 0 {
+                r_base.push(s0 >> 22);
+                g_base.push(s1 >> 22);
+                b_base.push(s2 >> 22);
+            } else {
+                r_base.push(s0 >> 7);
+                g_base.push(s1 >> 7);
+                b_base.push(s2 >> 7);
+            }
+        }
+
+        // RCT parity
+        let (mut r_fast, mut g_fast, mut b_fast) = (r_base.clone(), g_base.clone(), b_base.clone());
+        let (mut r_ref, mut g_ref, mut b_ref) = (r_base.clone(), g_base.clone(), b_base.clone());
+        apply_i32_standard_ct_and_finalize_u8(&mut r_fast, &mut g_fast, &mut b_fast, false);
+        finalize_rct_in_place_i32(&mut r_ref, &mut g_ref, &mut b_ref, infos);
+        assert_eq!(r_fast, r_ref);
+        assert_eq!(g_fast, g_ref);
+        assert_eq!(b_fast, b_ref);
+
+        // ICT parity
+        let (mut r_fast, mut g_fast, mut b_fast) = (r_base.clone(), g_base.clone(), b_base.clone());
+        let (mut r_ref, mut g_ref, mut b_ref) = (r_base, g_base, b_base);
+        apply_i32_standard_ct_and_finalize_u8(&mut r_fast, &mut g_fast, &mut b_fast, true);
+        finalize_ict_in_place_i32(&mut r_ref, &mut g_ref, &mut b_ref, infos);
+        assert_eq!(r_fast, r_ref);
+        assert_eq!(g_fast, g_ref);
+        assert_eq!(b_fast, b_ref);
     }
 }

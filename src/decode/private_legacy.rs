@@ -2770,6 +2770,28 @@ pub(super) fn try_decode<'data>(
     })
 }
 
+pub(super) struct CompactTileScratch {
+    pub(super) tile_planes: Vec<Vec<i32>>,
+    pub(super) dwt_scratch: FastDwtScratch,
+    pub(super) tier1_scratch: Vec<u64>,
+    pub(super) concat_buf: Vec<u8>,
+    pub(super) ht_scratch: HtCompactScratch,
+    pub(super) fast_scratch: FastLegacyScratch,
+}
+
+impl CompactTileScratch {
+    pub(super) fn new() -> Self {
+        Self {
+            tile_planes: Vec::new(),
+            dwt_scratch: FastDwtScratch::new(),
+            tier1_scratch: Vec::new(),
+            concat_buf: Vec::new(),
+            ht_scratch: HtCompactScratch::new(),
+            fast_scratch: FastLegacyScratch::new(),
+        }
+    }
+}
+
 pub(super) struct DecodedTileI32 {
     pub(super) planes: Vec<super::private_legacy_mallat::MallatPlaneI32>,
     pub(super) counters: (u64, u64, u64),
@@ -2889,9 +2911,10 @@ pub(super) proof fn tile_packets_imply_trailer_packets(
             },
         },
 ))]
-fn reconstruct_private_legacy_tile_components_i32(
+fn reconstruct_private_legacy_tile_components_i32_into(
     plan: &PrivateLegacyTilePlan<'_>,
     first: &TilePartPayload<'_>,
+    tile_scratch: &mut CompactTileScratch,
     limits: &ResourceLimits,
 ) -> Option<Vec<super::private_legacy_mallat::MallatPlaneI32>> {
     let mut out = crate::allocation::empty_with_capacity(plan.components.len()).ok()?;
@@ -2913,10 +2936,7 @@ fn reconstruct_private_legacy_tile_components_i32(
         assert(super::private_legacy_mallat::mallat_planes_i32_view(out@) =~= Seq::empty());
     }
     let mut scratch: Vec<u64> = Vec::new();
-    let mut concat_buf: Vec<u8> = Vec::new();
-    let mut ht_scratch = HtCompactScratch::new();
-    let mut fast_scratch = FastLegacyScratch::new();
-    let mut dwt_scratch = FastDwtScratch::new();
+    core::mem::swap(&mut tile_scratch.tier1_scratch, &mut scratch);
     let mut comp_idx = 0_usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -2963,22 +2983,30 @@ fn reconstruct_private_legacy_tile_components_i32(
     while comp_idx < plan.components.len() {
         let comp_plan = &plan.components[comp_idx];
         let comp_start = plan.component_block_starts[comp_idx];
+        let mut plane_buf: Vec<i32> = Vec::new();
+        if comp_idx < tile_scratch.tile_planes.len() {
+            core::mem::swap(&mut tile_scratch.tile_planes[comp_idx], &mut plane_buf);
+        }
         let (reconstructed, next_scratch) =
-            super::private_legacy_mallat::reconstruct_private_legacy_component_mallat_i32(
+            super::private_legacy_mallat::reconstruct_private_legacy_component_mallat_i32_into(
                 comp_plan,
                 comp_start,
                 first,
                 &plan.precincts,
                 &plan.blocks,
+                plane_buf,
                 scratch,
-                &mut concat_buf,
-                &mut ht_scratch,
-                &mut fast_scratch,
-                &mut dwt_scratch,
+                &mut tile_scratch.concat_buf,
+                &mut tile_scratch.ht_scratch,
+                &mut tile_scratch.fast_scratch,
+                &mut tile_scratch.dwt_scratch,
                 limits,
             );
         scratch = next_scratch;
-        let plane_i32 = reconstructed?;
+        let Some(plane_i32) = reconstructed else {
+            core::mem::swap(&mut tile_scratch.tier1_scratch, &mut scratch);
+            return None;
+        };
         #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost prev_out = super::private_legacy_mallat::mallat_planes_i32_view(out@);
@@ -2992,6 +3020,7 @@ fn reconstruct_private_legacy_tile_components_i32(
         }
         comp_idx += 1;
     }
+    core::mem::swap(&mut tile_scratch.tier1_scratch, &mut scratch);
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(private_legacy_blocks_all_segments_ok(b_view, limits));
@@ -3056,13 +3085,14 @@ fn reconstruct_private_legacy_tile_components_i32(
     },
 ))]
 #[allow(clippy::too_many_arguments)]
-pub(super) fn try_decode_tile_i32<'data>(
+pub(super) fn try_decode_tile_i32_into<'data>(
     size: &ImageSize,
     tile: u16,
     parts: &[TilePartPayload<'data>],
     profile: &codestream::CodestreamProfile,
     discard: Option<u8>,
     metadata: &TileDecodeMetadata<'_, 'data>,
+    tile_scratch: &mut CompactTileScratch,
     limits: &ResourceLimits,
     initial: (u64, u64, u64),
 ) -> Option<DecodedTileI32> {
@@ -3173,7 +3203,8 @@ pub(super) fn try_decode_tile_i32<'data>(
             assert(plan.blocks.len() == pre_blocks_len);
         }
     }
-    let planes = reconstruct_private_legacy_tile_components_i32(&plan, first, limits)?;
+    let planes =
+        reconstruct_private_legacy_tile_components_i32_into(&plan, first, tile_scratch, limits)?;
     #[cfg(verus_keep_ghost)]
     proof! {
         codestream::owned_extensions_registry_known(&first.part2_extensions);
@@ -3267,6 +3298,87 @@ pub(super) fn try_decode_tile_i32<'data>(
         counters,
         standard: metadata.standard,
     })
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires
+        crate::specs::part2_tile_decode_metadata_owned(
+            codestream::tile_parts_owned_view(parts@),
+            codestream::image_size_component_count(size),
+            discard,
+        ) == Ok(super::tile_decode_metadata_view(metadata)),
+    ensures match result {
+        None => true,
+        Some(decoded) => {
+            let raw_tiles = super::private_legacy_mallat::mallat_planes_i32_view(decoded.planes@);
+            decoded.standard == metadata.standard
+                && decoded.planes.len() == size.components
+                && (forall|c: int| 0 <= c < decoded.planes.len() ==> {
+                    let p = #[trigger] decoded.planes@[c];
+                    p.component == c as u16
+                        && (p.fraction_bits == 0u8 || p.fraction_bits == 16u8)
+                        && p.samples.len() == (p.width as nat) * (p.height as nat)
+                })
+                && (forall|initial_prepared: Seq<crate::specs::Part1AssemblyTile>, mct_work: u64|
+                    crate::specs::part1_prepared_standard_transform(raw_tiles, metadata.standard).0.is_ok() ==> ({
+                        let post = crate::specs::part1_prepared_standard_transform(raw_tiles, metadata.standard).1;
+                        #[trigger] crate::specs::part2_decode_tile_parts_at(
+                            size, tile, parts@, codestream::codestream_profile_capabilities(profile), discard, limits,
+                            initial_prepared, initial, mct_work,
+                        ) == Ok::<crate::specs::Part2DecodedLayoutTile, crate::DecodeError>(
+                            crate::specs::Part2DecodedLayoutTile {
+                                prepared: initial_prepared + post,
+                                counters: decoded.counters,
+                                mct_work,
+                            },
+                        )
+                    }))
+                && match discard {
+                    None => true,
+                    Some(d) => forall|initial_prepared: Seq<crate::specs::Part1AssemblyTile>, mct_work: u64, discarded: u8|
+                        crate::specs::part1_prepared_standard_transform(raw_tiles, metadata.standard).0.is_ok() ==> ({
+                            let post = crate::specs::part1_prepared_standard_transform(raw_tiles, metadata.standard).1;
+                            #[trigger] crate::specs::part2_trailer_tile_value(
+                                size, tile, codestream::tile_parts_owned_view(parts@),
+                                codestream::codestream_profile_capabilities(profile), d, limits,
+                                initial_prepared, initial, mct_work, discarded,
+                            ) == Ok::<(crate::specs::Part2DecodedLayoutTile, u8), crate::DecodeError>((
+                                crate::specs::Part2DecodedLayoutTile {
+                                    prepared: initial_prepared + post,
+                                    counters: decoded.counters,
+                                    mct_work,
+                                },
+                                discarded,
+                            ))
+                        }),
+                }
+        },
+    },
+))]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn try_decode_tile_i32<'data>(
+    size: &ImageSize,
+    tile: u16,
+    parts: &[TilePartPayload<'data>],
+    profile: &codestream::CodestreamProfile,
+    discard: Option<u8>,
+    metadata: &TileDecodeMetadata<'_, 'data>,
+    limits: &ResourceLimits,
+    initial: (u64, u64, u64),
+) -> Option<DecodedTileI32> {
+    let mut tile_scratch = CompactTileScratch::new();
+    try_decode_tile_i32_into(
+        size,
+        tile,
+        parts,
+        profile,
+        discard,
+        metadata,
+        &mut tile_scratch,
+        limits,
+        initial,
+    )
 }
 
 #[cfg(test)]
