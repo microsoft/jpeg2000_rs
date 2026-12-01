@@ -32,6 +32,15 @@ verus! {
         (style.transform, selector.0, selector.1)
     }
 
+    pub(crate) proof fn prepare_style_view_known(style: CodingStyle)
+        ensures
+            prepare_style_view(style) == (
+                style.transform,
+                crate::codestream::decomposition_selector_view(style).0,
+                crate::codestream::decomposition_selector_view(style).1,
+            ),
+    {}
+
     pub open spec fn prepare_precincts_view(precincts: Seq<PacketPrecinctDecoder>) -> Seq<Seq<crate::specs::Tier1RawPlane>> {
         Seq::new(precincts.len(), |i: int| {
             let decoders = crate::packet::packet_precinct_decoders(&precincts[i]);
