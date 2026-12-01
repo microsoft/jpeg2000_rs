@@ -1,4 +1,4 @@
-use super::private_legacy::gather_private_legacy_body;
+use super::private_legacy::decode_private_legacy_block_compact;
 use super::reconstruction::fused::{compact_words_magnitude, compact_words_negative};
 use super::{
     PlannedTileComponent, PreparedTileComponent, ProgressionCodeBlockPlacement, ResourceLimits,
@@ -14,7 +14,6 @@ use crate::packet::{
 };
 use crate::tier1::{
     FastLegacyScratch, HtCompactScratch, Tier1BlockCoding, decode_compact_ht_cleanup_scratch,
-    decode_compact_legacy_with_fast_scratch,
 };
 use crate::transform::{
     FastDwtScratch, MAX_5_3_1D_INPUT, MAX_9_7_1D_INPUT, inverse_level_in_place_i32,
@@ -2008,35 +2007,11 @@ fn decode_and_place_band_mallat(
                     return (false, scratch);
                 }
             } else {
-                let eff_bp = block.significant_bitplanes - first_contrib.zero_bitplanes;
-                let body: &[u8] = if block.extra.is_empty() {
-                    #[cfg(verus_keep_ghost)]
-                    proof! {
-                        reveal_with_fuel(crate::specs::private_legacy_concat_body, 2);
-                        let cs = b_view[block_idx as int].contributions;
-                        assert(cs.drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
-                        assert(crate::specs::private_legacy_concat_body(cs) =~= first_contrib.body@);
-                    }
-                    first_contrib.body
-                } else {
-                    if !gather_private_legacy_body(block, concat_buf) {
-                        return (false, scratch);
-                    }
-                    concat_buf.as_slice()
-                };
-                let (ok, next_scratch) = decode_compact_legacy_with_fast_scratch(
-                    block.width,
-                    block.height,
-                    eff_bp,
-                    first_contrib.zero_bitplanes,
-                    block.allow_multiple_ht_sets,
-                    block.ht_magnitude_bound,
-                    block.orientation,
-                    block.style,
-                    body,
-                    block.total_passes,
+                let (ok, next_scratch) = decode_private_legacy_block_compact(
+                    block,
                     fast_scratch,
                     scratch,
+                    concat_buf,
                     limits,
                 );
                 scratch = next_scratch;
@@ -2045,12 +2020,6 @@ fn decode_and_place_band_mallat(
                 }
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    assert(crate::specs::private_legacy_block_segment_ok(
-                        b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
-                    ));
-                    crate::specs::private_legacy_block_characterize(
-                        b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
-                    );
                     assert(scratch@.subrange(0, count as int) =~= scratch@);
                 }
                 if !place_compact_words_to_mallat_i32(
@@ -2306,46 +2275,16 @@ fn decode_discarded_block_mallat(
                 ));
             }
         } else {
-            let eff_bp = block.significant_bitplanes - first_contrib.zero_bitplanes;
-            let body: &[u8] = if block.extra.is_empty() {
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    reveal_with_fuel(crate::specs::private_legacy_concat_body, 2);
-                    let cs = b_view[block_idx as int].contributions;
-                    assert(cs.drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
-                    assert(crate::specs::private_legacy_concat_body(cs) =~= first_contrib.body@);
-                }
-                first_contrib.body
-            } else {
-                if !gather_private_legacy_body(block, concat_buf) {
-                    return (false, scratch);
-                }
-                concat_buf.as_slice()
-            };
-            let (ok, next_scratch) = decode_compact_legacy_with_fast_scratch(
-                block.width,
-                block.height,
-                eff_bp,
-                first_contrib.zero_bitplanes,
-                block.allow_multiple_ht_sets,
-                block.ht_magnitude_bound,
-                block.orientation,
-                block.style,
-                body,
-                block.total_passes,
+            let (ok, next_scratch) = decode_private_legacy_block_compact(
+                block,
                 fast_scratch,
                 scratch,
+                concat_buf,
                 limits,
             );
             scratch = next_scratch;
             if !ok {
                 return (false, scratch);
-            }
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(crate::specs::private_legacy_block_segment_ok(
-                    b_view[block_idx as int], pass_limit, byte_limit, input_limit, work_limit,
-                ));
             }
         }
     } else {
