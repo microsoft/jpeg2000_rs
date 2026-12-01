@@ -459,6 +459,7 @@ proof fn mallat_dwt_fold_step_core(
             (1 + 3 * res) as usize,
         )),
 {
+    hide(crate::specs::part1_inverse_level);
     super::prepare_style_view_known(coding_style);
     crate::proofs::production_impl::production_prepare_kernel_fold_step(
         (placed_wb[0].0, placed_wb[0].1, placed_wb[0].3, 1usize),

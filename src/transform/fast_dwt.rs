@@ -2810,8 +2810,8 @@ proof fn i32_avg_matches_i64(a: i32, b: i32)
 }
 
 #[verifier::spinoff_prover]
-#[verifier::rlimit(30)]
-proof fn dwt_zero_detail_5_3_horiz_proof(
+#[verifier::rlimit(25)]
+proof fn dwt_zero_detail_5_3_horiz_low_proof(
     orig: Seq<i32>,
     final_plane: Seq<i32>,
     stride: usize,
@@ -2820,7 +2820,6 @@ proof fn dwt_zero_detail_5_3_horiz_proof(
     out_w: usize,
     out_h: usize,
     low_rows: Seq<i64>,
-    high_rows: Seq<i64>,
 )
     requires
         stride > 0,
@@ -2835,12 +2834,9 @@ proof fn dwt_zero_detail_5_3_horiz_proof(
             let col = idx % (out_w as int);
             final_plane[(2 * row) * (stride as int) + col] as i64
         }),
-        high_rows == Seq::new((out_w * (out_h - lh)) as nat, |_i: int| 0i64),
         forall|row: int, c: int| 0 <= row < lh && 0 <= c < lw ==>
             -MAX_5_3_1D_INPUT <= #[trigger] orig[row * (stride as int) + c] <= MAX_5_3_1D_INPUT,
         crate::specs::fast_dwt_region_zero(orig, stride as nat, lw as nat, 0, (out_w - lw) as nat, lh as nat),
-        crate::specs::fast_dwt_region_zero(orig, stride as nat, 0, lh as nat, lw as nat, (out_h - lh) as nat),
-        crate::specs::fast_dwt_region_zero(orig, stride as nat, lw as nat, lh as nat, (out_w - lw) as nat, (out_h - lh) as nat),
         forall|row: int, c: int| 0 <= row < lh && 0 <= c < out_w ==> {
             let i = c / 2;
             let a = orig[row * (stride as int) + i];
@@ -2849,30 +2845,19 @@ proof fn dwt_zero_detail_5_3_horiz_proof(
                 == if c % 2 == 0 { a } else { (((a as int) + (b as int)) as i32) >> 1i32 }
         },
     ensures ({
-        let hh = out_h - lh;
         let ll_band = (lw as u32, lh as u32, crate::specs::fast_dwt_region(orig, stride as nat, 0, 0, lw as nat, lh as nat));
         let hl_band = ((out_w - lw) as u32, lh as u32, crate::specs::fast_dwt_region(orig, stride as nat, lw as nat, 0, (out_w - lw) as nat, lh as nat));
-        let lh_band = (lw as u32, hh as u32, crate::specs::fast_dwt_region(orig, stride as nat, 0, lh as nat, lw as nat, hh as nat));
-        let hh_band = ((out_w - lw) as u32, hh as u32, crate::specs::fast_dwt_region(orig, stride as nat, lw as nat, lh as nat, (out_w - lw) as nat, hh as nat));
         crate::specs::part1_transform_area(out_w as u32, lh as u32) == Ok((out_w * lh) as usize)
-            && crate::specs::part1_transform_area(out_w as u32, hh as u32) == Ok((out_w * hh) as usize)
             && crate::specs::part1_horizontal_prefix(ll_band, hl_band, true, false, lh as nat) == Ok::<Seq<i64>, crate::DecodeError>(low_rows)
-            && crate::specs::part1_horizontal_prefix(lh_band, hh_band, true, false, hh as nat) == Ok::<Seq<i64>, crate::DecodeError>(high_rows)
     }),
 {
-    let hh: nat = (out_h - lh) as nat;
     let hw: nat = (out_w - lw) as nat;
-    assert(lh <= out_h && hh <= out_h as nat && lw <= out_w && hw <= out_w as nat);
+    assert(lh <= out_h && lw <= out_w && hw <= out_w as nat);
     let ll_band = (lw as u32, lh as u32, crate::specs::fast_dwt_region(orig, stride as nat, 0, 0, lw as nat, lh as nat));
     let hl_band = (hw as u32, lh as u32, crate::specs::fast_dwt_region(orig, stride as nat, lw as nat, 0, hw, lh as nat));
-    let lh_band = (lw as u32, hh as u32, crate::specs::fast_dwt_region(orig, stride as nat, 0, lh as nat, lw as nat, hh));
-    let hh_band = (hw as u32, hh as u32, crate::specs::fast_dwt_region(orig, stride as nat, lw as nat, lh as nat, hw, hh));
-    assert((out_w as nat) * (out_h as nat) <= (out_h as nat) * (stride as nat)
-        && (out_w as nat) * (lh as nat) <= (out_w as nat) * (out_h as nat)
-        && (out_w as nat) * hh <= (out_w as nat) * (out_h as nat)) by(nonlinear_arith)
-        requires out_w <= stride, lh <= out_h, hh <= out_h as nat;
+    assert((out_w as nat) * (lh as nat) <= (out_w as nat) * (out_h as nat)) by(nonlinear_arith)
+        requires lh <= out_h;
     assert(crate::specs::part1_transform_area(out_w as u32, lh as u32) == Ok((out_w * lh) as usize));
-    assert(crate::specs::part1_transform_area(out_w as u32, hh as u32) == Ok((out_w * hh) as usize));
     assert forall|row: int| 0 <= row < lh implies {
         let lr = ll_band.2.subrange(row * (lw as int), (row + 1) * (lw as int));
         let hr = hl_band.2.subrange(row * (hw as int), (row + 1) * (hw as int));
@@ -2932,6 +2917,45 @@ proof fn dwt_zero_detail_5_3_horiz_proof(
     }
     crate::specs::fast_dwt_horizontal_prefix_from_rows(ll_band, hl_band, true, false, low_rows, lh as nat);
     assert(low_rows.subrange(0, (out_w * lh) as int) =~= low_rows);
+}
+
+#[verifier::spinoff_prover]
+#[verifier::rlimit(25)]
+proof fn dwt_zero_detail_5_3_horiz_high_proof(
+    orig: Seq<i32>,
+    stride: usize,
+    lw: usize,
+    lh: usize,
+    out_w: usize,
+    out_h: usize,
+    high_rows: Seq<i64>,
+)
+    requires
+        stride > 0,
+        out_w >= 4 && out_h >= 4 && out_w <= stride,
+        out_w <= u32::MAX && out_h <= u32::MAX,
+        (out_h as nat) * (stride as nat) <= orig.len(),
+        (out_w as nat) * (out_h as nat) <= usize::MAX,
+        lw == out_w / 2 + out_w % 2 && lh == out_h / 2 + out_h % 2,
+        high_rows == Seq::new((out_w * (out_h - lh)) as nat, |_i: int| 0i64),
+        crate::specs::fast_dwt_region_zero(orig, stride as nat, 0, lh as nat, lw as nat, (out_h - lh) as nat),
+        crate::specs::fast_dwt_region_zero(orig, stride as nat, lw as nat, lh as nat, (out_w - lw) as nat, (out_h - lh) as nat),
+    ensures ({
+        let hh = out_h - lh;
+        let lh_band = (lw as u32, hh as u32, crate::specs::fast_dwt_region(orig, stride as nat, 0, lh as nat, lw as nat, hh as nat));
+        let hh_band = ((out_w - lw) as u32, hh as u32, crate::specs::fast_dwt_region(orig, stride as nat, lw as nat, lh as nat, (out_w - lw) as nat, hh as nat));
+        crate::specs::part1_transform_area(out_w as u32, hh as u32) == Ok((out_w * hh) as usize)
+            && crate::specs::part1_horizontal_prefix(lh_band, hh_band, true, false, hh as nat) == Ok::<Seq<i64>, crate::DecodeError>(high_rows)
+    }),
+{
+    let hh: nat = (out_h - lh) as nat;
+    let hw: nat = (out_w - lw) as nat;
+    assert(lh <= out_h && hh <= out_h as nat && lw <= out_w && hw <= out_w as nat);
+    let lh_band = (lw as u32, hh as u32, crate::specs::fast_dwt_region(orig, stride as nat, 0, lh as nat, lw as nat, hh));
+    let hh_band = (hw as u32, hh as u32, crate::specs::fast_dwt_region(orig, stride as nat, lw as nat, lh as nat, hw, hh));
+    assert((out_w as nat) * hh <= (out_w as nat) * (out_h as nat)) by(nonlinear_arith)
+        requires hh <= out_h as nat;
+    assert(crate::specs::part1_transform_area(out_w as u32, hh as u32) == Ok((out_w * hh) as usize));
     assert forall|row: int| 0 <= row < hh implies {
         let lr = lh_band.2.subrange(row * (lw as int), (row + 1) * (lw as int));
         let hr = hh_band.2.subrange(row * (hw as int), (row + 1) * (hw as int));
@@ -2972,6 +2996,60 @@ proof fn dwt_zero_detail_5_3_horiz_proof(
     }
     crate::specs::fast_dwt_horizontal_prefix_from_rows(lh_band, hh_band, true, false, high_rows, hh);
     assert(high_rows.subrange(0, (out_w * hh) as int) =~= high_rows);
+}
+
+#[verifier::spinoff_prover]
+proof fn dwt_zero_detail_5_3_horiz_proof(
+    orig: Seq<i32>,
+    final_plane: Seq<i32>,
+    stride: usize,
+    lw: usize,
+    lh: usize,
+    out_w: usize,
+    out_h: usize,
+    low_rows: Seq<i64>,
+    high_rows: Seq<i64>,
+)
+    requires
+        stride > 0,
+        out_w >= 4 && out_h >= 4 && out_w <= stride,
+        out_w <= u32::MAX && out_h <= u32::MAX,
+        (out_h as nat) * (stride as nat) <= orig.len(),
+        final_plane.len() == orig.len(),
+        (out_w as nat) * (out_h as nat) <= usize::MAX,
+        lw == out_w / 2 + out_w % 2 && lh == out_h / 2 + out_h % 2,
+        low_rows == Seq::new((out_w * lh) as nat, |idx: int| {
+            let row = idx / (out_w as int);
+            let col = idx % (out_w as int);
+            final_plane[(2 * row) * (stride as int) + col] as i64
+        }),
+        high_rows == Seq::new((out_w * (out_h - lh)) as nat, |_i: int| 0i64),
+        forall|row: int, c: int| 0 <= row < lh && 0 <= c < lw ==>
+            -MAX_5_3_1D_INPUT <= #[trigger] orig[row * (stride as int) + c] <= MAX_5_3_1D_INPUT,
+        crate::specs::fast_dwt_region_zero(orig, stride as nat, lw as nat, 0, (out_w - lw) as nat, lh as nat),
+        crate::specs::fast_dwt_region_zero(orig, stride as nat, 0, lh as nat, lw as nat, (out_h - lh) as nat),
+        crate::specs::fast_dwt_region_zero(orig, stride as nat, lw as nat, lh as nat, (out_w - lw) as nat, (out_h - lh) as nat),
+        forall|row: int, c: int| 0 <= row < lh && 0 <= c < out_w ==> {
+            let i = c / 2;
+            let a = orig[row * (stride as int) + i];
+            let b = if i + 1 < lw { orig[row * (stride as int) + i + 1] } else { a };
+            #[trigger] final_plane[(2 * row) * (stride as int) + c]
+                == if c % 2 == 0 { a } else { (((a as int) + (b as int)) as i32) >> 1i32 }
+        },
+    ensures ({
+        let hh = out_h - lh;
+        let ll_band = (lw as u32, lh as u32, crate::specs::fast_dwt_region(orig, stride as nat, 0, 0, lw as nat, lh as nat));
+        let hl_band = ((out_w - lw) as u32, lh as u32, crate::specs::fast_dwt_region(orig, stride as nat, lw as nat, 0, (out_w - lw) as nat, lh as nat));
+        let lh_band = (lw as u32, hh as u32, crate::specs::fast_dwt_region(orig, stride as nat, 0, lh as nat, lw as nat, hh as nat));
+        let hh_band = ((out_w - lw) as u32, hh as u32, crate::specs::fast_dwt_region(orig, stride as nat, lw as nat, lh as nat, (out_w - lw) as nat, hh as nat));
+        crate::specs::part1_transform_area(out_w as u32, lh as u32) == Ok((out_w * lh) as usize)
+            && crate::specs::part1_transform_area(out_w as u32, hh as u32) == Ok((out_w * hh) as usize)
+            && crate::specs::part1_horizontal_prefix(ll_band, hl_band, true, false, lh as nat) == Ok::<Seq<i64>, crate::DecodeError>(low_rows)
+            && crate::specs::part1_horizontal_prefix(lh_band, hh_band, true, false, hh as nat) == Ok::<Seq<i64>, crate::DecodeError>(high_rows)
+    }),
+{
+    dwt_zero_detail_5_3_horiz_low_proof(orig, final_plane, stride, lw, lh, out_w, out_h, low_rows);
+    dwt_zero_detail_5_3_horiz_high_proof(orig, stride, lw, lh, out_w, out_h, high_rows);
 }
 
 #[verifier::spinoff_prover]
@@ -3545,6 +3623,7 @@ pub(crate) fn inverse_level_in_place_i32(
     }
     #[cfg(verus_keep_ghost)]
     proof! {
+        hide(crate::specs::part1_inverse_level);
         assert((lw as nat) * (lh as nat) <= (out_w as nat) * (out_h as nat)
             && (hw as nat) * (lh as nat) <= (out_w as nat) * (out_h as nat)
             && (lw as nat) * (hh as nat) <= (out_w as nat) * (out_h as nat)
@@ -3576,7 +3655,18 @@ pub(crate) fn inverse_level_in_place_i32(
         && out_w >= 4
         && out_h >= 4
     {
-        return dwt_zero_detail_5_3_in_place_i32(plane, stride, lw, lh, out_w, out_h);
+        if !dwt_zero_detail_5_3_in_place_i32(plane, stride, lw, lh, out_w, out_h) {
+            return false;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            inverse_level_from_rc_proof(
+                lv,
+                crate::specs::fast_dwt_region(plane@, stride as nat, 0, 0, out_w as nat, out_h as nat),
+                out_w, out_h, false, max_decoded_bytes,
+            );
+        }
+        return true;
     }
 
     // General path: horizontal rows in place, then 64-column vertical strips.
@@ -3703,6 +3793,46 @@ pub(crate) fn inverse_level_in_place_i32(
 
 #[cfg(verus_keep_ghost)]
 verus! {
+proof fn prove_wavelet_sample_count(w: usize, h: usize)
+    requires
+        w > 0 && w <= u32::MAX && h <= u32::MAX && (w as nat) * (h as nat) <= usize::MAX,
+    ensures
+        crate::specs::part1_wavelet_sample_count(w as u32, h as u32, (w * h) as usize),
+{
+    crate::specs::rowwise_index(h as int, 0, w as int);
+    assert((h as int) * (w as int) == (w as int) * (h as int)) by(nonlinear_arith);
+}
+
+#[verifier::spinoff_prover]
+proof fn inverse_level_from_rc_proof(
+    lv: crate::specs::Part1WaveletLevel,
+    out_reg: Seq<i64>,
+    out_w: usize,
+    out_h: usize,
+    irreversible: bool,
+    max_decoded_bytes: u64,
+)
+    requires
+        out_w > 0 && out_h > 0 && out_w <= u32::MAX && out_h <= u32::MAX,
+        (out_w as nat) * (out_h as nat) <= usize::MAX,
+        lv.4 == out_w as u32 && lv.5 == out_h as u32,
+        crate::specs::part1_validate_level(lv) == Ok(()),
+        crate::specs::part1_transform_area(out_w as u32, out_h as u32) == Ok((out_w * out_h) as usize),
+        crate::specs::part1_quantization_budget((out_w as nat) * (out_h as nat), max_decoded_bytes) == Ok(()),
+        crate::specs::part1_level_rows_and_columns(lv, irreversible, (out_w * out_h) as usize)
+            == Ok::<crate::specs::Part1ReconstructedPlane, crate::DecodeError>(
+                (out_w as u32, out_h as u32, if !irreversible { 0u8 } else { 16u8 }, out_reg)
+            ),
+    ensures
+        crate::specs::part1_inverse_level(lv, irreversible, max_decoded_bytes)
+            == Ok::<crate::specs::Part1ReconstructedPlane, crate::DecodeError>(
+                (out_w as u32, out_h as u32, if !irreversible { 0u8 } else { 16u8 }, out_reg)
+            ),
+{
+    hide(crate::specs::part1_level_rows_and_columns);
+    prove_wavelet_sample_count(out_w, out_h);
+}
+
 #[verifier::spinoff_prover]
 proof fn inverse_level_assemble_proof(
     lv: crate::specs::Part1WaveletLevel,
@@ -3749,6 +3879,7 @@ proof fn inverse_level_assemble_proof(
                 (out_w as u32, out_h as u32, if !irreversible { 0u8 } else { 16u8 }, out_reg)
             ),
 {
+    prove_wavelet_sample_count(out_w, out_h);
     assert(crate::specs::part1_level_rows_and_columns(lv, irreversible, (out_w * out_h) as usize)
         == Ok::<crate::specs::Part1ReconstructedPlane, crate::DecodeError>(
             (out_w as u32, out_h as u32, if !irreversible { 0u8 } else { 16u8 }, out_reg)
@@ -3813,11 +3944,7 @@ proof fn inverse_level_all_zero_proof(
         requires lw <= out_w, hw <= out_w, lh <= out_h, hh <= out_h;
     assert(crate::specs::part1_validate_level(lv) == Ok(()));
     assert(crate::specs::part1_transform_area(out_w as u32, out_h as u32) == Ok((out_w * out_h) as usize));
-    let len_u: usize = (out_w * out_h) as usize;
-    assert((len_u as int) == (out_w as int) * (out_h as int));
-    assert((len_u as int) % (out_w as int) == 0 && (len_u as int) / (out_w as int) == out_h as int) by(nonlinear_arith)
-        requires out_w > 0, (len_u as int) == (out_w as int) * (out_h as int);
-    assert(crate::specs::part1_wavelet_sample_count(out_w as u32, out_h as u32, len_u));
+    prove_wavelet_sample_count(out_w, out_h);
     assert forall|i: int| 0 <= i < ll_band.2.len() implies #[trigger] ll_band.2[i] == 0i64 by {
         assert(lw > 0 && lh > 0) by(nonlinear_arith) requires 0 <= i < (lw as int) * (lh as int);
         crate::specs::rowwise_coordinates(i, lw as int, lh as int);
