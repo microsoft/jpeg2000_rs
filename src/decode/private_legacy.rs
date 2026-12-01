@@ -2175,6 +2175,7 @@ fn reconstruct_private_legacy_component(
                 scratch,
                 concat_buf,
                 ht_scratch,
+                fast_scratch,
                 dwt_scratch,
                 limits,
             );
@@ -3174,6 +3175,7 @@ mod tests {
                 let mut scratch = Vec::new();
                 let mut concat_buf = Vec::new();
                 let mut ht_scratch = HtCompactScratch::new();
+                let mut fast_scratch = FastLegacyScratch::new();
                 let mut dwt_scratch = FastDwtScratch::new();
                 let mut mallat_prepared = Vec::new();
                 for (ci, comp) in plan.components.iter().enumerate() {
@@ -3187,6 +3189,7 @@ mod tests {
                             scratch,
                             &mut concat_buf,
                             &mut ht_scratch,
+                            &mut fast_scratch,
                             &mut dwt_scratch,
                             limits,
                         );
