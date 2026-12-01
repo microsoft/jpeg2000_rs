@@ -399,6 +399,13 @@ proof fn mallat_dwt_step_proof(
         bands.len() == 1 + 3 * (output_resolution as nat),
         placed_wb.len() == bands.len(),
         mallat_layout_valid(bands, subbands, coding_style, output_resolution, plan_w, plan_h),
+        crate::specs::part1_direction_for_resolution(
+            crate::codestream::decomposition_selector_view(coding_style).0,
+            crate::codestream::decomposition_selector_view(coding_style).1,
+            res,
+        ) == Ok::<codestream::DecompositionDirection, crate::DecodeError>(
+            codestream::DecompositionDirection::TwoDimensional,
+        ),
         ({
             let d = 1 + 3 * ((res - 1) as int);
             let hl = subbands[d];
@@ -481,7 +488,16 @@ proof fn mallat_dwt_step_proof(
         before_plane, after_plane, stride, bands, placed_wb, subbands,
         coding_style, output_resolution, plan_w, plan_h, res, out_w, out_h,
     );
-    reveal_with_fuel(crate::specs::part2_prepare_fold, 2);
+    crate::proofs::production_impl::production_prepare_kernel_fold_step(
+        (placed_wb[0].0, placed_wb[0].1, placed_wb[0].3, 1usize),
+        placed_wb,
+        subbands,
+        super::prepare_style_view(coding_style),
+        reversible,
+        None,
+        max_decoded_bytes,
+        (res - 1) as nat,
+    );
     reveal(crate::specs::part2_prepare_resolution);
     reveal(crate::specs::part2_kernel_inverse_level);
     let frac = crate::specs::part1_prepare_fraction(reversible);
@@ -1604,6 +1620,11 @@ fn run_mallat_dwt_levels(
         decreases plan.output_resolution + 1 - res,
     ))]
     while res <= plan.output_resolution {
+        let Ok(codestream::DecompositionDirection::TwoDimensional) =
+            coding_style.direction_for_resolution(res)
+        else {
+            return false;
+        };
         let d = 1_usize + 3_usize * usize::from(res - 1);
         let hl = plan.subbands[d];
         let out_w = hl.resolution_width;
@@ -2071,16 +2092,30 @@ fn place_selected_block_mallat(
         );
         assert forall|j: int| 0 <= j < bands.len() && j != sb_i implies
             mallat_working_band(plane@, stride as nat, bands@[j], expected_fraction_bits) == before_wb[j]
+                && mallat_cursor_valid(bands@[j])
                 && mallat_unvisited_zero(plane@, stride as nat, bands@[j])
                 && (!bands@[j].nonzero ==> crate::specs::fast_dwt_region_zero(
                     plane@, stride as nat, bands@[j].x as nat, bands@[j].y as nat, bands@[j].width as nat, bands@[j].height as nat,
                 )) by {
+            let _ = before_bands[j];
             if j < sb_i {
                 assert(mallat_rects_disjoint(before_bands[j], before_bands[sb_i]));
             } else {
                 assert(mallat_rects_disjoint(before_bands[sb_i], before_bands[j]));
             }
             mallat_disjoint_preserve_other(before_plane, plane@, stride as nat, before_bands[sb_i], before_bands[j], plan.width as nat, plan.height as nat);
+        }
+        assert forall|i: int| 0 <= i < bands.len() implies {
+            let b = #[trigger] bands@[i];
+            mallat_cursor_valid(b)
+                && mallat_unvisited_zero(plane@, stride as nat, b)
+                && (!b.nonzero ==> crate::specs::fast_dwt_region_zero(
+                    plane@, stride as nat, b.x as nat, b.y as nat, b.width as nat, b.height as nat,
+                ))
+        } by {
+            if i == sb_i {
+                assert(bands@[i] == band);
+            }
         }
         let after_wb = mallat_working_bands(plane@, stride as nat, bands@, expected_fraction_bits);
         assert(after_wb =~= before_wb.update(sb_i, mallat_working_band(plane@, stride as nat, bands@[sb_i], expected_fraction_bits)));
