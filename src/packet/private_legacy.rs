@@ -47,7 +47,7 @@ pub(crate) struct PrivateLegacyBlock<'data> {
     pub(crate) legacy_work: u64,
     pub(crate) last_byte: u8,
     pub(crate) collapse_safe: bool,
-    pub(crate) safe_prefix_len: usize,
+    pub(crate) safe_prefix_len: u16,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -608,10 +608,13 @@ impl<'data> PrivateLegacyBlock<'data> {
                 let Some(next_len) = self.extra.len().checked_add(2) else {
                     return false;
                 };
+                let Ok(next_len_u16) = u16::try_from(next_len) else {
+                    return false;
+                };
                 if crate::allocation::reserve_additional(&mut self.extra, 1).is_err() {
                     return false;
                 }
-                let prev_len = self.extra.len() + 1;
+                let prev_len_u16 = (self.extra.len() + 1) as u16;
                 let prev_collapse_safe = self.collapse_safe;
                 let prev_safe_prefix_len = self.safe_prefix_len;
                 let prev_clean = if prev_collapse_safe {
@@ -641,11 +644,11 @@ impl<'data> PrivateLegacyBlock<'data> {
                 let (next_collapse_safe, next_safe_prefix_len) = if !prev_collapse_safe {
                     (false, prev_safe_prefix_len)
                 } else if !prev_clean {
-                    (false, 0_usize)
+                    (false, 0_u16)
                 } else if body_clean {
-                    (true, next_len)
+                    (true, next_len_u16)
                 } else {
-                    (false, prev_len)
+                    (false, prev_len_u16)
                 };
                 self.extra.push(PrivateLegacyContribution {
                     zero_bitplanes: contribution.zero_bitplanes,
@@ -678,11 +681,11 @@ impl<'data> PrivateLegacyBlock<'data> {
                         step_base,
                         old(self).last_byte,
                         prev_collapse_safe,
-                        prev_safe_prefix_len,
+                        prev_safe_prefix_len as usize,
                         prev_clean,
                         body_clean,
                         next_collapse_safe,
-                        next_safe_prefix_len,
+                        next_safe_prefix_len as usize,
                         limits,
                     );
                 }

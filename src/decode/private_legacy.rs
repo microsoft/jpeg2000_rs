@@ -1866,6 +1866,7 @@ fn gather_private_legacy_body(block: &PrivateLegacyBlock<'_>, concat_buf: &mut V
                     ).plane
         },
 ))]
+#[inline]
 pub(super) fn decode_private_legacy_block_compact(
     block: &PrivateLegacyBlock<'_>,
     fast_scratch: &mut FastLegacyScratch,
@@ -2094,17 +2095,18 @@ pub(super) fn decode_private_legacy_block_compact(
             let bk = crate::specs::private_legacy_block_prefix_spec(b, k as int);
             assert(bk.contributions[0] == cs[0]);
         }
-        let skip_decode = if k < total_contribs && k <= block.safe_prefix_len && work_half_ok {
-            match samples.checked_mul(u64::from(cum_passes)) {
-                Some(base) => match base.checked_mul(40) {
-                    Some(tw) => tw <= limits.maximum_work_units(),
+        let skip_decode =
+            if k < total_contribs && k <= usize::from(block.safe_prefix_len) && work_half_ok {
+                match samples.checked_mul(u64::from(cum_passes)) {
+                    Some(base) => match base.checked_mul(40) {
+                        Some(tw) => tw <= limits.maximum_work_units(),
+                        None => false,
+                    },
                     None => false,
-                },
-                None => false,
-            }
-        } else {
-            false
-        };
+                }
+            } else {
+                false
+            };
         if skip_decode {
             #[cfg(verus_keep_ghost)]
             proof! {
@@ -3615,7 +3617,8 @@ mod tests {
                 "collapse_safe must be false for {label}"
             );
             assert_eq!(
-                plan.blocks[0].safe_prefix_len, expected_safe_prefix,
+                usize::from(plan.blocks[0].safe_prefix_len),
+                expected_safe_prefix,
                 "unexpected safe_prefix_len for {label}"
             );
 
