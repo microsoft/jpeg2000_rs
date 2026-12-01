@@ -597,15 +597,17 @@ pub(crate) open spec fn private_legacy_block_valid(
                 && body.len() <= byte_limit as nat
                 && body.len() <= input_limit as nat
                 && work <= work_limit as nat
-                && (cs.len() >= 2 ==> {
-                    private_legacy_no_invalid_ff_pair(body)
-                        && 40 * samples * passes <= work_limit as nat
-                        && work_limit <= u64::MAX / 2
-                })
         })
 }
 
-pub(crate) open spec fn private_legacy_block_segment_ok(
+pub(crate) open spec fn private_legacy_block_prefix_spec(
+    b: PrivateLegacyBlockSpec,
+    k: int,
+) -> PrivateLegacyBlockSpec {
+    PrivateLegacyBlockSpec { contributions: b.contributions.take(k), ..b }
+}
+
+pub(crate) open spec fn private_legacy_block_final_segment_ok(
     b: PrivateLegacyBlockSpec,
     pass_limit: u32,
     byte_limit: u64,
@@ -634,6 +636,38 @@ pub(crate) open spec fn private_legacy_block_segment_ok(
             input_limit,
             work_limit,
         ).0.is_ok()
+    }
+}
+
+pub(crate) open spec fn private_legacy_block_prefix_segment_ok(
+    b: PrivateLegacyBlockSpec,
+    k: int,
+    pass_limit: u32,
+    byte_limit: u64,
+    input_limit: u64,
+    work_limit: u64,
+) -> bool {
+    private_legacy_block_final_segment_ok(
+        private_legacy_block_prefix_spec(b, k),
+        pass_limit,
+        byte_limit,
+        input_limit,
+        work_limit,
+    )
+}
+
+pub(crate) open spec fn private_legacy_block_segment_ok(
+    b: PrivateLegacyBlockSpec,
+    pass_limit: u32,
+    byte_limit: u64,
+    input_limit: u64,
+    work_limit: u64,
+) -> bool {
+    if b.contributions.len() == 0 || private_ht_style_ok(b.style) {
+        private_legacy_block_final_segment_ok(b, pass_limit, byte_limit, input_limit, work_limit)
+    } else {
+        forall|k: int| 1 <= k <= b.contributions.len() ==>
+            #[trigger] private_legacy_block_prefix_segment_ok(b, k, pass_limit, byte_limit, input_limit, work_limit)
     }
 }
 
@@ -754,13 +788,48 @@ pub(crate) proof fn private_legacy_block_prefix_valid(
             assert(bn.contributions.take(1).drop_last() =~= Seq::<(Part1CodeBlockContribution, Seq<u8>)>::empty());
             assert(private_legacy_concat_body(bn.contributions.take(1)) =~= bn.contributions[0].1);
         }
-        if n >= 2 {
-            let tail = choose|t: Seq<u8>| private_legacy_concat_body(b.contributions) == private_legacy_concat_body(bn.contributions) + t;
-            private_legacy_no_invalid_ff_pair_prefix(private_legacy_concat_body(bn.contributions), tail);
-            assert(40 * samples * private_legacy_total_passes(bn.contributions) <= 40 * samples * private_legacy_total_passes(b.contributions)) by(nonlinear_arith)
-                requires private_legacy_total_passes(bn.contributions) <= private_legacy_total_passes(b.contributions);
-        }
     }
+}
+
+#[verifier::spinoff_prover]
+pub(crate) proof fn private_legacy_prefix_no_ff_ok(
+    b: PrivateLegacyBlockSpec,
+    safe_prefix_len: nat,
+    k: nat,
+    pass_limit: u32,
+    byte_limit: u64,
+    input_limit: u64,
+    work_limit: u64,
+)
+    requires
+        private_legacy_style_ok(b.style),
+        1 <= k && k <= safe_prefix_len && safe_prefix_len <= b.contributions.len(),
+        private_legacy_block_valid(b, pass_limit, byte_limit, input_limit, work_limit),
+        private_legacy_no_invalid_ff_pair(private_legacy_concat_body(b.contributions.take(safe_prefix_len as int))),
+        40 * ((b.width as nat) * (b.height as nat))
+            * private_legacy_total_passes(b.contributions.take(k as int)) <= work_limit as nat,
+        work_limit <= u64::MAX / 2,
+    ensures
+        private_legacy_block_prefix_segment_ok(b, k as int, pass_limit, byte_limit, input_limit, work_limit),
+{
+    let bp_cs = b.contributions.take(safe_prefix_len as int);
+    let bk = private_legacy_block_prefix_spec(b, k as int);
+    private_legacy_block_prefix_valid(b, k, pass_limit, byte_limit, input_limit, work_limit);
+    assert(bp_cs.take(k as int) =~= bk.contributions);
+    private_legacy_concat_body_prefix(bp_cs, k);
+    let tail = choose|t: Seq<u8>| private_legacy_concat_body(bp_cs) == private_legacy_concat_body(bk.contributions) + t;
+    private_legacy_no_invalid_ff_pair_prefix(private_legacy_concat_body(bk.contributions), tail);
+    let z0 = bk.contributions[0].0.zero_bitplanes;
+    private_legacy_segment_total_no_ff(
+        bk,
+        z0,
+        private_legacy_concat_body(bk.contributions),
+        private_legacy_total_passes(bk.contributions) as u32,
+        pass_limit,
+        byte_limit,
+        input_limit,
+        work_limit,
+    );
 }
 
 #[verifier::spinoff_prover]
@@ -784,27 +853,13 @@ pub(crate) proof fn private_legacy_block_extend_segment_ok(
         assert(b.contributions =~= end_b.contributions);
         assert(b == end_b);
     } else {
-        assert(end_b.contributions.len() >= 2);
-        let n = b.contributions.len();
-        private_legacy_block_prefix_valid(end_b, n, pass_limit, byte_limit, input_limit, work_limit);
-        private_legacy_concat_body_prefix(end_b.contributions, n);
-        let tail = choose|t: Seq<u8>| private_legacy_concat_body(end_b.contributions) == private_legacy_concat_body(b.contributions) + t;
-        private_legacy_no_invalid_ff_pair_prefix(private_legacy_concat_body(b.contributions), tail);
-        let samples = (b.width as nat) * (b.height as nat);
-        assert(40 * samples * private_legacy_total_passes(b.contributions) <= work_limit as nat) by(nonlinear_arith)
-            requires private_legacy_total_passes(b.contributions) <= private_legacy_total_passes(end_b.contributions),
-                40 * samples * private_legacy_total_passes(end_b.contributions) <= work_limit as nat;
-        let z0 = b.contributions[0].0.zero_bitplanes;
-        private_legacy_segment_total_no_ff(
-            b,
-            z0,
-            private_legacy_concat_body(b.contributions),
-            private_legacy_total_passes(b.contributions) as u32,
-            pass_limit,
-            byte_limit,
-            input_limit,
-            work_limit,
-        );
+        assert(!private_ht_style_ok(end_b.style));
+        assert forall|k: int| 1 <= k <= b.contributions.len() implies
+            #[trigger] private_legacy_block_prefix_segment_ok(b, k, pass_limit, byte_limit, input_limit, work_limit) by {
+            assert(private_legacy_block_prefix_segment_ok(end_b, k, pass_limit, byte_limit, input_limit, work_limit));
+            assert(b.contributions.take(k) =~= end_b.contributions.take(k));
+            assert(private_legacy_block_prefix_spec(b, k) == private_legacy_block_prefix_spec(end_b, k));
+        }
     }
 }
 
@@ -1207,6 +1262,9 @@ proof fn private_legacy_block_characterize_single(
             == 3 * ((b.significant_bitplanes - z0) as nat) - 2);
     }
     assert(part1_legacy_contribution_work(samples, passes, body.len() as u64, 0, work_limit) == Ok::<u64, crate::DecodeError>(work));
+    assert(private_legacy_block_prefix_segment_ok(b, 1, pass_limit, byte_limit, input_limit, work_limit));
+    assert(cs.take(1) =~= cs);
+    assert(private_legacy_block_prefix_spec(b, 1) == b);
     let s1 = Tier1DecoderState { legacy_decode_work: work, ..init_z };
     private_legacy_segment_work_indep(init_z, work, body, passes, pass_limit, byte_limit, input_limit, work_limit);
     let seg0 = part1_legacy_segment(init_z, body, passes, pass_limit, byte_limit, input_limit, work_limit);
@@ -1331,6 +1389,9 @@ proof fn private_legacy_block_characterize_step(
     let seg_frame = part1_legacy_append(prev_snap, c_body, passes);
     assert(seg_frame.input =~= body);
     assert(seg_frame == Tier1LegacyFrame { input: body, passes, ..part1_legacy_snapshot(init_z) });
+    assert(private_legacy_block_prefix_segment_ok(b, cs.len() as int, pass_limit, byte_limit, input_limit, work_limit));
+    assert(cs.take(cs.len() as int) =~= cs);
+    assert(private_legacy_block_prefix_spec(b, cs.len() as int) == b);
     let s1 = Tier1DecoderState { legacy_decode_work: work, ..init_z };
     assert(part1_legacy_restore(Tier1DecoderState { legacy_segment: None, ..s_adm }, seg_frame) == s1);
     private_legacy_segment_work_indep(init_z, work, body, passes, pass_limit, byte_limit, input_limit, work_limit);
