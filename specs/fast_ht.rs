@@ -4328,4 +4328,189 @@ pub proof fn lemma_raw_metadata_pair_combine(
     assert(seq![ctx0, ctx1][0] == ctx0 && seq![ctx0, ctx1][1] == ctx1);
 }
 
+// ============================================================================
+// Direct-to-i32-Mallat-plane HT cleanup sample fusion lemmas
+// ============================================================================
+
+pub open spec fn ht_direct_max_mag(step: i64, reversible: bool) -> u64 {
+    if reversible {
+        134_217_728u64
+    } else if step <= 0 {
+        0xffff_ffffu64
+    } else {
+        let q = 134_217_729int / (step as int);
+        if q == 0 {
+            0u64
+        } else {
+            ((q - 1) / 2) as u64
+        }
+    }
+}
+
+pub open spec fn ht_direct_sample_i32(mag: u64, raw: u64, step: i64, reversible: bool) -> i32 {
+    let abs_val: i32 = if reversible {
+        mag as i32
+    } else {
+        ((((2i64 * (mag as i64) + 1i64) * step) as i64) >> 1i64) as i32
+    };
+    if (raw & 1u64) != 0u64 { (-abs_val) as i32 } else { abs_val }
+}
+
+pub(crate) open spec fn ht_direct_cell_matches(
+    v: i32,
+    coeff: Tier1RawCoefficient,
+    step: i64,
+    reversible: bool,
+) -> bool {
+    let mv = part2_narrow_magnitude(coeff);
+    mv.is_some()
+        && mv.get_Some_0() <= part2_fused_maximum(step, reversible)
+        && (v as i64) == part2_fused_sample(coeff, 0u8, step, reversible)
+}
+
+#[verifier::spinoff_prover]
+pub(crate) proof fn ht_direct_empty_matches_fused(step: i64, reversible: bool)
+    requires
+        step >= 0,
+        reversible ==> step == 1,
+    ensures ({
+        let w = 0x0000_003f_0000_0000u64;
+        let c = compact_coefficient(w);
+        c == tier1_empty_coefficient()
+            && part2_narrow_magnitude(c) == Some(0u64)
+            && part1_maxshift_restore(0u64, 0u8) == 0u64
+            && 0u64 <= part2_fused_maximum(step, reversible)
+            && part2_fused_sample(c, 0u8, step, reversible) == 0i64
+    }),
+{
+    let w = 0x0000_003f_0000_0000u64;
+    assert(
+        (w & 0xffff_ffffu64) == 0u64
+            && ((w >> 32u64) & 63u64) == 63u64
+            && (w & (1u64 << 38u64)) == 0u64
+            && (w & (1u64 << 39u64)) == 0u64
+            && (w & (1u64 << 40u64)) == 0u64
+    ) by (bit_vector)
+        requires w == 0x0000_003f_0000_0000u64;
+    assert(compact_coefficient(w).limbs =~= tier1_empty_coefficient().limbs);
+    let c = compact_coefficient(w);
+    assert(!c.significant);
+    assert(part2_narrow_magnitude(c) == Some(0u64));
+    assert((1u64 << 0u8) == 1u64) by (bit_vector);
+    assert(part1_maxshift_restore(0u64, 0u8) == 0u64);
+    if !reversible && step > 0 {
+        vstd::arithmetic::div_mod::lemma_div_by_self(step as int);
+        vstd::arithmetic::div_mod::lemma_div_is_ordered(step as int, i64::MAX as int, step as int);
+    }
+    assert(0u64 <= part2_fused_maximum(step, reversible));
+    assert(part2_fused_sample(c, 0u8, step, reversible) == 0i64);
+}
+
+#[verifier::spinoff_prover]
+pub(crate) proof fn ht_direct_sample_matches_fused(mag: u64, raw: u64, step: i64, reversible: bool)
+    requires
+        step >= 0,
+        reversible ==> step == 1,
+        1 <= mag <= ht_direct_max_mag(step, reversible),
+    ensures ({
+        let w = mag | 0x0000_007f_0000_0000u64 | ((raw & 1u64) << 39u64);
+        let c = compact_coefficient(w);
+        let prod: int = (2 * (mag as int) + 1) * (step as int);
+        let sample = ht_direct_sample_i32(mag, raw, step, reversible);
+        mag <= 0xffff_ffffu64
+            && mag <= i64::MAX as u64
+            && (!reversible ==> (
+                0 <= 2 * (mag as int) + 1 <= i64::MAX
+                && 0 <= prod <= i64::MAX
+                && 0 <= (prod as i64) >> 1i64 <= 67_108_864i64
+            ))
+            && part2_narrow_magnitude(c) == Some(mag)
+            && part1_maxshift_restore(mag, 0u8) == mag
+            && mag <= part2_fused_maximum(step, reversible)
+            && (sample as i64) == part2_fused_sample(c, 0u8, step, reversible)
+            && ((!reversible && step == 0) ==> sample == 0i32)
+            && -(if reversible { 134_217_728i32 } else { 67_108_864i32 }) <= sample
+            && sample <= (if reversible { 134_217_728i32 } else { 67_108_864i32 })
+    }),
+{
+    if !reversible && step > 0 {
+        let q = 134_217_729int / (step as int);
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(134_217_729int, step as int);
+        vstd::arithmetic::div_mod::lemma_mod_bound(134_217_729int, step as int);
+        vstd::arithmetic::div_mod::lemma_div_is_ordered(134_217_729int, i64::MAX as int, step as int);
+        assert(q * (step as int) == (step as int) * q) by (nonlinear_arith);
+        assert(q <= 134_217_729int) by (nonlinear_arith)
+            requires step >= 1, q >= 0, q * (step as int) <= 134_217_729int;
+        assert(q >= 3) by (nonlinear_arith)
+            requires 1 <= mag, q != 0, mag as int <= (q - 1) / 2;
+        assert(2 * (mag as int) + 1 <= q) by (nonlinear_arith)
+            requires mag as int <= (q - 1) / 2;
+        assert((2 * (mag as int) + 1) * (step as int) <= q * (step as int)) by (nonlinear_arith)
+            requires 2 * (mag as int) + 1 <= q, step >= 1;
+        assert(mag <= 67_108_864u64) by (nonlinear_arith)
+            requires 2 * (mag as int) + 1 <= q, q <= 134_217_729int;
+        let q_max = (i64::MAX as int) / (step as int);
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(i64::MAX as int, step as int);
+        vstd::arithmetic::div_mod::lemma_mod_bound(i64::MAX as int, step as int);
+        assert(q_max * (step as int) == (step as int) * q_max) by (nonlinear_arith);
+        assert(3 <= q_max && q_max <= i64::MAX as int) by (nonlinear_arith)
+            requires step >= 1, q >= 3, q <= q_max, q_max * (step as int) <= i64::MAX as int;
+        assert(mag as int <= (q_max - 1) / 2 && 0 <= (q_max - 1) / 2 <= i64::MAX as int) by (nonlinear_arith)
+            requires 1 <= mag, mag as int <= (q - 1) / 2, 3 <= q, q <= q_max, q_max <= i64::MAX as int;
+        assert(part2_fused_maximum(step, false) == ((q_max - 1) / 2) as u64);
+        assert(mag <= part2_fused_maximum(step, false));
+    }
+
+    let neg = (raw & 1u64) != 0u64;
+    let w = mag | 0x0000_007f_0000_0000u64 | ((raw & 1u64) << 39u64);
+    assert(
+        (w & 0xffff_ffffu64) == mag
+            && ((w >> 32u64) & 63u64) == 63u64
+            && (w & (1u64 << 38u64)) != 0u64
+            && ((w & (1u64 << 39u64)) != 0u64) == neg
+            && (w & (1u64 << 40u64)) == 0u64
+            && (mag >> 0u8) == mag
+            && (1u64 << 0u8) == 1u64
+    ) by (bit_vector)
+        requires
+            mag <= 0xffff_ffffu64,
+            neg == ((raw & 1u64) != 0u64),
+            w == (mag | 0x0000_007f_0000_0000u64 | ((raw & 1u64) << 39u64));
+    let c = compact_coefficient(w);
+    assert(c.significant && c.negative == neg && c.legacy_bitplane.is_none());
+    assert(c.limbs.len() == 6 && c.limbs[0] == mag);
+    assert forall|i: int| 1 <= i < 6 implies #[trigger] c.limbs[i] == 0u64 by {}
+    assert(part2_narrow_magnitude(c) == Some(mag));
+    assert(part1_maxshift_restore(mag, 0u8) == mag);
+
+    if reversible {
+        assert(mag <= 134_217_728u64);
+        let abs_val = mag as i32;
+        let sample = if neg { (-abs_val) as i32 } else { abs_val };
+        assert((sample as i64) == (if neg { -(mag as int) } else { mag as int }) as i64);
+        assert(part2_fused_sample(c, 0u8, step, true) == (sample as i64));
+    } else if step == 0 {
+        let prod_i64: i64 = ((2i64 * (mag as i64) + 1i64) * 0i64) as i64;
+        assert(prod_i64 == 0i64);
+        assert((0i64 >> 1i64) == 0i64) by (bit_vector);
+        assert(ht_direct_sample_i32(mag, raw, 0i64, false) == 0i32);
+        assert((2 * (mag as int) + 1) * 0int / 2 == 0int);
+        assert(part2_fused_sample(c, 0u8, 0i64, false) == 0i64);
+    } else {
+        let prod_i64: i64 = ((2i64 * (mag as i64) + 1i64) * step) as i64;
+        assert(0 <= prod_i64 <= 134_217_729i64);
+        assert((prod_i64 >> 1i64) == prod_i64 / 2i64) by (bit_vector)
+            requires 0i64 <= prod_i64 <= 134_217_729i64;
+        let scaled_i64: i64 = prod_i64 >> 1i64;
+        assert(0i64 <= scaled_i64 <= 67_108_864i64);
+        let abs_val = scaled_i64 as i32;
+        let sample = if neg { (-abs_val) as i32 } else { abs_val };
+        assert((sample as i64) == (if neg { -(scaled_i64 as int) } else { scaled_i64 as int }) as i64);
+        let signed_coeff: i64 = (if neg { -(mag as int) } else { mag as int }) as i64;
+        assert(signed_coeff != 0i64);
+        assert((if signed_coeff < 0 { -(signed_coeff as int) } else { signed_coeff as int }) == mag as int);
+        assert(part2_fused_sample(c, 0u8, step, false) == (sample as i64));
+    }
+}
+
 } // verus!
