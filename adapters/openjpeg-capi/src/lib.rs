@@ -1,9 +1,14 @@
 use jpeg2000_decoder::{
     COOPERATIVE_DEADLINES_ENABLED, ChannelType, DecodeError, DecodeOptions, DecodeSelection,
-    MalformedKind, TypedImage, TypedSamples, codestream, jp2,
+    DecodedImageOutput, MalformedKind, TypedSamples, codestream, jp2,
 };
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const PREFIX_PLANES: usize = 4;
+
+static LIVE_OWNED_PLANES: AtomicUsize = AtomicUsize::new(0);
+static OWNED_PLANES: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
 
 #[repr(C)]
 pub struct Header {
@@ -225,7 +230,7 @@ pub unsafe extern "C" fn jpeg2000_compat_decode_v3(
     indexed: bool,
     strict: bool,
     reduce: u8,
-) -> *mut TypedImage {
+) -> *mut DecodedImageOutput {
     let Some(bytes) = (unsafe { input(data, len) }) else {
         return std::ptr::null_mut();
     };
@@ -253,21 +258,30 @@ pub unsafe extern "C" fn jpeg2000_compat_decode_v3(
         file.codestream(0).and_then(|stream| {
             let stream = stream.data();
             if !recovered {
-                jpeg2000_decoder::decode_codestream_selected(stream, &options, &selection)
+                jpeg2000_decoder::decode_codestream_selected_compact(stream, &options, &selection)
             } else {
-                jpeg2000_decoder::decode_pdf_compatible(stream, &options, &selection)
-                    .map(|decoded| decoded.image)
+                jpeg2000_decoder::decode_pdf_compatible_compact(stream, &options, &selection)
             }
         })
     } else if !strict {
-        jpeg2000_decoder::decode_pdf_compatible(bytes, &options, &selection)
-            .map(|decoded| decoded.image)
+        jpeg2000_decoder::decode_pdf_compatible_compact(bytes, &options, &selection)
     } else if boxed {
-        jpeg2000_decoder::decode_jp2_selected(bytes, &options, &selection)
+        jpeg2000_decoder::decode_jp2_selected_compact(bytes, &options, &selection)
     } else {
-        jpeg2000_decoder::decode_codestream_selected(bytes, &options, &selection)
+        jpeg2000_decoder::decode_codestream_selected_compact(bytes, &options, &selection)
     };
     result.map_or(std::ptr::null_mut(), |image| Box::into_raw(Box::new(image)))
+}
+
+fn plane_alpha(definitions: &[jpeg2000_decoder::ChannelDefinition]) -> u32 {
+    definitions
+        .iter()
+        .find_map(|definition| match definition.channel_type() {
+            ChannelType::Opacity => Some(1),
+            ChannelType::PremultipliedOpacity => Some(2),
+            _ => None,
+        })
+        .unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]
@@ -275,42 +289,54 @@ pub unsafe extern "C" fn jpeg2000_compat_decode_v3(
 /// `image` must be a live result of `jpeg2000_compat_decode_v3`; `plane` must be
 /// a valid, exclusive output reference.
 pub unsafe extern "C" fn jpeg2000_compat_plane_v3(
-    image: &TypedImage,
+    image: &DecodedImageOutput,
     index: u32,
     plane: &mut Plane,
 ) -> bool {
     let Ok(index) = u16::try_from(index) else {
         return false;
     };
-    let Ok(c) = image.component(index) else {
-        return false;
-    };
-    let info = c.info();
-    *plane = Plane {
-        width: c.width(),
-        height: c.height(),
-        precision: info.precision.into(),
-        signed: info.signed.into(),
-        dx: info.x_subsampling.into(),
-        dy: info.y_subsampling.into(),
-        alpha: c
-            .channel_definitions()
-            .iter()
-            .find_map(|definition| match definition.channel_type() {
-                ChannelType::Opacity => Some(1),
-                ChannelType::PremultipliedOpacity => Some(2),
-                _ => None,
-            })
-            .unwrap_or(0),
-    };
-    true
+    match image {
+        DecodedImageOutput::Compact(compact) => {
+            let Ok(c) = compact.component(index) else {
+                return false;
+            };
+            let info = c.info();
+            *plane = Plane {
+                width: c.width(),
+                height: c.height(),
+                precision: info.precision.into(),
+                signed: info.signed.into(),
+                dx: info.x_subsampling.into(),
+                dy: info.y_subsampling.into(),
+                alpha: plane_alpha(c.channel_definitions()),
+            };
+            true
+        }
+        DecodedImageOutput::Wide(wide) => {
+            let Ok(c) = wide.component(index) else {
+                return false;
+            };
+            let info = c.info();
+            *plane = Plane {
+                width: c.width(),
+                height: c.height(),
+                precision: info.precision.into(),
+                signed: info.signed.into(),
+                dx: info.x_subsampling.into(),
+                dy: info.y_subsampling.into(),
+                alpha: plane_alpha(c.channel_definitions()),
+            };
+            true
+        }
+    }
 }
 
 #[unsafe(no_mangle)]
 /// # Safety
 /// `image` must be a live result of `jpeg2000_compat_decode_v3`.
-pub unsafe extern "C" fn jpeg2000_compat_component_count_v3(image: &TypedImage) -> usize {
-    image.components().len()
+pub unsafe extern "C" fn jpeg2000_compat_component_count_v3(image: &DecodedImageOutput) -> usize {
+    image.component_count()
 }
 
 #[unsafe(no_mangle)]
@@ -318,7 +344,7 @@ pub unsafe extern "C" fn jpeg2000_compat_component_count_v3(image: &TypedImage) 
 /// `image` must be a live decoded image and `plane` a valid reference. `dest`
 /// must point to `len` writable `i32` values, disjoint from the image and plane.
 pub unsafe extern "C" fn jpeg2000_compat_copy_plane_v3(
-    image: &TypedImage,
+    image: &DecodedImageOutput,
     index: u32,
     dest: *mut i32,
     len: usize,
@@ -327,42 +353,137 @@ pub unsafe extern "C" fn jpeg2000_compat_copy_plane_v3(
     let Ok(index) = u16::try_from(index) else {
         return false;
     };
-    let Ok(c) = image.component(index) else {
+    if dest.is_null() {
         return false;
+    }
+    match image {
+        DecodedImageOutput::Compact(compact) => {
+            let Ok(c) = compact.component(index) else {
+                return false;
+            };
+            if c.width() != plane.width
+                || c.height() != plane.height
+                || u32::from(c.info().precision) != plane.precision
+                || u32::from(c.info().signed) != plane.signed
+                || len != c.samples().len()
+            {
+                return false;
+            }
+            // The C adapter allocates exactly len samples for this call.
+            let out = unsafe { std::slice::from_raw_parts_mut(dest, len) };
+            out.copy_from_slice(c.samples());
+            true
+        }
+        DecodedImageOutput::Wide(wide) => {
+            let Ok(c) = wide.component(index) else {
+                return false;
+            };
+            if c.width() != plane.width
+                || c.height() != plane.height
+                || u32::from(c.info().precision) != plane.precision
+                || u32::from(c.info().signed) != plane.signed
+            {
+                return false;
+            }
+            let sample_count = match c.samples() {
+                TypedSamples::Signed(s) => s.len(),
+                TypedSamples::Unsigned(s) => s.len(),
+            };
+            if len != sample_count {
+                return false;
+            }
+            // The C adapter allocates exactly len samples for this call.
+            let out = unsafe { std::slice::from_raw_parts_mut(dest, len) };
+            match c.samples() {
+                TypedSamples::Signed(s) => out
+                    .iter_mut()
+                    .zip(s)
+                    .all(|(dst, &src)| i32::try_from(src).map(|v| *dst = v).is_ok()),
+                TypedSamples::Unsigned(s) => out
+                    .iter_mut()
+                    .zip(s)
+                    .all(|(dst, &src)| i32::try_from(src).map(|v| *dst = v).is_ok()),
+            }
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+/// # Safety
+/// `image` must be a live, exclusively accessed result of `jpeg2000_compat_decode_v3`,
+/// and `plane` must be a valid reference. A non-null returned pointer must be
+/// released via `jpeg2000_compat_free_plane_v3`.
+pub unsafe extern "C" fn jpeg2000_compat_take_plane_v3(
+    image: &mut DecodedImageOutput,
+    index: u32,
+    len: usize,
+    plane: &Plane,
+) -> *mut i32 {
+    let Ok(index) = u16::try_from(index) else {
+        return std::ptr::null_mut();
+    };
+    let DecodedImageOutput::Compact(compact) = image else {
+        return std::ptr::null_mut();
+    };
+    let Some(c) = compact.component_mut(index) else {
+        return std::ptr::null_mut();
     };
     if c.width() != plane.width
         || c.height() != plane.height
         || u32::from(c.info().precision) != plane.precision
         || u32::from(c.info().signed) != plane.signed
+        || len == 0
+        || len != c.samples().len()
     {
+        return std::ptr::null_mut();
+    }
+    let samples = c.take_samples();
+    let boxed: Box<[i32]> = samples.into_boxed_slice();
+    let slice_len = boxed.len();
+    let ptr = Box::into_raw(boxed) as *mut i32;
+    let mut guard = OWNED_PLANES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.push((ptr as usize, slice_len));
+    LIVE_OWNED_PLANES.fetch_add(1, Ordering::Release);
+    ptr
+}
+
+#[unsafe(no_mangle)]
+/// # Safety
+/// `ptr` may be null, a live pointer previously returned by
+/// `jpeg2000_compat_take_plane_v3`, or a foreign pointer (in which case this
+/// returns `false` without dereferencing it).
+pub unsafe extern "C" fn jpeg2000_compat_free_plane_v3(ptr: *mut i32) -> bool {
+    if ptr.is_null() || LIVE_OWNED_PLANES.load(Ordering::Acquire) == 0 {
         return false;
     }
-    let signed = match c.samples() {
-        TypedSamples::Signed(s) => s.len(),
-        TypedSamples::Unsigned(s) => s.len(),
+    let addr = ptr as usize;
+    let entry = {
+        let mut guard = OWNED_PLANES
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(pos) = guard.iter().position(|&(p, _)| p == addr) {
+            let (_, len) = guard.swap_remove(pos);
+            LIVE_OWNED_PLANES.fetch_sub(1, Ordering::AcqRel);
+            Some(len)
+        } else {
+            None
+        }
     };
-    if dest.is_null() || len != signed {
+    let Some(len) = entry else {
         return false;
-    }
-    // The C adapter allocates exactly len samples for this call.
-    let out = unsafe { std::slice::from_raw_parts_mut(dest, len) };
-    match c.samples() {
-        TypedSamples::Signed(s) => out
-            .iter_mut()
-            .zip(s)
-            .all(|(dst, &src)| i32::try_from(src).map(|v| *dst = v).is_ok()),
-        TypedSamples::Unsigned(s) => out
-            .iter_mut()
-            .zip(s)
-            .all(|(dst, &src)| i32::try_from(src).map(|v| *dst = v).is_ok()),
-    }
+    };
+    let slice_ptr = std::ptr::slice_from_raw_parts_mut(ptr, len);
+    drop(unsafe { Box::from_raw(slice_ptr) });
+    true
 }
 
 #[unsafe(no_mangle)]
 /// # Safety
 /// `image` must be null or an unconsumed result of `jpeg2000_compat_decode_v3`,
 /// with no outstanding references.
-pub unsafe extern "C" fn jpeg2000_compat_destroy_v3(image: *mut TypedImage) {
+pub unsafe extern "C" fn jpeg2000_compat_destroy_v3(image: *mut DecodedImageOutput) {
     if !image.is_null() {
         drop(unsafe { Box::from_raw(image) });
     }
@@ -550,6 +671,93 @@ mod tests {
                 strict.is_null(),
                 "strict decode must reject multi-stream JPX for indexed={indexed}"
             );
+        }
+    }
+
+    #[test]
+    fn take_plane_hands_off_owned_i32_and_free_plane_is_safe_on_double_and_foreign() {
+        let data = jp2_with_brands(b"jp2 ", &[b"jp2 "], 1);
+        let core = jpeg2000_decoder::decode_jp2_selected(
+            &data,
+            &DecodeOptions::default(),
+            &DecodeSelection::default(),
+        )
+        .unwrap();
+        let expected: Vec<i32> = match core.components()[0].samples() {
+            TypedSamples::Unsigned(s) => s.iter().map(|&v| v as i32).collect(),
+            TypedSamples::Signed(s) => s.iter().map(|&v| v as i32).collect(),
+        };
+
+        let decoded =
+            unsafe { jpeg2000_compat_decode_v3(data.as_ptr(), data.len(), true, false, false, 0) };
+        assert!(!decoded.is_null());
+        unsafe {
+            assert!((*decoded).is_compact(), "1x1 JP2 should use compact output");
+            let mut plane = Plane::default();
+            assert!(jpeg2000_compat_plane_v3(&*decoded, 0, &mut plane));
+            let len = (plane.width as usize) * (plane.height as usize);
+            assert_eq!(len, expected.len());
+
+            // Copy path works before taking.
+            let mut copied = vec![0_i32; len];
+            assert!(jpeg2000_compat_copy_plane_v3(
+                &*decoded,
+                0,
+                copied.as_mut_ptr(),
+                len,
+                &plane
+            ));
+            assert_eq!(copied, expected);
+
+            // Take plane transfers ownership without copying.
+            let ptr = jpeg2000_compat_take_plane_v3(&mut *decoded, 0, len, &plane);
+            assert!(!ptr.is_null());
+            assert_eq!(std::slice::from_raw_parts(ptr, len), expected.as_slice());
+
+            // Taking the same plane twice returns null cleanly.
+            assert!(jpeg2000_compat_take_plane_v3(&mut *decoded, 0, len, &plane).is_null());
+
+            // Non-owned pointer and null pointer return false without dereferencing.
+            assert!(!jpeg2000_compat_free_plane_v3(std::ptr::null_mut()));
+            let mut local = [42_i32; 4];
+            assert!(!jpeg2000_compat_free_plane_v3(local.as_mut_ptr()));
+
+            // Owned pointer frees cleanly once; double-free returns false.
+            assert!(jpeg2000_compat_free_plane_v3(ptr));
+            assert!(!jpeg2000_compat_free_plane_v3(ptr));
+
+            jpeg2000_compat_destroy_v3(decoded);
+        }
+    }
+
+    #[test]
+    fn take_plane_returns_null_for_wide_output_and_copy_plane_succeeds() {
+        let data = jp2_with_brands(b"jp2 ", &[b"jp2 "], 1);
+        let wide = jpeg2000_decoder::decode_jp2_selected(
+            &data,
+            &DecodeOptions::default(),
+            &DecodeSelection::default(),
+        )
+        .unwrap();
+        let expected: Vec<i32> = match wide.components()[0].samples() {
+            TypedSamples::Unsigned(s) => s.iter().map(|&v| v as i32).collect(),
+            TypedSamples::Signed(s) => s.iter().map(|&v| v as i32).collect(),
+        };
+        let mut output = DecodedImageOutput::Wide(wide);
+        let mut plane = Plane::default();
+        unsafe {
+            assert!(jpeg2000_compat_plane_v3(&output, 0, &mut plane));
+            let len = (plane.width as usize) * (plane.height as usize);
+            assert!(jpeg2000_compat_take_plane_v3(&mut output, 0, len, &plane).is_null());
+            let mut buf = vec![0_i32; len];
+            assert!(jpeg2000_compat_copy_plane_v3(
+                &output,
+                0,
+                buf.as_mut_ptr(),
+                len,
+                &plane
+            ));
+            assert_eq!(buf, expected);
         }
     }
 }

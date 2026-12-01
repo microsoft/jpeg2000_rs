@@ -288,6 +288,11 @@ pub use color_compatible::decode_jp2_color_compatible;
 #[cfg_attr(verus_keep_ghost, verifier::verify)]
 mod color_profile;
 #[cfg_attr(verus_keep_ghost, verifier::verify)]
+mod compact;
+pub use compact::{
+    decode_codestream_selected_compact, decode_jp2_selected_compact, decode_pdf_compatible_compact,
+};
+#[cfg_attr(verus_keep_ghost, verifier::verify)]
 mod pdf_compat;
 #[cfg_attr(verus_keep_ghost, verifier::verify)]
 mod pdf_dimensions;
