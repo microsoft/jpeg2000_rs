@@ -3623,7 +3623,6 @@ pub(crate) fn inverse_level_in_place_i32(
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        hide(crate::specs::part1_inverse_level);
         assert((lw as nat) * (lh as nat) <= (out_w as nat) * (out_h as nat)
             && (hw as nat) * (lh as nat) <= (out_w as nat) * (out_h as nat)
             && (lw as nat) * (hh as nat) <= (out_w as nat) * (out_h as nat)
