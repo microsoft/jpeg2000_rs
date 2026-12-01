@@ -13,8 +13,8 @@ use crate::packet::{
     private_legacy_slot_decoders,
 };
 use crate::tier1::{
-    HtCompactScratch, Tier1BlockCoding, decode_compact_ht_cleanup_scratch,
-    decode_compact_legacy_scratch,
+    FastLegacyScratch, HtCompactScratch, Tier1BlockCoding, decode_compact_ht_cleanup_scratch,
+    decode_compact_legacy_with_fast_scratch,
 };
 use crate::transform::{
     FastDwtScratch, MAX_5_3_1D_INPUT, MAX_9_7_1D_INPUT, inverse_level_in_place_i32,
@@ -1917,6 +1917,7 @@ fn decode_and_place_band_mallat(
     mut scratch: Vec<u64>,
     concat_buf: &mut Vec<u8>,
     ht_scratch: &mut HtCompactScratch,
+    fast_scratch: &mut FastLegacyScratch,
     limits: &ResourceLimits,
 ) -> (bool, Vec<u64>) {
     #[cfg(verus_keep_ghost)]
@@ -2023,7 +2024,7 @@ fn decode_and_place_band_mallat(
                     }
                     concat_buf.as_slice()
                 };
-                let (ok, next_scratch) = decode_compact_legacy_scratch(
+                let (ok, next_scratch) = decode_compact_legacy_with_fast_scratch(
                     block.width,
                     block.height,
                     eff_bp,
@@ -2034,6 +2035,7 @@ fn decode_and_place_band_mallat(
                     block.style,
                     body,
                     block.total_passes,
+                    fast_scratch,
                     scratch,
                     limits,
                 );
@@ -2145,6 +2147,7 @@ fn place_selected_block_mallat(
     scratch: Vec<u64>,
     concat_buf: &mut Vec<u8>,
     ht_scratch: &mut HtCompactScratch,
+    fast_scratch: &mut FastLegacyScratch,
     limits: &ResourceLimits,
 ) -> (bool, Vec<u64>) {
     #[cfg(verus_keep_ghost)]
@@ -2181,6 +2184,7 @@ fn place_selected_block_mallat(
         scratch,
         concat_buf,
         ht_scratch,
+        fast_scratch,
         limits,
     );
     if !ok {
@@ -2265,6 +2269,7 @@ fn decode_discarded_block_mallat(
     mut scratch: Vec<u64>,
     concat_buf: &mut Vec<u8>,
     ht_scratch: &mut HtCompactScratch,
+    fast_scratch: &mut FastLegacyScratch,
     limits: &ResourceLimits,
 ) -> (bool, Vec<u64>) {
     #[cfg(verus_keep_ghost)]
@@ -2317,7 +2322,7 @@ fn decode_discarded_block_mallat(
                 }
                 concat_buf.as_slice()
             };
-            let (ok, next_scratch) = decode_compact_legacy_scratch(
+            let (ok, next_scratch) = decode_compact_legacy_with_fast_scratch(
                 block.width,
                 block.height,
                 eff_bp,
@@ -2328,6 +2333,7 @@ fn decode_discarded_block_mallat(
                 block.style,
                 body,
                 block.total_passes,
+                fast_scratch,
                 scratch,
                 limits,
             );
@@ -2423,6 +2429,7 @@ fn place_one_private_legacy_block_mallat(
     scratch: Vec<u64>,
     concat_buf: &mut Vec<u8>,
     ht_scratch: &mut HtCompactScratch,
+    fast_scratch: &mut FastLegacyScratch,
     limits: &ResourceLimits,
 ) -> (bool, Vec<u64>) {
     if placement.subband_index < bands.len() {
@@ -2440,13 +2447,20 @@ fn place_one_private_legacy_block_mallat(
             scratch,
             concat_buf,
             ht_scratch,
+            fast_scratch,
             limits,
         )
     } else {
         let prec = &precincts[placement.precinct_index];
         let block_idx = prec.block_base + placement.decoder_index;
         let (ok, scratch) = decode_discarded_block_mallat(
-            blocks, block_idx, scratch, concat_buf, ht_scratch, limits,
+            blocks,
+            block_idx,
+            scratch,
+            concat_buf,
+            ht_scratch,
+            fast_scratch,
+            limits,
         );
         if !ok {
             return (false, scratch);
@@ -2506,6 +2520,7 @@ pub(super) fn reconstruct_private_legacy_component_mallat(
     mut scratch: Vec<u64>,
     concat_buf: &mut Vec<u8>,
     ht_scratch: &mut HtCompactScratch,
+    fast_scratch: &mut FastLegacyScratch,
     dwt_scratch: &mut FastDwtScratch,
     limits: &ResourceLimits,
 ) -> (Option<PreparedTileComponent>, Vec<u64>) {
@@ -2634,6 +2649,7 @@ pub(super) fn reconstruct_private_legacy_component_mallat(
             scratch,
             concat_buf,
             ht_scratch,
+            fast_scratch,
             limits,
         );
         scratch = next_scratch;
