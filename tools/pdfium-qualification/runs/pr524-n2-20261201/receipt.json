@@ -1,19 +1,33 @@
 {
-  "phase": "functional-only",
+  "phase": "complete",
   "source_results": {
     "Base": {
       "source": "40981861842eef9df13611885e19c2651522da81",
       "functional_gate": "PASS",
       "differences": 0,
       "represented_outcomes": 7563,
-      "actual_processes": 7563
+      "actual_processes": 7563,
+      "performance": {
+        "cases": 65,
+        "rust_median_rows_over_5_percent": 0,
+        "rust_p90_rows_over_5_percent": 0,
+        "unchanged_cpp_median_rows_over_5_percent": 0,
+        "unchanged_cpp_p90_rows_over_5_percent": 0
+      }
     },
     "PR524": {
       "source": "aafd7b7f66d3123c2eb5c063ea64cf34dac3cafc",
       "functional_gate": "PASS",
       "differences": 0,
       "represented_outcomes": 7563,
-      "actual_processes": 5042
+      "actual_processes": 5042,
+      "performance": {
+        "cases": 65,
+        "rust_median_rows_over_5_percent": 0,
+        "rust_p90_rows_over_5_percent": 9,
+        "unchanged_cpp_median_rows_over_5_percent": 1,
+        "unchanged_cpp_p90_rows_over_5_percent": 7
+      }
     }
   },
   "image_requests_per_source": 310,
@@ -31,12 +45,14 @@
     "original_llvm24": true,
     "compiler_flags": "actual O3/native/ThinLTO/linkO3, same-revision C/Rust halves and identical shim/FFI core archives"
   },
-  "performance": "pending",
+  "performance": "completed, all adverse rows retained for owner review",
   "performance_note": "Original65-workload selection,3 rounds,7 image/5 PDF timed reps,3 warmups,CPU2; source and backend orders rotate. Base block shared across heads; comparisons correlated/descriptive, not independent confirmatory CIs.",
   "rss_note": "Original consumer protocol captures elapsed p50/p90 and a2GiB data cap; no new per-process RSS attribution is fabricated.",
   "merge_authorization": false,
   "runtime_modified": false,
   "replacement_gate": false,
+  "timed_processes": 1170,
+  "source_case_rounds": 390,
   "files": {
     "Base/build-audit.json": "01fc7a8034ad3afa6fa8fafbd4267333f6865a0cf0663b3b5676a15e78ce7999",
     "Base/diagnostic-parity.json": "013fe0bcbff8aa336e896128f0622ec2bd347cb67044b8992c095cd357ab560f",
@@ -59,7 +75,11 @@
     "environment.json": "86f37da113cded4f0ab38f1ebe94588ff70b7d46b4dd8ba762ad9c2c0e02cb2b",
     "input-verification.json": "42089708d1242cd946ed8e0276eda315876a3306834fd5021330ece651e4808f",
     "native-tests.json": "623c5edc0a3465e1754f2ee4eefe53124d87dd2dc8ccd9bf0312a384c6532099",
+    "per-case.tsv": "97bf6c7f1254f1ff55bb262cf2c7b9a099dd872f235bb959aee5524924ac9057",
+    "performance-summary.json": "584a94cf280793156218f9ca934fdc36668a93ec1fd4d58144b36ca881d96e23",
+    "performance.json": "5e08201b7fdf5d3031b301241d02bb27900d294099826ab7efbafd94f0e305ec",
     "sources.json": "92e45994b47301441e2abe42fca6fd0f0927f64e035117334baa3d404bb97759",
     "targeted-tests.json": "370fffddfaceaf91a29bfbf91afdbdd43faee879a56bab650f5aa71dff19ac55"
-  }
+  },
+  "artifact_projection_note": "TSV line endings normalized to LF; all numeric/output fields unchanged."
 }
