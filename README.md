@@ -1,37 +1,44 @@
 # jpeg2000-decoder
 
-A resource-bounded JPEG 2000 decoder written in Rust, with Verus specifications
-and proofs attached to the production implementation.
+A resource-bounded, formally verified JPEG 2000 decoder written in 100% safe
+Rust (`#![forbid(unsafe_code)]`, zero default external dependencies, MSRV
+`1.88.0`), with Verus specifications and proofs attached directly to the
+production implementation.
 
 The Cargo package is `jpeg2000-decoder`; Rust code imports it as
-`jpeg2000_decoder`. The repository remains
+`jpeg2000_decoder`. The repository is
 [`microsoft/jpeg2000_rs`](https://github.com/microsoft/jpeg2000_rs).
-Experimental maintenance [version 0.1.1](https://crates.io/crates/jpeg2000-decoder/0.1.1)
-is published. This branch is **unpublished 0.3 development**; the experimental
-0.2 release line is maintained separately on `release/0.2`. The PDF recovery,
-centered-output, deadline, MQ and buffered incremental APIs are not part of the
-bounded 0.1.1 maintenance release. Registry publication remains disabled here;
-every release requires separate exact-candidate authorization and qualification.
+This `main` branch is the **pre-release `0.3.0` line**, validated for
+bit-exact functional parity and competitive single-threaded performance
+against OpenJPEG2 across legacy Part 1, multi-layer, reduced-resolution,
+palette, lenient PDF, and HTJ2K workloads. Earlier maintenance
+[version 0.1.1](https://crates.io/crates/jpeg2000-decoder/0.1.1) and the
+`release/0.2` branch are maintained separately (the PDF recovery, compact
+`i32` output, centered-output, deadline, MQ, and buffered incremental APIs are
+not part of `0.1.1`). Registry publication remains disabled here (`publish =
+false`); every release requires separate exact-candidate authorization and
+qualification.
 
 The library decodes raw codestreams and JP2/JPH containers, provides explicit
 JPX codestream and frame selection, and supports bounded JPIP databin
-reconstruction. It returns typed sample planes without discarding component
-precision, signedness, origins, or subsampling.
+reconstruction. It returns typed sample planes (or compact `i32` planes via
+`CompactImage`) without discarding component precision, signedness, origins,
+or subsampling.
 
 JPH component decoding accepts an omitted `colr` box when `UnkC=1`, without
 guessing a colour space. Its header reports `ColorMethod::Unspecified`; explicit
 colour conversion returns `UnsupportedColorConversion::UnspecifiedColorSpace`.
-These development API variants must be handled by exhaustive colour-method
-matches. Ordinary JP2/JPX header parsing still requires colour metadata.
+Callers matching on `ColorMethod` should handle `ColorMethod::Unspecified`
+exhaustively. Ordinary JP2/JPX header parsing still requires colour metadata.
 
 JP2 decoding displays the first codestream and ignores the contents of later
 codestream boxes. Container framing and resource limits still apply to every
 box. The explicit `jp2::parse_and_inspect` API inspects every codestream instead;
 JPX selection and JPH singleton policies are unchanged.
 
-This is experimental software, not a certified JPEG 2000 implementation.
-Official conformance testing and broader independent validation are required
-before making a standards-conformance claim.
+This library is not a certified JPEG 2000 implementation; official ISO/IEC
+conformance testing and broader independent validation remain required before
+making a standards-conformance claim.
 
 ## Build
 
@@ -43,28 +50,38 @@ cargo test --all-targets --locked
 ```
 
 Ordinary decoder builds support Rust 1.88.0 and newer. CI checks this minimum
-with `cargo +1.88.0`; the development toolchain remains pinned separately in
-[rust-toolchain.toml](rust-toolchain.toml).
+with `cargo +1.88.0`; the verification/development toolchain remains pinned
+separately in [rust-toolchain.toml](rust-toolchain.toml).
 The default decoder build has no external Cargo dependencies and forbids unsafe
 code. The optional `verus` feature enables the pinned verification library;
 it does not install or run the verifier. That feature is outside the runtime
 minimum-version guarantee and uses its own toolchain.
 See the [Cargo-Verus instructions](PROOFS.md#reproduce-verification).
-Package publication from the development branch is disabled.
+Package publication from `main` remains disabled until release authorization.
 
-## Use with the image crate
+## Workspace adapters
 
-The experimental [`jpeg2000-image` companion](adapters/image/README.md)
-implements `image::ImageDecoder` and opt-in `ImageReader` hooks. It provides
-normalized U16 grayscale/RGB output, straight whole-image alpha, and explicit
-color policy for raw codestreams. Its narrower supported profile, input caps,
-memory-accounting limitations and unsupported cases are documented separately.
+### Use with the `image` crate
 
-It is a separate workspace package, not a decoder feature or part of the
-decoder's verification claim. Root Cargo commands still select only the
-decoder by default; build the adapter with `cargo test -p jpeg2000-image --locked`.
-The companion keeps publication disabled and does not replace the standalone
-packaged-decoder consumer gate.
+The [`jpeg2000-image` companion](adapters/image/README.md) implements
+`image::ImageDecoder` and opt-in `ImageReader` hooks. It provides normalized
+U16 grayscale/RGB output, straight whole-image alpha, and explicit color policy
+for raw codestreams. Its narrower supported profile, input caps,
+memory-accounting limitations, and unsupported cases are documented separately.
+
+### OpenJPEG C-API compatibility adapter
+
+The [`jpeg2000-openjpeg-compat` adapter](adapters/openjpeg-capi/README.md)
+provides a source-compatible OpenJPEG 2.5.4 decode subset (`shim.c` + Rust
+static library) with zero-copy `i32` plane handoff (`take_plane` / `free_plane`)
+and opt-in lenient PDF recovery.
+
+Both adapters are separate workspace packages, not decoder features or part of
+the core decoder's Verus verification claim. Root Cargo commands select only
+the core decoder by default; build and test the adapters with
+`cargo test -p jpeg2000-image --locked` and
+`cargo test -p jpeg2000-openjpeg-compat --locked`. Both keep publication
+disabled and do not replace the standalone packaged-decoder consumer gate.
 
 ## Decode a JP2 image
 
@@ -419,6 +436,42 @@ Regions use absolute, half-open SIZ image-reference-grid coordinates. Discarding
 resolution levels selects native wavelet resolution, not a resize of a fully
 decoded image. A selection must fit the input's actual origin and geometry.
 
+## Compact `i32` output
+
+For standard precision (`<= 30`-bit unsigned or `<= 31`-bit signed) consumers
+that want to avoid `Vec<u64>` sample widening and extra plane copies, use
+`decode_codestream_selected_compact`, `decode_jp2_selected_compact`, or
+`decode_pdf_compatible_compact`. Each returns [`DecodedImageOutput`]:
+`Compact(CompactImage)` when the verified compact `i32` pipeline applies
+(including single- and multi-tile streams, fused 8-bit RCT/ICT, palettes, and
+lenient PDF recovery) and `Wide(TypedImage)` otherwise, with bit-exact
+equivalence to the wide APIs.
+
+```no_run
+use jpeg2000_decoder::{
+    DecodeOptions, DecodeSelection, DecodedImageOutput, decode_jp2_selected_compact,
+};
+
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+let input = std::fs::read("image.jp2")?;
+match decode_jp2_selected_compact(
+    &input,
+    &DecodeOptions::default(),
+    &DecodeSelection::default(),
+)? {
+    DecodedImageOutput::Compact(image) => {
+        for component in image.components() {
+            println!("compact i32 component: {} samples", component.samples().len());
+        }
+    }
+    DecodedImageOutput::Wide(image) => {
+        println!("wide fallback: {} components", image.components().len());
+    }
+}
+# Ok(())
+# }
+```
+
 ## Keep reconstruction headroom
 
 ```no_run
@@ -454,11 +507,14 @@ not extra decoded pixels. Consumers choose interpolation policy, widen operands
 to `i128` before weighting, retain fractions, then round centered values once
 (half away from zero), level-shift unsigned output and clamp to precision.
 
-There is no reconstructed selection/container/recovery API in this increment.
-Palette/channel mapping and color conversion are not applied or implied.
-Reconstructed recovery output remains future work (#296/W19).
-Recoverable allocation is still incomplete (#287); this API does not claim that
-every allocation failure returns an error.
+Strict JP2 container, tile/region/resolution selection, and bounded raw
+missing-EOC counterparts (`decode_jp2_reconstructed`,
+`decode_codestream_reconstructed_selected`,
+`decode_jp2_reconstructed_selected`, and
+`decode_codestream_reconstructed_recover_missing_eoc`) are provided alongside
+`decode_codestream_reconstructed`. Palette/channel mapping, color conversion,
+and general damaged-input recovery are intentionally not applied to centered
+reconstructed output.
 
 ## Resource limits and errors
 
@@ -518,6 +574,8 @@ provided. See [supported profiles and limitations](SUPPORTED.md) for details.
   | Palette, channel and selected-color output | [output.rs](src/decode/output.rs) |
   | Region, tile and resolution selection | [selection.rs](src/decode/selection.rs) |
   | Code-block/subband decoding and prepared-image API | [code_blocks.rs](src/decode/code_blocks.rs) |
+  | Verified compact `i32` output and fused 8-bit RCT/ICT | [compact.rs](src/decode/compact.rs) |
+  | Verified single-pass tile, multi-layer, and Mallat `i32` paths | [private_legacy.rs](src/decode/private_legacy.rs), [private_legacy_mallat.rs](src/decode/private_legacy_mallat.rs) |
   | Checked indexing and coordinate arithmetic | [arithmetic.rs](src/decode/arithmetic.rs) |
 
   Contracts and loop invariants remain attached to those executing bodies.
@@ -529,9 +587,9 @@ provided. See [supported profiles and limitations](SUPPORTED.md) for details.
   |---|---|
   | [codestream.rs](src/codestream.rs) | [Marker parsing, geometry and profile admission](src/codestream/) |
   | [packet.rs](src/packet.rs) | [Headers, tag trees, progression and retained bodies](src/packet/) |
-  | [tier1.rs](src/tier1.rs) | [Legacy passes, HT streams, cleanup and refinement](src/tier1/) |
-  | [image.rs](src/image.rs) | [Typed layouts, component transforms and image composition](src/image/) |
-  | [transform.rs](src/transform.rs) | [Quantization, wavelets and arbitrary kernels](src/transform/) |
+  | [tier1.rs](src/tier1.rs) | [Legacy passes, packed/hybrid MQ (`fast_legacy`), HT cleanup (`fast_ht`) and refinement](src/tier1/) |
+  | [image.rs](src/image.rs) | [Typed & compact `i32` layouts, component transforms and image composition](src/image/) |
+  | [transform.rs](src/transform.rs) | [Quantization, strip/Q16 wavelets (`fast_dwt`) and arbitrary kernels](src/transform/) |
   | [color.rs](src/color.rs) | [Channel admission, conversion and crop](src/color/) |
   | [jp2.rs](src/jp2.rs), [jpx.rs](src/jpx.rs), [jpip.rs](src/jpip.rs) | [JP2 boxes](src/jp2/), [JPX layers and frames](src/jpx/), [JPIP messages and databins](src/jpip/) |
   | [refinement.rs](src/refinement.rs) | [Executable model-linked helpers](src/refinement/), not a second decoder |

@@ -1,20 +1,23 @@
 # OpenJPEG decode compatibility adapter
 
-Experimental source-compatible subset of OpenJPEG 2.5.4. This package is
-unpublished and is not a binary or system-wide replacement for `libopenjp2`.
-Build `jpeg2000-openjpeg-compat` as a Rust static library, then compile
-`shim.c` against the consumer's matching `openjpeg.h` and link both into the
-consumer. Do not link the adapter and OpenJPEG into the same program.
+Source-compatible subset of OpenJPEG 2.5.4. This package is unpublished and is
+not a binary or system-wide replacement for `libopenjp2`. Build
+`jpeg2000-openjpeg-compat` as a Rust static library, then compile `shim.c`
+against the consumer's matching `openjpeg.h` and link both into the consumer.
+Do not link the adapter and OpenJPEG into the same program.
 
 The adapter supports full-image J2K and single-codestream JP2 decoding
 over synchronous read callbacks, including resolution reduction. It buffers
 the declared stream length (up to 16 MiB); it does not call seek or skip
-callbacks. Decoded planes use C allocations and are released with
-`opj_image_data_free` or `opj_image_destroy`. Rust-owned images stay internal.
-The adapter admits up to 32 million reference-grid samples across components
-and sets the decoder's decoded-bytes limit to 256 MiB. The exported decoded
-planes are also limited to 32 million samples in total, including palette
-expansion.
+callbacks. When the core decoder returns a compact `i32` image, decoded planes
+transfer ownership directly from Rust without an extra C-side copy
+(`jpeg2000_compat_take_plane_v3`) and are released through
+`opj_image_data_free` or `opj_image_destroy` (`jpeg2000_compat_free_plane_v3`);
+wide-output fallbacks copy into C allocations released by the same OpenJPEG
+free paths. The adapter admits up to 32 million reference-grid samples across
+components and sets the decoder's decoded-bytes limit to 256 MiB. The exported
+decoded planes are also limited to 32 million samples in total, including
+palette expansion.
 Information and warning callbacks are accepted but not invoked; decoder
 errors are reported through the error callback.
 
@@ -35,11 +38,12 @@ is performed by the adapter.
 
 Encoding, partial areas, individual tile extraction and quality-layer selection
 are not supported. Native sample export remains limited to 31-bit precision and
-values representable by `int32_t`. Output uses a separate C sample allocation,
-so peak memory is not expected to match the direct Rust API. Build the Rust
-library and `shim.c` together; their private bridge layout is not a stable ABI.
-The updated bridge symbols use a `_v3` suffix so mismatched older C/Rust
-halves fail to link rather than interpreting incompatible layouts.
+values representable by `int32_t`. Wide-output fallback paths allocate a
+separate C sample buffer, while compact `i32` planes transfer zero-copy via the
+`_v3` plane handoff. Build the Rust library and `shim.c` together; their private
+bridge layout is not a stable ABI. The updated bridge symbols use a `_v3` suffix
+so mismatched older C/Rust halves fail to link rather than interpreting
+incompatible layouts.
 
 Within one header call, a successful inspection can also return up to four
 leading component descriptors from the same immutable input and default

@@ -23,8 +23,8 @@ dependency feature unification; it does not report an active deadline scope.
 Enabling deadlines without installing an active scope retains ordinary decoder
 results. The feature supplies no arbitrary global timeout or cross-thread token.
 See [the API](src/deadline.rs) and [observations](validation/VALIDATION.md#cooperative-deadline-profile).
-Additional infallible allocations under #287 and uninstrumented/native/host
-intervals remain limitations; checkpoint counts are not a hard wall-clock bound.
+Uninstrumented/native/host intervals remain limitations; checkpoint counts are
+not a hard wall-clock bound.
 
 ## Conformance claim and evidence matrix
 
@@ -117,10 +117,11 @@ length, preflight and copy report. Admission requires either an open-ended
 part or a positively sized, count-one final part whose declared boundary is
 exactly EOF; ordinary validation still checks data.
 Both use one strict decode, without retries;
-NLT and genuine reconstruction errors remain errors. No additional recovery,
-container, selection or color policy is added. Full #296 scope remains open.
-Allocation-error propagation remains incomplete
-under #287, including shared paths reached by this API.
+NLT and genuine reconstruction errors remain errors. No additional recovery or
+color policy is added; strict JP2 container and tile/region/resolution
+selection counterparts (`decode_jp2_reconstructed`,
+`decode_codestream_reconstructed_selected`,
+`decode_jp2_reconstructed_selected`) are provided separately.
 Selected color conversion preserves the full-image sampling phase at the
 requested native DWT resolution, including regions starting between component
 samples. It may decode bounded left/top context from neighboring tiles before
