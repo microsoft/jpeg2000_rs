@@ -448,7 +448,7 @@ const COMPACT_NEG: u64 = 1 << 39;
     ensures Some(result) == crate::specs::part2_narrow_magnitude(crate::specs::compact_coefficient(value)),
 ))]
 #[inline]
-fn compact_words_magnitude(value: u64) -> u64 {
+pub(in crate::decode) fn compact_words_magnitude(value: u64) -> u64 {
     if value & COMPACT_SIG == 0 {
         return 0;
     }
@@ -489,7 +489,7 @@ fn compact_words_magnitude(value: u64) -> u64 {
         && crate::specs::compact_coefficient(value).negative),
 ))]
 #[inline]
-fn compact_words_negative(value: u64) -> bool {
+pub(in crate::decode) fn compact_words_negative(value: u64) -> bool {
     (value & COMPACT_SIG != 0) && (value & COMPACT_NEG != 0)
 }
 

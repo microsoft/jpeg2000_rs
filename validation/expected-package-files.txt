@@ -123,6 +123,8 @@ specs/container_reconstruction.rs
 specs/decoder_input.rs
 specs/esrgb.rs
 specs/esrgb_image.rs
+specs/fast_dwt.rs
+specs/fast_ht.rs
 specs/fast_legacy.rs
 specs/fused_reconstruction.rs
 specs/fused_reconstruction_equivalence.rs
@@ -290,6 +292,7 @@ src/decode/pdf_trailers.rs
 src/decode/planning.rs
 src/decode/private_ht.rs
 src/decode/private_legacy.rs
+src/decode/private_legacy_mallat.rs
 src/decode/proof_support.rs
 src/decode/raw_typed_result_tests.rs
 src/decode/reconstruction/fused.rs
@@ -411,6 +414,7 @@ src/refinement.rs
 src/tier1/coding.rs
 src/tier1/compact_legacy.rs
 src/tier1/contributions.rs
+src/tier1/fast_ht.rs
 src/tier1/fast_legacy.rs
 src/tier1/ht_checkpoint.rs
 src/tier1/ht_cleanup.rs
@@ -432,6 +436,7 @@ src/tier1_ht_tables.rs
 src/transform/arbitrary.rs
 src/transform/arithmetic.rs
 src/transform/coefficients.rs
+src/transform/fast_dwt.rs
 src/transform/geometry.rs
 src/transform/levels.rs
 src/transform/output.rs
