@@ -1419,7 +1419,7 @@ fn strip_lift_9_7(
 
 #[cfg(verus_keep_ghost)]
 verus! {
-open spec fn strip_gathered(
+spec fn strip_gathered(
     plane: Seq<i32>,
     stride: nat,
     y_off: nat,
