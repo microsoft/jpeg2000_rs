@@ -12,6 +12,7 @@ use crate::transform::SignedMagnitude;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verifier::verify)]
 #[path = "tier1_ht_tables.rs"]
 mod ht_vlc_tables;
 
@@ -570,6 +571,8 @@ pub(crate) use contributions::tier1_configured_decoder_with_checkpoint;
 #[cfg(any(test, verus_keep_ghost))]
 pub(crate) use contributions::tier1_decoder_from_dimensions;
 #[cfg_attr(verus_keep_ghost, verifier::verify)]
+mod fast_ht;
+#[cfg_attr(verus_keep_ghost, verifier::verify)]
 mod ht_cleanup;
 pub use ht_cleanup::complete_ht_kappa;
 #[cfg_attr(verus_keep_ghost, verifier::verify)]
@@ -597,7 +600,12 @@ mod ht_refinement_readers;
 mod ht_segments;
 pub use ht_segments::parse_ht_block_segments;
 mod compact_legacy;
+#[allow(unused_imports)]
 pub(crate) use compact_legacy::decode_compact_legacy_scratch;
+pub(crate) use compact_legacy::decode_compact_legacy_with_fast_scratch;
+pub(crate) use fast_legacy::FastLegacyScratch;
+#[cfg_attr(verus_keep_ghost, verifier::verify)]
+mod fast_legacy;
 pub(crate) use ht_cleanup::{HtCompactScratch, decode_compact_ht_cleanup_scratch};
 #[cfg_attr(verus_keep_ghost, verifier::verify)]
 mod legacy_passes;

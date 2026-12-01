@@ -1762,6 +1762,18 @@ pub(crate) fn decode_compact_ht_cleanup_scratch(
     scratch: &mut HtCompactScratch,
     limits: &ResourceLimits,
 ) -> bool {
+    if super::fast_ht::decode_fast_ht_cleanup_words(
+        width,
+        height,
+        significant_bitplanes,
+        zero_bitplanes,
+        ht_magnitude_bound,
+        body,
+        &mut scratch.words,
+        limits,
+    ) {
+        return true;
+    }
     let eff_bp = significant_bitplanes - zero_bitplanes;
     let bound_raw = u32::from(zero_bitplanes) + 2_u32;
     let cap_limit = u32::from(ht_magnitude_bound) + 1_u32;

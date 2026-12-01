@@ -28,8 +28,8 @@ use crate::packet::{
     private_legacy_specs_contiguous, private_legacy_specs_match_executions,
 };
 use crate::tier1::{
-    HtCompactScratch, Tier1BlockCoding, Tier1CodingStyle, decode_compact_ht_cleanup_scratch,
-    decode_compact_legacy_scratch,
+    FastLegacyScratch, HtCompactScratch, Tier1BlockCoding, Tier1CodingStyle,
+    decode_compact_ht_cleanup_scratch, decode_compact_legacy_with_fast_scratch,
 };
 use crate::transform::FastDwtScratch;
 #[cfg(verus_keep_ghost)]
@@ -1934,6 +1934,7 @@ fn place_private_legacy_block(
     mut scratch: Vec<u64>,
     concat_buf: &mut Vec<u8>,
     ht_scratch: &mut HtCompactScratch,
+    fast_scratch: &mut FastLegacyScratch,
     limits: &ResourceLimits,
 ) -> (bool, Vec<u64>) {
     #[cfg(verus_keep_ghost)]
@@ -2029,7 +2030,7 @@ fn place_private_legacy_block(
                         }
                         concat_buf.as_slice()
                     };
-                    let (ok, next_scratch) = decode_compact_legacy_scratch(
+                    let (ok, next_scratch) = decode_compact_legacy_with_fast_scratch(
                         block.width,
                         block.height,
                         eff_bp,
@@ -2040,6 +2041,7 @@ fn place_private_legacy_block(
                         block.style,
                         body,
                         block.total_passes,
+                        fast_scratch,
                         scratch,
                         limits,
                     );
@@ -2129,7 +2131,7 @@ fn place_private_legacy_block(
                 }
                 concat_buf.as_slice()
             };
-            let (ok, next_scratch) = decode_compact_legacy_scratch(
+            let (ok, next_scratch) = decode_compact_legacy_with_fast_scratch(
                 block.width,
                 block.height,
                 eff_bp,
@@ -2140,6 +2142,7 @@ fn place_private_legacy_block(
                 block.style,
                 body,
                 block.total_passes,
+                fast_scratch,
                 scratch,
                 limits,
             );
@@ -2205,6 +2208,7 @@ fn reconstruct_private_legacy_component(
     mut scratch: Vec<u64>,
     concat_buf: &mut Vec<u8>,
     ht_scratch: &mut HtCompactScratch,
+    fast_scratch: &mut FastLegacyScratch,
     dwt_scratch: &mut FastDwtScratch,
     limits: &ResourceLimits,
 ) -> (Option<PreparedTileComponent>, Vec<u64>) {
@@ -2219,6 +2223,7 @@ fn reconstruct_private_legacy_component(
                 scratch,
                 concat_buf,
                 ht_scratch,
+                fast_scratch,
                 dwt_scratch,
                 limits,
             );
@@ -2324,6 +2329,7 @@ fn reconstruct_private_legacy_component(
             scratch,
             concat_buf,
             ht_scratch,
+            fast_scratch,
             limits,
         );
         scratch = next_scratch;
@@ -2492,6 +2498,7 @@ fn reconstruct_private_legacy_tile_components(
     let mut scratch: Vec<u64> = Vec::new();
     let mut concat_buf: Vec<u8> = Vec::new();
     let mut ht_scratch = HtCompactScratch::new();
+    let mut fast_scratch = FastLegacyScratch::new();
     let mut dwt_scratch = FastDwtScratch::new();
     let mut comp_idx = 0_usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -2544,6 +2551,7 @@ fn reconstruct_private_legacy_tile_components(
             scratch,
             &mut concat_buf,
             &mut ht_scratch,
+            &mut fast_scratch,
             &mut dwt_scratch,
             limits,
         );
@@ -3262,7 +3270,7 @@ pub(super) fn try_decode_tile_i32<'data>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tier1::{SubbandOrientation, Tier1CodeBlockDecoder};
+    use crate::tier1::{SubbandOrientation, Tier1CodeBlockDecoder, decode_compact_legacy_scratch};
 
     #[test]
     fn scratch_compact_legacy_matches_wide_decoder_and_reuses_buffer() {
@@ -3712,6 +3720,7 @@ mod tests {
                 let mut scratch = Vec::new();
                 let mut concat_buf = Vec::new();
                 let mut ht_scratch = HtCompactScratch::new();
+                let mut fast_scratch = FastLegacyScratch::new();
                 let mut dwt_scratch = FastDwtScratch::new();
                 let mut mallat_prepared = Vec::new();
                 for (ci, comp) in plan.components.iter().enumerate() {
@@ -3725,6 +3734,7 @@ mod tests {
                             scratch,
                             &mut concat_buf,
                             &mut ht_scratch,
+                            &mut fast_scratch,
                             &mut dwt_scratch,
                             limits,
                         );

@@ -33,7 +33,7 @@ const DIRECTIONS: [(i32, i32); 8] = [
     (1, 1),
 ];
 
-const ZERO_NORMAL: [u8; 256] = [
+pub(super) const ZERO_NORMAL: [u8; 256] = [
     0, 1, 3, 3, 1, 2, 3, 3, 5, 6, 7, 7, 6, 6, 7, 7, 5, 6, 7, 7, 6, 6, 7, 7, 8, 8, 8, 8, 8, 8, 8, 8,
     1, 2, 3, 3, 2, 2, 3, 3, 6, 6, 7, 7, 6, 6, 7, 7, 6, 6, 7, 7, 6, 6, 7, 7, 8, 8, 8, 8, 8, 8, 8, 8,
     3, 3, 4, 4, 3, 3, 4, 4, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8, 8, 8,
@@ -43,7 +43,7 @@ const ZERO_NORMAL: [u8; 256] = [
     3, 3, 4, 4, 3, 3, 4, 4, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8, 8, 8,
     3, 3, 4, 4, 3, 3, 4, 4, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8, 8, 8,
 ];
-const ZERO_HL: [u8; 256] = [
+pub(super) const ZERO_HL: [u8; 256] = [
     0, 1, 5, 6, 1, 2, 6, 6, 3, 3, 7, 7, 3, 3, 7, 7, 3, 3, 7, 7, 3, 3, 7, 7, 4, 4, 7, 7, 4, 4, 7, 7,
     1, 2, 6, 6, 2, 2, 6, 6, 3, 3, 7, 7, 3, 3, 7, 7, 3, 3, 7, 7, 3, 3, 7, 7, 4, 4, 7, 7, 4, 4, 7, 7,
     5, 6, 8, 8, 6, 6, 8, 8, 7, 7, 8, 8, 7, 7, 8, 8, 7, 7, 8, 8, 7, 7, 8, 8, 7, 7, 8, 8, 7, 7, 8, 8,
@@ -53,7 +53,7 @@ const ZERO_HL: [u8; 256] = [
     6, 6, 8, 8, 6, 6, 8, 8, 7, 7, 8, 8, 7, 7, 8, 8, 7, 7, 8, 8, 7, 7, 8, 8, 7, 7, 8, 8, 7, 7, 8, 8,
     6, 6, 8, 8, 6, 6, 8, 8, 7, 7, 8, 8, 7, 7, 8, 8, 7, 7, 8, 8, 7, 7, 8, 8, 7, 7, 8, 8, 7, 7, 8, 8,
 ];
-const ZERO_HH: [u8; 256] = [
+pub(super) const ZERO_HH: [u8; 256] = [
     0, 3, 1, 4, 3, 6, 4, 7, 1, 4, 2, 5, 4, 7, 5, 7, 1, 4, 2, 5, 4, 7, 5, 7, 2, 5, 2, 5, 5, 7, 5, 7,
     3, 6, 4, 7, 6, 8, 7, 8, 4, 7, 5, 7, 7, 8, 7, 8, 4, 7, 5, 7, 7, 8, 7, 8, 5, 7, 5, 7, 7, 8, 7, 8,
     1, 4, 2, 5, 4, 7, 5, 7, 2, 5, 2, 5, 5, 7, 5, 7, 2, 5, 2, 5, 5, 7, 5, 7, 2, 5, 2, 5, 5, 7, 5, 7,
@@ -63,7 +63,7 @@ const ZERO_HH: [u8; 256] = [
     4, 7, 5, 7, 7, 8, 7, 8, 5, 7, 5, 7, 7, 8, 7, 8, 5, 7, 5, 7, 7, 8, 7, 8, 5, 7, 5, 7, 7, 8, 7, 8,
     7, 8, 7, 8, 8, 8, 8, 8, 7, 8, 7, 8, 8, 8, 8, 8, 7, 8, 7, 8, 8, 8, 8, 8, 7, 8, 7, 8, 8, 8, 8, 8,
 ];
-const SIGN_TABLE: [u8; 256] = [
+pub(super) const SIGN_TABLE: [u8; 256] = [
     18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 20, 21, 20, 21, 20, 21, 20, 21,
     20, 21, 20, 21, 20, 21, 20, 21, 24, 24, 25, 25, 24, 24, 25, 25, 24, 24, 25, 25, 24, 24, 25, 25,
     26, 22, 23, 27, 26, 22, 23, 27, 26, 22, 23, 27, 26, 22, 23, 27, 24, 24, 24, 24, 25, 25, 25, 25,
@@ -104,7 +104,7 @@ verus! {
         ) by (bit_vector);
     }
 
-    spec fn zero_lut_spec(sig: u8, orientation: SubbandOrientation) -> u8 {
+    pub(super) open spec fn zero_lut_spec(sig: u8, orientation: SubbandOrientation) -> u8 {
         crate::specs::part1_legacy_zero_context(
             crate::specs::compact_flag_summary(sig, 0), orientation)
     }
@@ -145,7 +145,7 @@ verus! {
         assert(sig == 192u8 || sig == 193u8 || sig == 194u8 || sig == 195u8 || sig == 196u8 || sig == 197u8 || sig == 198u8 || sig == 199u8 || sig == 200u8 || sig == 201u8 || sig == 202u8 || sig == 203u8 || sig == 204u8 || sig == 205u8 || sig == 206u8 || sig == 207u8 || sig == 208u8 || sig == 209u8 || sig == 210u8 || sig == 211u8 || sig == 212u8 || sig == 213u8 || sig == 214u8 || sig == 215u8 || sig == 216u8 || sig == 217u8 || sig == 218u8 || sig == 219u8 || sig == 220u8 || sig == 221u8 || sig == 222u8 || sig == 223u8 || sig == 224u8 || sig == 225u8 || sig == 226u8 || sig == 227u8 || sig == 228u8 || sig == 229u8 || sig == 230u8 || sig == 231u8 || sig == 232u8 || sig == 233u8 || sig == 234u8 || sig == 235u8 || sig == 236u8 || sig == 237u8 || sig == 238u8 || sig == 239u8 || sig == 240u8 || sig == 241u8 || sig == 242u8 || sig == 243u8 || sig == 244u8 || sig == 245u8 || sig == 246u8 || sig == 247u8 || sig == 248u8 || sig == 249u8 || sig == 250u8 || sig == 251u8 || sig == 252u8 || sig == 253u8 || sig == 254u8 || sig == 255u8);
     }
 
-    proof fn zero_lut_normal(sig: u8)
+    pub(super) proof fn zero_lut_normal(sig: u8)
         ensures ZERO_NORMAL@[sig as int] == zero_lut_spec(sig, SubbandOrientation::Ll),
     {
         if sig < 64 { zero_lut_normal_q0(sig); }
@@ -190,7 +190,7 @@ verus! {
         assert(sig == 192u8 || sig == 193u8 || sig == 194u8 || sig == 195u8 || sig == 196u8 || sig == 197u8 || sig == 198u8 || sig == 199u8 || sig == 200u8 || sig == 201u8 || sig == 202u8 || sig == 203u8 || sig == 204u8 || sig == 205u8 || sig == 206u8 || sig == 207u8 || sig == 208u8 || sig == 209u8 || sig == 210u8 || sig == 211u8 || sig == 212u8 || sig == 213u8 || sig == 214u8 || sig == 215u8 || sig == 216u8 || sig == 217u8 || sig == 218u8 || sig == 219u8 || sig == 220u8 || sig == 221u8 || sig == 222u8 || sig == 223u8 || sig == 224u8 || sig == 225u8 || sig == 226u8 || sig == 227u8 || sig == 228u8 || sig == 229u8 || sig == 230u8 || sig == 231u8 || sig == 232u8 || sig == 233u8 || sig == 234u8 || sig == 235u8 || sig == 236u8 || sig == 237u8 || sig == 238u8 || sig == 239u8 || sig == 240u8 || sig == 241u8 || sig == 242u8 || sig == 243u8 || sig == 244u8 || sig == 245u8 || sig == 246u8 || sig == 247u8 || sig == 248u8 || sig == 249u8 || sig == 250u8 || sig == 251u8 || sig == 252u8 || sig == 253u8 || sig == 254u8 || sig == 255u8);
     }
 
-    proof fn zero_lut_hl(sig: u8)
+    pub(super) proof fn zero_lut_hl(sig: u8)
         ensures ZERO_HL@[sig as int] == zero_lut_spec(sig, SubbandOrientation::Hl),
     {
         if sig < 64 { zero_lut_hl_q0(sig); }
@@ -235,7 +235,7 @@ verus! {
         assert(sig == 192u8 || sig == 193u8 || sig == 194u8 || sig == 195u8 || sig == 196u8 || sig == 197u8 || sig == 198u8 || sig == 199u8 || sig == 200u8 || sig == 201u8 || sig == 202u8 || sig == 203u8 || sig == 204u8 || sig == 205u8 || sig == 206u8 || sig == 207u8 || sig == 208u8 || sig == 209u8 || sig == 210u8 || sig == 211u8 || sig == 212u8 || sig == 213u8 || sig == 214u8 || sig == 215u8 || sig == 216u8 || sig == 217u8 || sig == 218u8 || sig == 219u8 || sig == 220u8 || sig == 221u8 || sig == 222u8 || sig == 223u8 || sig == 224u8 || sig == 225u8 || sig == 226u8 || sig == 227u8 || sig == 228u8 || sig == 229u8 || sig == 230u8 || sig == 231u8 || sig == 232u8 || sig == 233u8 || sig == 234u8 || sig == 235u8 || sig == 236u8 || sig == 237u8 || sig == 238u8 || sig == 239u8 || sig == 240u8 || sig == 241u8 || sig == 242u8 || sig == 243u8 || sig == 244u8 || sig == 245u8 || sig == 246u8 || sig == 247u8 || sig == 248u8 || sig == 249u8 || sig == 250u8 || sig == 251u8 || sig == 252u8 || sig == 253u8 || sig == 254u8 || sig == 255u8);
     }
 
-    proof fn zero_lut_hh(sig: u8)
+    pub(super) proof fn zero_lut_hh(sig: u8)
         ensures ZERO_HH@[sig as int] == zero_lut_spec(sig, SubbandOrientation::Hh),
     {
         if sig < 64 { zero_lut_hh_q0(sig); }
@@ -244,7 +244,7 @@ verus! {
         else { zero_lut_hh_q3(sig); }
     }
 
-    spec fn sign_lut_entry_spec(idx: u8) -> u8 {
+    pub(super) open spec fn sign_lut_entry_spec(idx: u8) -> u8 {
         let s1 = (idx / 16u8) % 2u8;
         let s3 = (idx / 32u8) % 2u8;
         let s4 = (idx / 64u8) % 2u8;
@@ -296,7 +296,7 @@ verus! {
         assert(idx == 192u8 || idx == 193u8 || idx == 194u8 || idx == 195u8 || idx == 196u8 || idx == 197u8 || idx == 198u8 || idx == 199u8 || idx == 200u8 || idx == 201u8 || idx == 202u8 || idx == 203u8 || idx == 204u8 || idx == 205u8 || idx == 206u8 || idx == 207u8 || idx == 208u8 || idx == 209u8 || idx == 210u8 || idx == 211u8 || idx == 212u8 || idx == 213u8 || idx == 214u8 || idx == 215u8 || idx == 216u8 || idx == 217u8 || idx == 218u8 || idx == 219u8 || idx == 220u8 || idx == 221u8 || idx == 222u8 || idx == 223u8 || idx == 224u8 || idx == 225u8 || idx == 226u8 || idx == 227u8 || idx == 228u8 || idx == 229u8 || idx == 230u8 || idx == 231u8 || idx == 232u8 || idx == 233u8 || idx == 234u8 || idx == 235u8 || idx == 236u8 || idx == 237u8 || idx == 238u8 || idx == 239u8 || idx == 240u8 || idx == 241u8 || idx == 242u8 || idx == 243u8 || idx == 244u8 || idx == 245u8 || idx == 246u8 || idx == 247u8 || idx == 248u8 || idx == 249u8 || idx == 250u8 || idx == 251u8 || idx == 252u8 || idx == 253u8 || idx == 254u8 || idx == 255u8);
     }
 
-    proof fn sign_lut(idx: u8)
+    pub(super) proof fn sign_lut(idx: u8)
         ensures SIGN_TABLE@[idx as int] == sign_lut_entry_spec(idx),
     {
         if idx < 64 { sign_lut_q0(idx); }
@@ -2383,8 +2383,207 @@ impl Tier1CodeBlockDecoder {
                 && seg.1.plane == crate::specs::private_legacy_compact_plane(width, height, words)
         },
 ))]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, dead_code)]
 pub(crate) fn decode_compact_legacy_scratch(
+    width: u16,
+    height: u16,
+    effective_bitplanes: u16,
+    zero_bitplanes: u16,
+    allow_multiple_ht_sets: bool,
+    ht_magnitude_bound: u8,
+    orientation: super::SubbandOrientation,
+    style: super::Tier1CodingStyle,
+    input: &[u8],
+    passes: u32,
+    scratch: Vec<u64>,
+    limits: &ResourceLimits,
+) -> (bool, Vec<u64>) {
+    let mut fast_scratch = super::fast_legacy::FastLegacyScratch::new();
+    decode_compact_legacy_with_fast_scratch(
+        width,
+        height,
+        effective_bitplanes,
+        zero_bitplanes,
+        allow_multiple_ht_sets,
+        ht_magnitude_bound,
+        orientation,
+        style,
+        input,
+        passes,
+        &mut fast_scratch,
+        scratch,
+        limits,
+    )
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires
+        width > 0 && height > 0,
+        (width as nat) * (height as nat) <= 4096,
+        effective_bitplanes > 0 && effective_bitplanes <= 31,
+        passes > 0 && passes <= 3 * (effective_bitplanes as nat) - 2,
+        !style.selective_arithmetic_coding_bypass,
+        !style.reset_contexts,
+        !style.terminate_all_passes,
+        !style.segmentation_symbols,
+        !style.predictable_termination,
+        !style.force_high_throughput,
+        matches!(style.block_coding, super::Tier1BlockCoding::Legacy),
+    ensures
+        result.0 ==> {
+            let words = result.1@;
+            let count = (width as nat) * (height as nat);
+            let initial_plane = crate::specs::private_legacy_empty_plane(width, height);
+            let initial_state = crate::specs::Tier1DecoderState {
+                plane: initial_plane,
+                private_plan: false,
+                orientation,
+                style,
+                maximum_passes: (3 * (effective_bitplanes as nat) - 2) as u32,
+                next_pass: 0,
+                bitplane: (effective_bitplanes - 1) as u16,
+                zero_bitplanes: Some(zero_bitplanes),
+                bitplane_state: None,
+                mq_context_state: None,
+                reset_contexts_before_mq: false,
+                decoded_segments: 0,
+                decoded_bytes: 0,
+                legacy_segment: None,
+                legacy_decode_work: 0,
+                ht_cleanup_plane: None,
+                ht_refinement_data: Seq::empty(),
+                ht_refinement_passes: 0,
+                ht_decoded_bitplanes: 0,
+                ht_current_set_has_cleanup: false,
+                ht_sets_seen: 0,
+                allow_multiple_ht_sets,
+                ht_magnitude_bound,
+            };
+            let seg = crate::specs::part1_legacy_segment(
+                initial_state,
+                input@,
+                passes,
+                crate::limits::resource_code_block_pass_limit(limits),
+                crate::limits::resource_code_block_byte_limit(limits),
+                crate::limits::resource_input_byte_limit(limits),
+                crate::limits::resource_work_limit(limits),
+            );
+            words.len() == count
+                && seg.0.is_ok()
+                && seg.1.plane == crate::specs::private_legacy_compact_plane(width, height, words)
+        },
+))]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn decode_compact_legacy_with_fast_scratch(
+    width: u16,
+    height: u16,
+    effective_bitplanes: u16,
+    zero_bitplanes: u16,
+    allow_multiple_ht_sets: bool,
+    ht_magnitude_bound: u8,
+    orientation: super::SubbandOrientation,
+    style: super::Tier1CodingStyle,
+    input: &[u8],
+    passes: u32,
+    fast_scratch: &mut super::fast_legacy::FastLegacyScratch,
+    scratch: Vec<u64>,
+    limits: &ResourceLimits,
+) -> (bool, Vec<u64>) {
+    let (ok, scratch) = super::fast_legacy::try_decode_fast_legacy_scratch(
+        width,
+        height,
+        effective_bitplanes,
+        zero_bitplanes,
+        allow_multiple_ht_sets,
+        ht_magnitude_bound,
+        orientation,
+        style,
+        input,
+        passes,
+        fast_scratch,
+        scratch,
+        limits,
+    );
+    if ok {
+        return (true, scratch);
+    }
+    decode_compact_legacy_baseline_scratch(
+        width,
+        height,
+        effective_bitplanes,
+        zero_bitplanes,
+        allow_multiple_ht_sets,
+        ht_magnitude_bound,
+        orientation,
+        style,
+        input,
+        passes,
+        scratch,
+        limits,
+    )
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires
+        width > 0 && height > 0,
+        (width as nat) * (height as nat) <= 4096,
+        effective_bitplanes > 0 && effective_bitplanes <= 31,
+        passes > 0 && passes <= 3 * (effective_bitplanes as nat) - 2,
+        !style.selective_arithmetic_coding_bypass,
+        !style.reset_contexts,
+        !style.terminate_all_passes,
+        !style.segmentation_symbols,
+        !style.predictable_termination,
+        !style.force_high_throughput,
+        matches!(style.block_coding, super::Tier1BlockCoding::Legacy),
+    ensures
+        result.0 ==> {
+            let words = result.1@;
+            let count = (width as nat) * (height as nat);
+            let initial_plane = crate::specs::private_legacy_empty_plane(width, height);
+            let initial_state = crate::specs::Tier1DecoderState {
+                plane: initial_plane,
+                private_plan: false,
+                orientation,
+                style,
+                maximum_passes: (3 * (effective_bitplanes as nat) - 2) as u32,
+                next_pass: 0,
+                bitplane: (effective_bitplanes - 1) as u16,
+                zero_bitplanes: Some(zero_bitplanes),
+                bitplane_state: None,
+                mq_context_state: None,
+                reset_contexts_before_mq: false,
+                decoded_segments: 0,
+                decoded_bytes: 0,
+                legacy_segment: None,
+                legacy_decode_work: 0,
+                ht_cleanup_plane: None,
+                ht_refinement_data: Seq::empty(),
+                ht_refinement_passes: 0,
+                ht_decoded_bitplanes: 0,
+                ht_current_set_has_cleanup: false,
+                ht_sets_seen: 0,
+                allow_multiple_ht_sets,
+                ht_magnitude_bound,
+            };
+            let seg = crate::specs::part1_legacy_segment(
+                initial_state,
+                input@,
+                passes,
+                crate::limits::resource_code_block_pass_limit(limits),
+                crate::limits::resource_code_block_byte_limit(limits),
+                crate::limits::resource_input_byte_limit(limits),
+                crate::limits::resource_work_limit(limits),
+            );
+            words.len() == count
+                && seg.0.is_ok()
+                && seg.1.plane == crate::specs::private_legacy_compact_plane(width, height, words)
+        },
+))]
+#[allow(clippy::too_many_arguments)]
+fn decode_compact_legacy_baseline_scratch(
     width: u16,
     height: u16,
     effective_bitplanes: u16,
