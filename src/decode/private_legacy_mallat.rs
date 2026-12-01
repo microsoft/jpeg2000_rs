@@ -370,7 +370,117 @@ proof fn mallat_dwt_frame_rest_proof(
 }
 
 #[verifier::spinoff_prover]
-#[verifier::rlimit(25)]
+proof fn mallat_dwt_fold_step_core(
+    placed_wb: Seq<crate::specs::Part1WorkingSubbandModel>,
+    subbands: Seq<SubbandGeometry>,
+    coding_style: codestream::CodingStyle,
+    reversible: bool,
+    max_decoded_bytes: u64,
+    res: u8,
+    d: int,
+    cur_w: u32,
+    cur_h: u32,
+    out_w: u32,
+    out_h: u32,
+    ll_samples: Seq<i64>,
+    hl_samples: Seq<i64>,
+    lh_samples: Seq<i64>,
+    hh_samples: Seq<i64>,
+    out_samples: Seq<i64>,
+)
+    requires
+        1 <= res < 255,
+        d == 1 + 3 * ((res - 1) as int),
+        d + 2 < placed_wb.len(),
+        d < subbands.len(),
+        out_w > 0 && out_h > 0 && cur_w <= out_w && cur_h <= out_h,
+        out_w == subbands[d].resolution_width && out_h == subbands[d].resolution_height,
+        crate::specs::part1_direction_for_resolution(
+            crate::codestream::decomposition_selector_view(coding_style).0,
+            crate::codestream::decomposition_selector_view(coding_style).1,
+            res,
+        ) == Ok::<codestream::DecompositionDirection, crate::DecodeError>(
+            codestream::DecompositionDirection::TwoDimensional,
+        ),
+        placed_wb[d].0 == (out_w - cur_w) as u32 && placed_wb[d].1 == cur_h
+            && placed_wb[d].2 == crate::specs::part1_prepare_fraction(reversible)
+            && placed_wb[d].3 == hl_samples,
+        placed_wb[d + 1].0 == cur_w && placed_wb[d + 1].1 == (out_h - cur_h) as u32
+            && placed_wb[d + 1].2 == crate::specs::part1_prepare_fraction(reversible)
+            && placed_wb[d + 1].3 == lh_samples,
+        placed_wb[d + 2].0 == (out_w - cur_w) as u32 && placed_wb[d + 2].1 == (out_h - cur_h) as u32
+            && placed_wb[d + 2].2 == crate::specs::part1_prepare_fraction(reversible)
+            && placed_wb[d + 2].3 == hh_samples,
+        crate::specs::part2_prepare_fold(
+            (placed_wb[0].0, placed_wb[0].1, placed_wb[0].3, 1usize),
+            placed_wb,
+            subbands,
+            super::prepare_style_view(coding_style),
+            reversible,
+            None,
+            max_decoded_bytes,
+            (res - 1) as nat,
+        ) == Ok::<crate::specs::Part1PrepareFold, crate::DecodeError>((
+            cur_w,
+            cur_h,
+            ll_samples,
+            d as usize,
+        )),
+        crate::specs::part1_inverse_level(
+            (
+                (cur_w, cur_h, ll_samples),
+                ((out_w - cur_w) as u32, cur_h, hl_samples),
+                (cur_w, (out_h - cur_h) as u32, lh_samples),
+                ((out_w - cur_w) as u32, (out_h - cur_h) as u32, hh_samples),
+                out_w,
+                out_h,
+                subbands[d].low_pass_first_x,
+                subbands[d].low_pass_first_y,
+            ),
+            !reversible,
+            max_decoded_bytes,
+        ) == Ok::<crate::specs::Part1ReconstructedPlane, crate::DecodeError>(
+            (out_w, out_h, crate::specs::part1_prepare_fraction(reversible), out_samples)
+        ),
+    ensures
+        crate::specs::part2_prepare_fold(
+            (placed_wb[0].0, placed_wb[0].1, placed_wb[0].3, 1usize),
+            placed_wb,
+            subbands,
+            super::prepare_style_view(coding_style),
+            reversible,
+            None,
+            max_decoded_bytes,
+            res as nat,
+        ) == Ok::<crate::specs::Part1PrepareFold, crate::DecodeError>((
+            out_w,
+            out_h,
+            out_samples,
+            (1 + 3 * res) as usize,
+        )),
+{
+    super::prepare_style_view_known(coding_style);
+    crate::proofs::production_impl::production_prepare_kernel_fold_step(
+        (placed_wb[0].0, placed_wb[0].1, placed_wb[0].3, 1usize),
+        placed_wb,
+        subbands,
+        super::prepare_style_view(coding_style),
+        reversible,
+        None,
+        max_decoded_bytes,
+        (res - 1) as nat,
+    );
+    reveal(crate::specs::part2_prepare_resolution);
+    reveal(crate::specs::part2_kernel_inverse_level);
+    let hl_b = crate::specs::part1_prepare_band(placed_wb[d]);
+    let lh_b = crate::specs::part1_prepare_band(placed_wb[d + 1]);
+    let hh_b = crate::specs::part1_prepare_band(placed_wb[d + 2]);
+    assert(hl_b == ((out_w - cur_w) as u32, cur_h, hl_samples));
+    assert(lh_b == (cur_w, (out_h - cur_h) as u32, lh_samples));
+    assert(hh_b == ((out_w - cur_w) as u32, (out_h - cur_h) as u32, hh_samples));
+}
+
+#[verifier::spinoff_prover]
 proof fn mallat_dwt_step_proof(
     before_plane: Seq<i32>,
     after_plane: Seq<i32>,
@@ -488,32 +598,16 @@ proof fn mallat_dwt_step_proof(
         before_plane, after_plane, stride, bands, placed_wb, subbands,
         coding_style, output_resolution, plan_w, plan_h, res, out_w, out_h,
     );
-    crate::proofs::production_impl::production_prepare_kernel_fold_step(
-        (placed_wb[0].0, placed_wb[0].1, placed_wb[0].3, 1usize),
-        placed_wb,
-        subbands,
-        super::prepare_style_view(coding_style),
-        reversible,
-        None,
-        max_decoded_bytes,
-        (res - 1) as nat,
+    let ll_samples = crate::specs::fast_dwt_region(before_plane, stride, 0, 0, cur_w as nat, cur_h as nat);
+    let hl_samples = crate::specs::fast_dwt_region(before_plane, stride, cur_w as nat, 0, (out_w - cur_w) as nat, cur_h as nat);
+    let lh_samples = crate::specs::fast_dwt_region(before_plane, stride, 0, cur_h as nat, cur_w as nat, (out_h - cur_h) as nat);
+    let hh_samples = crate::specs::fast_dwt_region(before_plane, stride, cur_w as nat, cur_h as nat, (out_w - cur_w) as nat, (out_h - cur_h) as nat);
+    let out_samples = crate::specs::fast_dwt_region(after_plane, stride, 0, 0, out_w as nat, out_h as nat);
+    mallat_dwt_fold_step_core(
+        placed_wb, subbands, coding_style, reversible, max_decoded_bytes,
+        res, d, cur_w, cur_h, out_w, out_h,
+        ll_samples, hl_samples, lh_samples, hh_samples, out_samples,
     );
-    super::prepare_style_view_known(coding_style);
-    reveal(crate::specs::part2_prepare_resolution);
-    reveal(crate::specs::part2_kernel_inverse_level);
-    let style = super::prepare_style_view(coding_style);
-    assert(crate::specs::part1_direction_for_resolution(style.1, style.2, res)
-        == Ok::<codestream::DecompositionDirection, crate::DecodeError>(
-            codestream::DecompositionDirection::TwoDimensional,
-        ));
-    assert((res - 1) as nat + 1 < 255);
-    let frac = crate::specs::part1_prepare_fraction(reversible);
-    assert(placed_wb[d].0 == (out_w - cur_w) as u32 && placed_wb[d].1 == cur_h && placed_wb[d].2 == frac);
-    assert(placed_wb[d + 1].0 == cur_w && placed_wb[d + 1].1 == (out_h - cur_h) as u32 && placed_wb[d + 1].2 == frac);
-    assert(placed_wb[d + 2].0 == (out_w - cur_w) as u32 && placed_wb[d + 2].1 == (out_h - cur_h) as u32 && placed_wb[d + 2].2 == frac);
-    assert(placed_wb[d].3 == crate::specs::fast_dwt_region(before_plane, stride, cur_w as nat, 0, (out_w - cur_w) as nat, cur_h as nat));
-    assert(placed_wb[d + 1].3 == crate::specs::fast_dwt_region(before_plane, stride, 0, cur_h as nat, cur_w as nat, (out_h - cur_h) as nat));
-    assert(placed_wb[d + 2].3 == crate::specs::fast_dwt_region(before_plane, stride, cur_w as nat, cur_h as nat, (out_w - cur_w) as nat, (out_h - cur_h) as nat));
 }
 
 } // verus!
