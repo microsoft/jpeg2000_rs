@@ -306,6 +306,18 @@ verus! {
     }
 }
 
+/// Outcome of attempting direct fast Legacy Tier-1 decode into an `i32` Mallat plane.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub(crate) enum FastLegacyDirectStatus {
+    /// Decoded and placed directly into the `i32` Mallat plane in one row-major pass.
+    Placed,
+    /// Fast path declined before mutating `plane` (e.g. tight work budget, MQ overflow, or unsupported mode).
+    Declined,
+    /// A decoded sample exceeded the `i32` fast-DWT input bound (`MAX_5_3_1D_INPUT` / `MAX_9_7_1D_INPUT`).
+    Overflow,
+}
+
 /// Reusable scratch buffers for the fast 4-row packed Legacy Tier-1 decoder.
 pub(crate) struct FastLegacyScratch {
     flags: Vec<u64>,
@@ -7164,6 +7176,1280 @@ fn decode_fast_legacy_core(
     true
 }
 
+const DIRECT_MAX_5_3_INPUT: u32 = 134_217_728;
+const DIRECT_MAX_9_7_INPUT: i64 = 67_108_864;
+
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
+    requires
+        crate::specs::fast_flags_match_plane(w, h, flags@, mag@, ghost_plane@),
+        stride > 0 && plan_h > 0,
+        old(plane)@.len() == stride * plan_h,
+        dst_x + w <= stride && dst_y + h <= plan_h,
+        forall|r: int, c: int| 0 <= r < h && 0 <= c < w ==>
+            #[trigger] old(plane)@[(dst_y as int + r) * (stride as int) + (dst_x as int + c)] == 0i32,
+    ensures
+        final(plane)@.len() == old(plane)@.len(),
+        ok ==> ({
+            let values = crate::specs::part2_fused_values(ghost_plane@, 0u8, 1i64, true);
+            (forall|k: int| 0 <= k < (w * h) as int ==> {
+                let c_spec = #[trigger] ghost_plane@.coefficients[k];
+                let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                mv.is_some()
+                    && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                        <= crate::specs::part2_fused_maximum(1i64, true)
+                    && -134_217_728i64 <= values[k]
+                    && values[k] <= 134_217_728i64
+            })
+            && (forall|pr: int, pc: int| #![trigger final(plane)@[pr * (stride as int) + pc]]
+                0 <= pr < plan_h && 0 <= pc < stride ==> {
+                    let in_block = dst_y as int <= pr && pr < (dst_y + h) as int
+                        && dst_x as int <= pc && pc < (dst_x + w) as int;
+                    final(plane)@[pr * (stride as int) + pc] == if in_block {
+                        values[(pr - dst_y as int) * (w as int) + (pc - dst_x as int)] as i32
+                    } else {
+                        old(plane)@[pr * (stride as int) + pc]
+                    }
+                })
+            && (!*final(nonzero) ==> (!*old(nonzero)
+                && forall|pr: int, pc: int| #![trigger final(plane)@[pr * (stride as int) + pc]]
+                    dst_y as int <= pr && pr < (dst_y + h) as int
+                        && dst_x as int <= pc && pc < (dst_x + w) as int ==>
+                        final(plane)@[pr * (stride as int) + pc] == 0i32))
+        }),
+))]
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn export_fast_legacy_5_3_to_i32_plane(
+    flags: &[u64],
+    mag: &[u32],
+    w: usize,
+    h: usize,
+    plane: &mut [i32],
+    stride: usize,
+    dst_x: usize,
+    dst_y: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] plan_h: usize,
+    nonzero: &mut bool,
+    #[cfg(verus_keep_ghost)] ghost_plane: Ghost<crate::specs::Tier1RawPlane>,
+) -> bool {
+    let fw = w + 2;
+    #[allow(clippy::manual_div_ceil)]
+    let sh = (h + 3) / 4;
+    let plane_len = plane.len();
+    let max_5_3 = DIRECT_MAX_5_3_INPUT;
+    let mut nz = *nonzero;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost orig_plane = plane@;
+        let ghost orig_nz = *nonzero;
+        let ghost values = crate::specs::part2_fused_values(ghost_plane@, 0u8, 1i64, true);
+    }
+    let mut s = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            s <= sh,
+            sh == (h + 3) / 4,
+            fw == w + 2,
+            max_5_3 == 134_217_728u32,
+            stride > 0 && plan_h > 0,
+            orig_plane == old(plane)@,
+            plane_len == orig_plane.len() && plane@.len() == plane_len && orig_plane.len() == stride * plan_h,
+            dst_x + w <= stride && dst_y + h <= plan_h,
+            orig_nz == *old(nonzero),
+            !nz ==> !orig_nz,
+            values == crate::specs::part2_fused_values(ghost_plane@, 0u8, 1i64, true),
+            crate::specs::fast_flags_match_plane(w, h, flags@, mag@, ghost_plane@),
+            forall|r: int, c: int| 0 <= r < h && 0 <= c < w ==>
+                #[trigger] orig_plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)] == 0i32,
+            forall|ty: int, tx: int| 0 <= ty < h && ty < 4 * s && 0 <= tx < w ==> {
+                let c_spec = #[trigger] ghost_plane@.coefficients[ty * (w as int) + tx];
+                let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                mv.is_some()
+                    && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                        <= crate::specs::part2_fused_maximum(1i64, true)
+                    && -134_217_728i64 <= values[ty * (w as int) + tx]
+                    && values[ty * (w as int) + tx] <= 134_217_728i64
+            },
+            forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                0 <= pr < plan_h && 0 <= pc < stride ==> {
+                    let done_h: int = if 4 * s <= h { 4 * (s as int) } else { h as int };
+                    let in_written = dst_y as int <= pr && pr < dst_y as int + done_h
+                        && dst_x as int <= pc && pc < (dst_x + w) as int;
+                    plane@[pr * (stride as int) + pc] == if in_written {
+                        values[(pr - dst_y as int) * (w as int) + (pc - dst_x as int)] as i32
+                    } else {
+                        orig_plane[pr * (stride as int) + pc]
+                    }
+                },
+            !nz ==> forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                dst_y as int <= pr && pr < dst_y as int + (if 4 * s <= h { 4 * (s as int) } else { h as int })
+                    && dst_x as int <= pc && pc < (dst_x + w) as int ==>
+                    plane@[pr * (stride as int) + pc] == 0i32,
+        decreases sh - s,
+    ))]
+    while s < sh {
+        let y0 = 4 * s;
+        let rem = h - y0;
+        let rows = if rem < 4 { rem } else { 4 };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert((s + 1) * fw <= 1025 * 4098) by (nonlinear_arith)
+                requires s < sh, sh == (h + 3) / 4, h <= 4096, fw == w + 2, w <= 4096;
+            crate::specs::fast_idx_bounds(w, h, 0, s);
+            assert((s + 1) * fw + 1 + w <= flags@.len()) by (nonlinear_arith)
+                requires s < sh, sh == (h + 3) / 4, fw == w + 2,
+                    flags@.len() >= fw * (sh + 2);
+        }
+        let f_base = (s + 1) * fw + 1;
+        let f_row = &flags[f_base..f_base + w];
+        let mut r = 0_usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                s < sh && r <= rows && 0 < rows && rows <= 4 && y0 == 4 * s && y0 + rows <= h,
+                fw == w + 2 && f_base == (s + 1) * fw + 1 && f_base + w <= flags@.len(),
+                f_row@.len() == w && f_row@ == flags@.subrange(f_base as int, (f_base + w) as int),
+                max_5_3 == 134_217_728u32,
+                stride > 0 && plan_h > 0,
+                orig_plane == old(plane)@,
+                plane_len == orig_plane.len() && plane@.len() == plane_len && orig_plane.len() == stride * plan_h,
+                dst_x + w <= stride && dst_y + h <= plan_h,
+                orig_nz == *old(nonzero),
+                !nz ==> !orig_nz,
+                values == crate::specs::part2_fused_values(ghost_plane@, 0u8, 1i64, true),
+                crate::specs::fast_flags_match_plane(w, h, flags@, mag@, ghost_plane@),
+                forall|r0: int, c0: int| 0 <= r0 < h && 0 <= c0 < w ==>
+                    #[trigger] orig_plane[(dst_y as int + r0) * (stride as int) + (dst_x as int + c0)] == 0i32,
+                forall|ty: int, tx: int| 0 <= ty < h && ty < y0 + r && 0 <= tx < w ==> {
+                    let c_spec = #[trigger] ghost_plane@.coefficients[ty * (w as int) + tx];
+                    let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                    mv.is_some()
+                        && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                            <= crate::specs::part2_fused_maximum(1i64, true)
+                        && -134_217_728i64 <= values[ty * (w as int) + tx]
+                        && values[ty * (w as int) + tx] <= 134_217_728i64
+                },
+                forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                    0 <= pr < plan_h && 0 <= pc < stride ==> {
+                        let in_written = dst_y as int <= pr && pr < (dst_y + y0 + r) as int
+                            && dst_x as int <= pc && pc < (dst_x + w) as int;
+                        plane@[pr * (stride as int) + pc] == if in_written {
+                            values[(pr - dst_y as int) * (w as int) + (pc - dst_x as int)] as i32
+                        } else {
+                            orig_plane[pr * (stride as int) + pc]
+                        }
+                    },
+                !nz ==> forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                    dst_y as int <= pr && pr < (dst_y + y0 + r) as int
+                        && dst_x as int <= pc && pc < (dst_x + w) as int ==>
+                        plane@[pr * (stride as int) + pc] == 0i32,
+            decreases rows - r,
+        ))]
+        while r < rows {
+            let y = y0 + r;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(y * w + w <= w * h && w * h <= 4096) by (nonlinear_arith)
+                    requires y < h, w * h <= 4096;
+                assert((dst_y + y) * stride + dst_x + w <= stride * plan_h
+                    && (dst_y + y) * stride + dst_x + w <= usize::MAX
+                    && (dst_y + y) * stride + dst_x <= usize::MAX
+                    && (dst_y + y) * stride <= usize::MAX) by (nonlinear_arith)
+                    requires y < h, dst_x + w <= stride, dst_y + h <= plan_h,
+                        stride * plan_h == plane_len, plane_len <= usize::MAX;
+            }
+            let row_off = y * w;
+            let dst_start = (dst_y + y) * stride + dst_x;
+            if dst_start + w > plane_len {
+                return false;
+            }
+            let m_row = &mag[row_off..row_off + w];
+            let sig_bit = 1_u64 << r;
+            let sign_bit = 1_u64 << (12 + r);
+            let mut x = 0_usize;
+            #[cfg_attr(verus_keep_ghost, verus_spec(
+                invariant
+                    s < sh && r < rows && 0 < rows && rows <= 4 && y0 == 4 * s && y == y0 + r && y < h,
+                    x <= w && fw == w + 2 && f_base == (s + 1) * fw + 1 && f_base + w <= flags@.len(),
+                    row_off == y * w && row_off + w <= w * h && row_off + w <= mag@.len(),
+                    dst_start == (dst_y + y) * stride + dst_x && dst_start + w <= plane_len,
+                    f_row@.len() == w && f_row@ == flags@.subrange(f_base as int, (f_base + w) as int),
+                    m_row@.len() == w && m_row@ == mag@.subrange(row_off as int, (row_off + w) as int),
+                    sig_bit == (1u64 << (r as u64)),
+                    sign_bit == (1u64 << ((12 + r) as u64)),
+                    max_5_3 == 134_217_728u32,
+                    stride > 0 && plan_h > 0,
+                    orig_plane == old(plane)@,
+                    plane_len == orig_plane.len() && plane@.len() == plane_len && orig_plane.len() == stride * plan_h,
+                    dst_x + w <= stride && dst_y + h <= plan_h,
+                    orig_nz == *old(nonzero),
+                    !nz ==> !orig_nz,
+                    values == crate::specs::part2_fused_values(ghost_plane@, 0u8, 1i64, true),
+                    crate::specs::fast_flags_match_plane(w, h, flags@, mag@, ghost_plane@),
+                    forall|r0: int, c0: int| 0 <= r0 < h && 0 <= c0 < w ==>
+                        #[trigger] orig_plane[(dst_y as int + r0) * (stride as int) + (dst_x as int + c0)] == 0i32,
+                    forall|ty: int, tx: int| 0 <= ty < h && (ty < y || (ty == y && tx < x)) && 0 <= tx < w ==> {
+                        let c_spec = #[trigger] ghost_plane@.coefficients[ty * (w as int) + tx];
+                        let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                        mv.is_some()
+                            && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                                <= crate::specs::part2_fused_maximum(1i64, true)
+                            && -134_217_728i64 <= values[ty * (w as int) + tx]
+                            && values[ty * (w as int) + tx] <= 134_217_728i64
+                    },
+                    forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                        0 <= pr < plan_h && 0 <= pc < stride ==> {
+                            let in_written = (dst_y as int <= pr && pr < (dst_y + y) as int
+                                && dst_x as int <= pc && pc < (dst_x + w) as int)
+                                || (pr == (dst_y + y) as int && dst_x as int <= pc && pc < (dst_x + x) as int);
+                            plane@[pr * (stride as int) + pc] == if in_written {
+                                values[(pr - dst_y as int) * (w as int) + (pc - dst_x as int)] as i32
+                            } else {
+                                orig_plane[pr * (stride as int) + pc]
+                            }
+                        },
+                    !nz ==> forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                        ((dst_y as int <= pr && pr < (dst_y + y) as int
+                            && dst_x as int <= pc && pc < (dst_x + w) as int)
+                            || (pr == (dst_y + y) as int && dst_x as int <= pc && pc < (dst_x + x) as int)) ==>
+                            plane@[pr * (stride as int) + pc] == 0i32,
+                decreases w - x,
+            ))]
+            while x < w {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    crate::specs::fast_idx_bounds(w, h, x, s);
+                    assert(f_base + x == (s + 1) * fw + (x + 1));
+                    assert(f_row@[x as int] == flags@[(f_base + x) as int]);
+                    assert(m_row@[x as int] == mag@[(row_off + x) as int]);
+                }
+                let f = f_row[x];
+                if (f & sig_bit) != 0 {
+                    let raw = m_row[x] >> 1;
+                    if raw > max_5_3 {
+                        return false;
+                    }
+                    let v = raw as i32;
+                    let sample = if (f & sign_bit) != 0 { -v } else { v };
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        let p = row_off + x;
+                        let c = ghost_plane@.coefficients[p as int];
+                        assert(c.significant);
+                        let neg = (f & sign_bit) != 0u64;
+                        assert(neg == c.negative);
+                        crate::specs::fast_direct_5_3_sample_equiv(m_row@[x as int], c, neg);
+                        assert(values[p as int] == sample as i64);
+                        assert(dst_start as int + x as int == ((dst_y + y) as int) * (stride as int) + (dst_x + x) as int);
+                        assert forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                            0 <= pr < plan_h && 0 <= pc < stride
+                            && !(pr == (dst_y + y) as int && pc == (dst_x + x) as int) implies
+                            pr * (stride as int) + pc != dst_start as int + x as int by {
+                            crate::specs::rowwise_index(pr, pc, stride as int);
+                            crate::specs::rowwise_index((dst_y + y) as int, (dst_x + x) as int, stride as int);
+                        }
+                    }
+                    plane[dst_start + x] = sample;
+                    nz = true;
+                } else {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        let p = row_off + x;
+                        let c = ghost_plane@.coefficients[p as int];
+                        assert(!c.significant);
+                        crate::specs::fast_direct_empty_sample_equiv(c, 1i64, true);
+                        assert(values[p as int] == 0i64);
+                        let _ = orig_plane[(dst_y as int + y as int) * (stride as int) + (dst_x as int + x as int)];
+                        assert(plane@[((dst_y + y) as int) * (stride as int) + (dst_x + x) as int] == 0i32);
+                    }
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert forall|ty: int, tx: int| 0 <= ty < h && (ty < y || (ty == y && tx < x + 1)) && 0 <= tx < w implies {
+                        let c_spec = #[trigger] ghost_plane@.coefficients[ty * (w as int) + tx];
+                        let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                        mv.is_some()
+                            && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                                <= crate::specs::part2_fused_maximum(1i64, true)
+                            && -134_217_728i64 <= values[ty * (w as int) + tx]
+                            && values[ty * (w as int) + tx] <= 134_217_728i64
+                    } by {
+                        if ty == y as int && tx == x as int {
+                            let _c = ghost_plane@.coefficients[(row_off + x) as int];
+                        }
+                    }
+                }
+                x += 1;
+            }
+            r += 1;
+        }
+        s += 1;
+    }
+    *nonzero = nz;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(4 * sh >= h);
+        assert forall|k: int| 0 <= k < (w * h) as int implies {
+            let c_spec = #[trigger] ghost_plane@.coefficients[k];
+            let mv = crate::specs::part2_narrow_magnitude(c_spec);
+            mv.is_some()
+                && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                    <= crate::specs::part2_fused_maximum(1i64, true)
+                && -134_217_728i64 <= values[k]
+                && values[k] <= 134_217_728i64
+        } by {
+            let ty = k / (w as int);
+            let tx = k % (w as int);
+            assert(0 <= ty < h && 0 <= tx < w && ty * (w as int) + tx == k) by (nonlinear_arith)
+                requires w > 0, h > 0, 0 <= k < w * h, ty == k / (w as int), tx == k % (w as int);
+            let _c = ghost_plane@.coefficients[ty * (w as int) + tx];
+        }
+    }
+    true
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
+    requires
+        crate::specs::fast_flags_match_plane(w, h, flags@, mag@, ghost_plane@),
+        stride > 0 && plan_h > 0,
+        old(plane)@.len() == stride * plan_h,
+        dst_x + w <= stride && dst_y + h <= plan_h,
+        step > 0i64,
+        forall|r: int, c: int| 0 <= r < h && 0 <= c < w ==>
+            #[trigger] old(plane)@[(dst_y as int + r) * (stride as int) + (dst_x as int + c)] == 0i32,
+    ensures
+        final(plane)@.len() == old(plane)@.len(),
+        ok ==> ({
+            let values = crate::specs::part2_fused_values(ghost_plane@, 0u8, step, false);
+            (forall|k: int| 0 <= k < (w * h) as int ==> {
+                let c_spec = #[trigger] ghost_plane@.coefficients[k];
+                let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                mv.is_some()
+                    && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                        <= crate::specs::part2_fused_maximum(step, false)
+                    && -67_108_864i64 <= values[k]
+                    && values[k] <= 67_108_864i64
+            })
+            && (forall|pr: int, pc: int| #![trigger final(plane)@[pr * (stride as int) + pc]]
+                0 <= pr < plan_h && 0 <= pc < stride ==> {
+                    let in_block = dst_y as int <= pr && pr < (dst_y + h) as int
+                        && dst_x as int <= pc && pc < (dst_x + w) as int;
+                    final(plane)@[pr * (stride as int) + pc] == if in_block {
+                        values[(pr - dst_y as int) * (w as int) + (pc - dst_x as int)] as i32
+                    } else {
+                        old(plane)@[pr * (stride as int) + pc]
+                    }
+                })
+            && (!*final(nonzero) ==> (!*old(nonzero)
+                && forall|pr: int, pc: int| #![trigger final(plane)@[pr * (stride as int) + pc]]
+                    dst_y as int <= pr && pr < (dst_y + h) as int
+                        && dst_x as int <= pc && pc < (dst_x + w) as int ==>
+                        final(plane)@[pr * (stride as int) + pc] == 0i32))
+        }),
+))]
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn export_fast_legacy_9_7_to_i32_plane(
+    flags: &[u64],
+    mag: &[u32],
+    w: usize,
+    h: usize,
+    plane: &mut [i32],
+    stride: usize,
+    dst_x: usize,
+    dst_y: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] plan_h: usize,
+    step: i64,
+    nonzero: &mut bool,
+    #[cfg(verus_keep_ghost)] ghost_plane: Ghost<crate::specs::Tier1RawPlane>,
+) -> bool {
+    let fw = w + 2;
+    #[allow(clippy::manual_div_ceil)]
+    let sh = (h + 3) / 4;
+    let plane_len = plane.len();
+    let half_step = step >> 1;
+    let max_9_7 = DIRECT_MAX_9_7_INPUT;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(half_step >= 0i64) by (bit_vector)
+            requires step > 0i64, half_step == (step >> 1i64);
+    }
+    let eff_max: u32 = if half_step > max_9_7 {
+        0
+    } else {
+        ((max_9_7 - half_step) / step) as u32
+    };
+    let step_i32: i32 = if eff_max == 0 { 0 } else { step as i32 };
+    let half_step_i32: i32 = if eff_max == 0 { 0 } else { half_step as i32 };
+    let mut nz = *nonzero;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost orig_plane = plane@;
+        let ghost orig_nz = *nonzero;
+        let ghost values = crate::specs::part2_fused_values(ghost_plane@, 0u8, step, false);
+    }
+    let mut s = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            s <= sh,
+            sh == (h + 3) / 4,
+            fw == w + 2,
+            step > 0i64,
+            half_step == (step >> 1i64),
+            max_9_7 == 67_108_864i64,
+            eff_max == if half_step > 67_108_864i64 {
+                0u32
+            } else {
+                ((67_108_864int - half_step as int) / (step as int)) as u32
+            },
+            step_i32 == if eff_max == 0 { 0i32 } else { step as i32 },
+            half_step_i32 == if eff_max == 0 { 0i32 } else { half_step as i32 },
+            stride > 0 && plan_h > 0,
+            orig_plane == old(plane)@,
+            plane_len == orig_plane.len() && plane@.len() == plane_len && orig_plane.len() == stride * plan_h,
+            dst_x + w <= stride && dst_y + h <= plan_h,
+            orig_nz == *old(nonzero),
+            !nz ==> !orig_nz,
+            values == crate::specs::part2_fused_values(ghost_plane@, 0u8, step, false),
+            crate::specs::fast_flags_match_plane(w, h, flags@, mag@, ghost_plane@),
+            forall|r: int, c: int| 0 <= r < h && 0 <= c < w ==>
+                #[trigger] orig_plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)] == 0i32,
+            forall|ty: int, tx: int| 0 <= ty < h && ty < 4 * s && 0 <= tx < w ==> {
+                let c_spec = #[trigger] ghost_plane@.coefficients[ty * (w as int) + tx];
+                let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                mv.is_some()
+                    && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                        <= crate::specs::part2_fused_maximum(step, false)
+                    && -67_108_864i64 <= values[ty * (w as int) + tx]
+                    && values[ty * (w as int) + tx] <= 67_108_864i64
+            },
+            forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                0 <= pr < plan_h && 0 <= pc < stride ==> {
+                    let done_h: int = if 4 * s <= h { 4 * (s as int) } else { h as int };
+                    let in_written = dst_y as int <= pr && pr < dst_y as int + done_h
+                        && dst_x as int <= pc && pc < (dst_x + w) as int;
+                    plane@[pr * (stride as int) + pc] == if in_written {
+                        values[(pr - dst_y as int) * (w as int) + (pc - dst_x as int)] as i32
+                    } else {
+                        orig_plane[pr * (stride as int) + pc]
+                    }
+                },
+            !nz ==> forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                dst_y as int <= pr && pr < dst_y as int + (if 4 * s <= h { 4 * (s as int) } else { h as int })
+                    && dst_x as int <= pc && pc < (dst_x + w) as int ==>
+                    plane@[pr * (stride as int) + pc] == 0i32,
+        decreases sh - s,
+    ))]
+    while s < sh {
+        let y0 = 4 * s;
+        let rem = h - y0;
+        let rows = if rem < 4 { rem } else { 4 };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert((s + 1) * fw <= 1025 * 4098) by (nonlinear_arith)
+                requires s < sh, sh == (h + 3) / 4, h <= 4096, fw == w + 2, w <= 4096;
+            crate::specs::fast_idx_bounds(w, h, 0, s);
+            assert((s + 1) * fw + 1 + w <= flags@.len()) by (nonlinear_arith)
+                requires s < sh, sh == (h + 3) / 4, fw == w + 2,
+                    flags@.len() >= fw * (sh + 2);
+        }
+        let f_base = (s + 1) * fw + 1;
+        let f_row = &flags[f_base..f_base + w];
+        let mut r = 0_usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                s < sh && r <= rows && 0 < rows && rows <= 4 && y0 == 4 * s && y0 + rows <= h,
+                fw == w + 2 && f_base == (s + 1) * fw + 1 && f_base + w <= flags@.len(),
+                f_row@.len() == w && f_row@ == flags@.subrange(f_base as int, (f_base + w) as int),
+                step > 0i64,
+                half_step == (step >> 1i64),
+                max_9_7 == 67_108_864i64,
+                eff_max == if half_step > 67_108_864i64 {
+                    0u32
+                } else {
+                    ((67_108_864int - half_step as int) / (step as int)) as u32
+                },
+                step_i32 == if eff_max == 0 { 0i32 } else { step as i32 },
+                half_step_i32 == if eff_max == 0 { 0i32 } else { half_step as i32 },
+                stride > 0 && plan_h > 0,
+                orig_plane == old(plane)@,
+                plane_len == orig_plane.len() && plane@.len() == plane_len && orig_plane.len() == stride * plan_h,
+                dst_x + w <= stride && dst_y + h <= plan_h,
+                orig_nz == *old(nonzero),
+                !nz ==> !orig_nz,
+                values == crate::specs::part2_fused_values(ghost_plane@, 0u8, step, false),
+                crate::specs::fast_flags_match_plane(w, h, flags@, mag@, ghost_plane@),
+                forall|r0: int, c0: int| 0 <= r0 < h && 0 <= c0 < w ==>
+                    #[trigger] orig_plane[(dst_y as int + r0) * (stride as int) + (dst_x as int + c0)] == 0i32,
+                forall|ty: int, tx: int| 0 <= ty < h && ty < y0 + r && 0 <= tx < w ==> {
+                    let c_spec = #[trigger] ghost_plane@.coefficients[ty * (w as int) + tx];
+                    let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                    mv.is_some()
+                        && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                            <= crate::specs::part2_fused_maximum(step, false)
+                        && -67_108_864i64 <= values[ty * (w as int) + tx]
+                        && values[ty * (w as int) + tx] <= 67_108_864i64
+                },
+                forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                    0 <= pr < plan_h && 0 <= pc < stride ==> {
+                        let in_written = dst_y as int <= pr && pr < (dst_y + y0 + r) as int
+                            && dst_x as int <= pc && pc < (dst_x + w) as int;
+                        plane@[pr * (stride as int) + pc] == if in_written {
+                            values[(pr - dst_y as int) * (w as int) + (pc - dst_x as int)] as i32
+                        } else {
+                            orig_plane[pr * (stride as int) + pc]
+                        }
+                    },
+                !nz ==> forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                    dst_y as int <= pr && pr < (dst_y + y0 + r) as int
+                        && dst_x as int <= pc && pc < (dst_x + w) as int ==>
+                        plane@[pr * (stride as int) + pc] == 0i32,
+            decreases rows - r,
+        ))]
+        while r < rows {
+            let y = y0 + r;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(y * w + w <= w * h && w * h <= 4096) by (nonlinear_arith)
+                    requires y < h, w * h <= 4096;
+                assert((dst_y + y) * stride + dst_x + w <= stride * plan_h
+                    && (dst_y + y) * stride + dst_x + w <= usize::MAX
+                    && (dst_y + y) * stride + dst_x <= usize::MAX
+                    && (dst_y + y) * stride <= usize::MAX) by (nonlinear_arith)
+                    requires y < h, dst_x + w <= stride, dst_y + h <= plan_h,
+                        stride * plan_h == plane_len, plane_len <= usize::MAX;
+            }
+            let row_off = y * w;
+            let dst_start = (dst_y + y) * stride + dst_x;
+            if dst_start + w > plane_len {
+                return false;
+            }
+            let m_row = &mag[row_off..row_off + w];
+            let sig_bit = 1_u64 << r;
+            let sign_bit = 1_u64 << (12 + r);
+            let mut x = 0_usize;
+            #[cfg_attr(verus_keep_ghost, verus_spec(
+                invariant
+                    s < sh && r < rows && 0 < rows && rows <= 4 && y0 == 4 * s && y == y0 + r && y < h,
+                    x <= w && fw == w + 2 && f_base == (s + 1) * fw + 1 && f_base + w <= flags@.len(),
+                    row_off == y * w && row_off + w <= w * h && row_off + w <= mag@.len(),
+                    dst_start == (dst_y + y) * stride + dst_x && dst_start + w <= plane_len,
+                    f_row@.len() == w && f_row@ == flags@.subrange(f_base as int, (f_base + w) as int),
+                    m_row@.len() == w && m_row@ == mag@.subrange(row_off as int, (row_off + w) as int),
+                    sig_bit == (1u64 << (r as u64)),
+                    sign_bit == (1u64 << ((12 + r) as u64)),
+                    step > 0i64,
+                    half_step == (step >> 1i64),
+                    max_9_7 == 67_108_864i64,
+                    eff_max == if half_step > 67_108_864i64 {
+                        0u32
+                    } else {
+                        ((67_108_864int - half_step as int) / (step as int)) as u32
+                    },
+                    step_i32 == if eff_max == 0 { 0i32 } else { step as i32 },
+                    half_step_i32 == if eff_max == 0 { 0i32 } else { half_step as i32 },
+                    stride > 0 && plan_h > 0,
+                    orig_plane == old(plane)@,
+                    plane_len == orig_plane.len() && plane@.len() == plane_len && orig_plane.len() == stride * plan_h,
+                    dst_x + w <= stride && dst_y + h <= plan_h,
+                    orig_nz == *old(nonzero),
+                    !nz ==> !orig_nz,
+                    values == crate::specs::part2_fused_values(ghost_plane@, 0u8, step, false),
+                    crate::specs::fast_flags_match_plane(w, h, flags@, mag@, ghost_plane@),
+                    forall|r0: int, c0: int| 0 <= r0 < h && 0 <= c0 < w ==>
+                        #[trigger] orig_plane[(dst_y as int + r0) * (stride as int) + (dst_x as int + c0)] == 0i32,
+                    forall|ty: int, tx: int| 0 <= ty < h && (ty < y || (ty == y && tx < x)) && 0 <= tx < w ==> {
+                        let c_spec = #[trigger] ghost_plane@.coefficients[ty * (w as int) + tx];
+                        let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                        mv.is_some()
+                            && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                                <= crate::specs::part2_fused_maximum(step, false)
+                            && -67_108_864i64 <= values[ty * (w as int) + tx]
+                            && values[ty * (w as int) + tx] <= 67_108_864i64
+                    },
+                    forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                        0 <= pr < plan_h && 0 <= pc < stride ==> {
+                            let in_written = (dst_y as int <= pr && pr < (dst_y + y) as int
+                                && dst_x as int <= pc && pc < (dst_x + w) as int)
+                                || (pr == (dst_y + y) as int && dst_x as int <= pc && pc < (dst_x + x) as int);
+                            plane@[pr * (stride as int) + pc] == if in_written {
+                                values[(pr - dst_y as int) * (w as int) + (pc - dst_x as int)] as i32
+                            } else {
+                                orig_plane[pr * (stride as int) + pc]
+                            }
+                        },
+                    !nz ==> forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                        ((dst_y as int <= pr && pr < (dst_y + y) as int
+                            && dst_x as int <= pc && pc < (dst_x + w) as int)
+                            || (pr == (dst_y + y) as int && dst_x as int <= pc && pc < (dst_x + x) as int)) ==>
+                            plane@[pr * (stride as int) + pc] == 0i32,
+                decreases w - x,
+            ))]
+            while x < w {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    crate::specs::fast_idx_bounds(w, h, x, s);
+                    assert(f_base + x == (s + 1) * fw + (x + 1));
+                    assert(f_row@[x as int] == flags@[(f_base + x) as int]);
+                    assert(m_row@[x as int] == mag@[(row_off + x) as int]);
+                }
+                let f = f_row[x];
+                if (f & sig_bit) != 0 {
+                    let raw = m_row[x] >> 1;
+                    if raw > eff_max {
+                        return false;
+                    }
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        let p = row_off + x;
+                        let c = ghost_plane@.coefficients[p as int];
+                        assert(c.significant);
+                        let neg = (f & sign_bit) != 0u64;
+                        assert(neg == c.negative);
+                        crate::specs::fast_direct_9_7_sample_equiv(
+                            m_row@[x as int], c, neg, step, half_step, eff_max,
+                        );
+                    }
+                    let q = (raw as i32) * step_i32 + half_step_i32;
+                    let sample = if (f & sign_bit) != 0 { -q } else { q };
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        let p = row_off + x;
+                        assert(values[p as int] == sample as i64);
+                        assert(dst_start as int + x as int == ((dst_y + y) as int) * (stride as int) + (dst_x + x) as int);
+                        assert forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                            0 <= pr < plan_h && 0 <= pc < stride
+                            && !(pr == (dst_y + y) as int && pc == (dst_x + x) as int) implies
+                            pr * (stride as int) + pc != dst_start as int + x as int by {
+                            crate::specs::rowwise_index(pr, pc, stride as int);
+                            crate::specs::rowwise_index((dst_y + y) as int, (dst_x + x) as int, stride as int);
+                        }
+                    }
+                    plane[dst_start + x] = sample;
+                    nz = true;
+                } else {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        let p = row_off + x;
+                        let c = ghost_plane@.coefficients[p as int];
+                        assert(!c.significant);
+                        crate::specs::fast_direct_empty_sample_equiv(c, step, false);
+                        assert(values[p as int] == 0i64);
+                        let _ = orig_plane[(dst_y as int + y as int) * (stride as int) + (dst_x as int + x as int)];
+                        assert(plane@[((dst_y + y) as int) * (stride as int) + (dst_x + x) as int] == 0i32);
+                    }
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert forall|ty: int, tx: int| 0 <= ty < h && (ty < y || (ty == y && tx < x + 1)) && 0 <= tx < w implies {
+                        let c_spec = #[trigger] ghost_plane@.coefficients[ty * (w as int) + tx];
+                        let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                        mv.is_some()
+                            && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                                <= crate::specs::part2_fused_maximum(step, false)
+                            && -67_108_864i64 <= values[ty * (w as int) + tx]
+                            && values[ty * (w as int) + tx] <= 67_108_864i64
+                    } by {
+                        if ty == y as int && tx == x as int {
+                            let _c = ghost_plane@.coefficients[(row_off + x) as int];
+                        }
+                    }
+                }
+                x += 1;
+            }
+            r += 1;
+        }
+        s += 1;
+    }
+    *nonzero = nz;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(4 * sh >= h);
+        assert forall|k: int| 0 <= k < (w * h) as int implies {
+            let c_spec = #[trigger] ghost_plane@.coefficients[k];
+            let mv = crate::specs::part2_narrow_magnitude(c_spec);
+            mv.is_some()
+                && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                    <= crate::specs::part2_fused_maximum(step, false)
+                && -67_108_864i64 <= values[k]
+                && values[k] <= 67_108_864i64
+        } by {
+            let ty = k / (w as int);
+            let tx = k % (w as int);
+            assert(0 <= ty < h && 0 <= tx < w && ty * (w as int) + tx == k) by (nonlinear_arith)
+                requires w > 0, h > 0, 0 <= k < w * h, ty == k / (w as int), tx == k % (w as int);
+            let _c = ghost_plane@.coefficients[ty * (w as int) + tx];
+        }
+    }
+    true
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
+    requires
+        width > 0 && height > 0,
+        (width as nat) * (height as nat) <= 4096,
+        effective_bitplanes > 0 && effective_bitplanes <= 31,
+        passes > 0 && passes <= 3 * (effective_bitplanes as nat) - 2,
+        !style.selective_arithmetic_coding_bypass,
+        !style.reset_contexts,
+        !style.terminate_all_passes,
+        !style.segmentation_symbols,
+        !style.predictable_termination,
+        !style.force_high_throughput,
+        matches!(style.block_coding, super::Tier1BlockCoding::Legacy),
+    ensures
+        ok ==> {
+            let initial_plane = crate::specs::private_legacy_empty_plane(width, height);
+            let initial_state = crate::specs::Tier1DecoderState {
+                plane: initial_plane,
+                private_plan: false,
+                orientation,
+                style,
+                maximum_passes: (3 * (effective_bitplanes as nat) - 2) as u32,
+                next_pass: 0,
+                bitplane: (effective_bitplanes - 1) as u16,
+                zero_bitplanes: Some(zero_bitplanes),
+                bitplane_state: None,
+                mq_context_state: None,
+                reset_contexts_before_mq: false,
+                decoded_segments: 0,
+                decoded_bytes: 0,
+                legacy_segment: None,
+                legacy_decode_work: 0,
+                ht_cleanup_plane: None,
+                ht_refinement_data: Seq::empty(),
+                ht_refinement_passes: 0,
+                ht_decoded_bitplanes: 0,
+                ht_current_set_has_cleanup: false,
+                ht_sets_seen: 0,
+                allow_multiple_ht_sets,
+                ht_magnitude_bound,
+            };
+            let seg = crate::specs::part1_legacy_segment(
+                initial_state,
+                input@,
+                passes,
+                crate::limits::resource_code_block_pass_limit(limits),
+                crate::limits::resource_code_block_byte_limit(limits),
+                crate::limits::resource_input_byte_limit(limits),
+                crate::limits::resource_work_limit(limits),
+            );
+            seg.0.is_ok()
+                && crate::specs::fast_flags_match_plane(
+                    width as usize,
+                    height as usize,
+                    final(fast_scratch).flags@,
+                    final(fast_scratch).mag@,
+                    seg.1.plane,
+                )
+        },
+))]
+#[allow(clippy::too_many_arguments)]
+fn try_decode_fast_legacy_into_scratch(
+    width: u16,
+    height: u16,
+    effective_bitplanes: u16,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] zero_bitplanes: u16,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] allow_multiple_ht_sets: bool,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] ht_magnitude_bound: u8,
+    orientation: SubbandOrientation,
+    style: Tier1CodingStyle,
+    input: &[u8],
+    passes: u32,
+    fast_scratch: &mut FastLegacyScratch,
+    limits: &ResourceLimits,
+) -> bool {
+    let w = usize::from(width);
+    let h = usize::from(height);
+    let count = w * h;
+    if input.is_empty()
+        || passes > limits.maximum_code_block_passes()
+        || (input.len() as u64) > limits.maximum_code_block_bytes()
+        || (input.len() as u64) > limits.maximum_input_bytes()
+        || (input.len() as u64) > 0xffff_fffd
+    {
+        return false;
+    }
+    let max_work = limits.maximum_work_units();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(w <= 4096 && h <= 4096) by (nonlinear_arith)
+            requires w > 0, h > 0, w * h <= 4096;
+        assert((passes as u64) * (count as u64) * 34u64 + 64u64 <= 91u64 * 4096u64 * 34u64 + 64u64) by (nonlinear_arith)
+            requires passes <= 91u32, count <= 4096usize;
+    }
+    let work_needed = (u64::from(passes) * (count as u64) * 34) + 64;
+    if work_needed > max_work {
+        return false;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((passes as nat) * ((w * h) as nat) * 34nat + 64nat == work_needed as nat) by (nonlinear_arith)
+            requires
+                passes <= 91u32,
+                count == w * h,
+                count <= 4096usize,
+                work_needed == ((passes as u64) * (count as u64) * 34u64 + 64u64);
+    }
+
+    let fw = w + 2;
+    #[allow(clippy::manual_div_ceil)]
+    let fh = (h + 3) / 4 + 2;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(fw * fh <= 4098 * 1026) by (nonlinear_arith)
+            requires fw == w + 2, w <= 4096, fh == (h + 3) / 4 + 2, h <= 4096;
+    }
+    let f_len = fw * fh;
+
+    // Prepare sentinel-padded MQ payload: input + [0xff, 0xff].
+    let padded_len = match input.len().checked_add(2) {
+        Some(v) => v,
+        None => return false,
+    };
+    fast_scratch.padded.clear();
+    if crate::allocation::reserve_additional(&mut fast_scratch.padded, padded_len).is_err() {
+        return false;
+    }
+    fast_scratch.padded.extend_from_slice(input);
+    fast_scratch.padded.push(0xff);
+    fast_scratch.padded.push(0xff);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(crate::specs::fast_mq_padded(fast_scratch.padded@, input@)) by {
+            assert(fast_scratch.padded@.len() == input@.len() + 2);
+            assert forall|i: int| 0 <= i < input@.len() implies fast_scratch.padded@[i] == input@[i] by {}
+            assert(fast_scratch.padded@[input@.len() as int] == 0xffu8);
+            assert(fast_scratch.padded@[(input@.len() + 1) as int] == 0xffu8);
+        }
+    }
+
+    // Prepare flags (zeroing only the active prefix `..f_len`) and mag buffers.
+    if fast_scratch.flags.len() < f_len {
+        let extra = f_len - fast_scratch.flags.len();
+        if crate::allocation::reserve_additional(&mut fast_scratch.flags, extra).is_err() {
+            return false;
+        }
+        fast_scratch.flags.resize(f_len, 0);
+    }
+    let mut fi = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            fi <= f_len,
+            fast_scratch.flags@.len() >= f_len,
+            forall|i: int| 0 <= i < fi ==> #[trigger] fast_scratch.flags@[i] == 0u64,
+        decreases f_len - fi,
+    ))]
+    while fi < f_len {
+        fast_scratch.flags[fi] = 0;
+        fi += 1;
+    }
+    if fast_scratch.mag.len() < count {
+        let extra = count - fast_scratch.mag.len();
+        if crate::allocation::reserve_additional(&mut fast_scratch.mag, extra).is_err() {
+            return false;
+        }
+        fast_scratch.mag.resize(count, 0);
+    }
+
+    let mut mq = match fast_mq_init(
+        &fast_scratch.padded,
+        #[cfg(verus_keep_ghost)]
+        verus_exec_expr!(Ghost(input@)),
+        #[cfg(verus_keep_ghost)]
+        limits.maximum_input_bytes(),
+        #[cfg(verus_keep_ghost)]
+        max_work,
+    ) {
+        Some(v) => v,
+        None => return false,
+    };
+
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost initial_state = crate::specs::Tier1DecoderState {
+            plane: crate::specs::private_legacy_empty_plane(width, height),
+            private_plan: false,
+            orientation,
+            style,
+            maximum_passes: (3 * (effective_bitplanes as nat) - 2) as u32,
+            next_pass: 0,
+            bitplane: (effective_bitplanes - 1) as u16,
+            zero_bitplanes: Some(zero_bitplanes),
+            bitplane_state: None,
+            mq_context_state: None,
+            reset_contexts_before_mq: false,
+            decoded_segments: 0,
+            decoded_bytes: 0,
+            legacy_segment: None,
+            legacy_decode_work: 0,
+            ht_cleanup_plane: None,
+            ht_refinement_data: Seq::empty(),
+            ht_refinement_passes: 0,
+            ht_decoded_bitplanes: 0,
+            ht_current_set_has_cleanup: false,
+            ht_sets_seen: 0,
+            allow_multiple_ht_sets,
+            ht_magnitude_bound,
+        };
+        let ghost mq_init = mq.ghost_mq@;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        mq.ghost_plane@ = crate::specs::private_legacy_empty_plane(width, height);
+        crate::specs::fast_initial_empty_plane(w, h, fast_scratch.flags@, fast_scratch.mag@);
+    }
+
+    let ok = decode_fast_legacy_core(
+        &mut mq,
+        &mut fast_scratch.flags,
+        &mut fast_scratch.mag,
+        w,
+        h,
+        effective_bitplanes,
+        passes,
+        orientation,
+        style.vertical_causal_context,
+        #[cfg(verus_keep_ghost)]
+        verus_exec_expr!(Ghost(initial_state)),
+    );
+    if !ok {
+        return false;
+    }
+
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(crate::specs::part1_legacy_segment);
+        reveal(crate::specs::part1_legacy_segment_admission);
+        reveal(crate::specs::part1_legacy_segment_account);
+        crate::specs::private_legacy_segment_passes_all(style, 0, passes);
+        assert(crate::specs::part1_legacy_plan(style, 0).coding_mode is Mq);
+        let mq_raw = crate::specs::part1_mq_initial(
+            input@,
+            crate::limits::resource_input_byte_limit(limits),
+            crate::limits::resource_work_limit(limits),
+        ).get_Ok_0();
+        assert(crate::specs::part1_legacy_segment_setup(initial_state, mq_raw) == (initial_state, mq_init));
+    }
+    true
+}
+
+/// Fast Legacy Tier-1 decoder entry point for discarded resolution levels (skips word export).
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
+    requires
+        width > 0 && height > 0,
+        (width as nat) * (height as nat) <= 4096,
+        effective_bitplanes > 0 && effective_bitplanes <= 31,
+        passes > 0 && passes <= 3 * (effective_bitplanes as nat) - 2,
+        !style.selective_arithmetic_coding_bypass,
+        !style.reset_contexts,
+        !style.terminate_all_passes,
+        !style.segmentation_symbols,
+        !style.predictable_termination,
+        !style.force_high_throughput,
+        matches!(style.block_coding, super::Tier1BlockCoding::Legacy),
+    ensures
+        ok ==> {
+            let initial_plane = crate::specs::private_legacy_empty_plane(width, height);
+            let initial_state = crate::specs::Tier1DecoderState {
+                plane: initial_plane,
+                private_plan: false,
+                orientation,
+                style,
+                maximum_passes: (3 * (effective_bitplanes as nat) - 2) as u32,
+                next_pass: 0,
+                bitplane: (effective_bitplanes - 1) as u16,
+                zero_bitplanes: Some(zero_bitplanes),
+                bitplane_state: None,
+                mq_context_state: None,
+                reset_contexts_before_mq: false,
+                decoded_segments: 0,
+                decoded_bytes: 0,
+                legacy_segment: None,
+                legacy_decode_work: 0,
+                ht_cleanup_plane: None,
+                ht_refinement_data: Seq::empty(),
+                ht_refinement_passes: 0,
+                ht_decoded_bitplanes: 0,
+                ht_current_set_has_cleanup: false,
+                ht_sets_seen: 0,
+                allow_multiple_ht_sets,
+                ht_magnitude_bound,
+            };
+            crate::specs::part1_legacy_segment(
+                initial_state,
+                input@,
+                passes,
+                crate::limits::resource_code_block_pass_limit(limits),
+                crate::limits::resource_code_block_byte_limit(limits),
+                crate::limits::resource_input_byte_limit(limits),
+                crate::limits::resource_work_limit(limits),
+            ).0.is_ok()
+        },
+))]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn try_decode_fast_legacy_discard(
+    width: u16,
+    height: u16,
+    effective_bitplanes: u16,
+    zero_bitplanes: u16,
+    allow_multiple_ht_sets: bool,
+    ht_magnitude_bound: u8,
+    orientation: SubbandOrientation,
+    style: Tier1CodingStyle,
+    input: &[u8],
+    passes: u32,
+    fast_scratch: &mut FastLegacyScratch,
+    limits: &ResourceLimits,
+) -> bool {
+    try_decode_fast_legacy_into_scratch(
+        width,
+        height,
+        effective_bitplanes,
+        zero_bitplanes,
+        allow_multiple_ht_sets,
+        ht_magnitude_bound,
+        orientation,
+        style,
+        input,
+        passes,
+        fast_scratch,
+        limits,
+    )
+}
+
+/// Fast Legacy Tier-1 decoder streaming decoded coefficients directly row-major into an `i32`
+/// Mallat plane (for `roi_shift == 0`, with `step == 1` for 5/3 or `step > 0` for 9/7).
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(status =>
+    requires
+        width > 0 && height > 0,
+        (width as nat) * (height as nat) <= 4096,
+        effective_bitplanes > 0 && effective_bitplanes <= 31,
+        passes > 0 && passes <= 3 * (effective_bitplanes as nat) - 2,
+        !style.selective_arithmetic_coding_bypass,
+        !style.reset_contexts,
+        !style.terminate_all_passes,
+        !style.segmentation_symbols,
+        !style.predictable_termination,
+        !style.force_high_throughput,
+        matches!(style.block_coding, super::Tier1BlockCoding::Legacy),
+        stride > 0 && plan_h > 0,
+        old(plane)@.len() == stride * plan_h,
+        dst_x + (width as usize) <= stride && dst_y + (height as usize) <= plan_h,
+        if reversible { step == 1i64 } else { step > 0i64 },
+        forall|r: int, c: int| 0 <= r < height && 0 <= c < width ==>
+            #[trigger] old(plane)@[(dst_y as int + r) * (stride as int) + (dst_x as int + c)] == 0i32,
+    ensures
+        final(plane)@.len() == old(plane)@.len(),
+        matches!(status, FastLegacyDirectStatus::Declined) ==> (
+            final(plane)@ == old(plane)@ && *final(nonzero) == *old(nonzero)
+        ),
+        matches!(status, FastLegacyDirectStatus::Placed) ==> {
+            let w = width as usize;
+            let h = height as usize;
+            let initial_plane = crate::specs::private_legacy_empty_plane(width, height);
+            let initial_state = crate::specs::Tier1DecoderState {
+                plane: initial_plane,
+                private_plan: false,
+                orientation,
+                style,
+                maximum_passes: (3 * (effective_bitplanes as nat) - 2) as u32,
+                next_pass: 0,
+                bitplane: (effective_bitplanes - 1) as u16,
+                zero_bitplanes: Some(zero_bitplanes),
+                bitplane_state: None,
+                mq_context_state: None,
+                reset_contexts_before_mq: false,
+                decoded_segments: 0,
+                decoded_bytes: 0,
+                legacy_segment: None,
+                legacy_decode_work: 0,
+                ht_cleanup_plane: None,
+                ht_refinement_data: Seq::empty(),
+                ht_refinement_passes: 0,
+                ht_decoded_bitplanes: 0,
+                ht_current_set_has_cleanup: false,
+                ht_sets_seen: 0,
+                allow_multiple_ht_sets,
+                ht_magnitude_bound,
+            };
+            let seg = crate::specs::part1_legacy_segment(
+                initial_state,
+                input@,
+                passes,
+                crate::limits::resource_code_block_pass_limit(limits),
+                crate::limits::resource_code_block_byte_limit(limits),
+                crate::limits::resource_input_byte_limit(limits),
+                crate::limits::resource_work_limit(limits),
+            );
+            let values = crate::specs::part2_fused_values(seg.1.plane, 0u8, step, reversible);
+            let max_in: i64 = if reversible {
+                134_217_728i64
+            } else {
+                67_108_864i64
+            };
+            seg.0.is_ok()
+                && seg.1.plane.width == width
+                && seg.1.plane.height == height
+                && seg.1.plane.coefficients.len() == w * h
+                && (forall|k: int| 0 <= k < (w * h) as int ==> {
+                    let c_spec = #[trigger] seg.1.plane.coefficients[k];
+                    let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                    c_spec.limbs.len() == 6
+                        && mv.is_some()
+                        && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                            <= crate::specs::part2_fused_maximum(step, reversible)
+                        && -max_in <= values[k]
+                        && values[k] <= max_in
+                })
+                && (forall|pr: int, pc: int| #![trigger final(plane)@[pr * (stride as int) + pc]]
+                    0 <= pr < plan_h && 0 <= pc < stride ==> {
+                        let in_block = dst_y as int <= pr && pr < (dst_y + h) as int
+                            && dst_x as int <= pc && pc < (dst_x + w) as int;
+                        final(plane)@[pr * (stride as int) + pc] == if in_block {
+                            values[(pr - dst_y as int) * (w as int) + (pc - dst_x as int)] as i32
+                        } else {
+                            old(plane)@[pr * (stride as int) + pc]
+                        }
+                    })
+                && (!*final(nonzero) ==> (!*old(nonzero)
+                    && forall|pr: int, pc: int| #![trigger final(plane)@[pr * (stride as int) + pc]]
+                        dst_y as int <= pr && pr < (dst_y + h) as int
+                            && dst_x as int <= pc && pc < (dst_x + w) as int ==>
+                            final(plane)@[pr * (stride as int) + pc] == 0i32))
+        },
+))]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn try_decode_fast_legacy_to_i32_plane(
+    width: u16,
+    height: u16,
+    effective_bitplanes: u16,
+    zero_bitplanes: u16,
+    allow_multiple_ht_sets: bool,
+    ht_magnitude_bound: u8,
+    orientation: SubbandOrientation,
+    style: Tier1CodingStyle,
+    input: &[u8],
+    passes: u32,
+    fast_scratch: &mut FastLegacyScratch,
+    plane: &mut [i32],
+    stride: usize,
+    dst_x: usize,
+    dst_y: usize,
+    plan_h: usize,
+    step: i64,
+    reversible: bool,
+    nonzero: &mut bool,
+    limits: &ResourceLimits,
+) -> FastLegacyDirectStatus {
+    if !try_decode_fast_legacy_into_scratch(
+        width,
+        height,
+        effective_bitplanes,
+        zero_bitplanes,
+        allow_multiple_ht_sets,
+        ht_magnitude_bound,
+        orientation,
+        style,
+        input,
+        passes,
+        fast_scratch,
+        limits,
+    ) {
+        return FastLegacyDirectStatus::Declined;
+    }
+    let w = usize::from(width);
+    let h = usize::from(height);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost seg_plane = crate::specs::part1_legacy_segment(
+            crate::specs::Tier1DecoderState {
+                plane: crate::specs::private_legacy_empty_plane(width, height),
+                private_plan: false,
+                orientation,
+                style,
+                maximum_passes: (3 * (effective_bitplanes as nat) - 2) as u32,
+                next_pass: 0,
+                bitplane: (effective_bitplanes - 1) as u16,
+                zero_bitplanes: Some(zero_bitplanes),
+                bitplane_state: None,
+                mq_context_state: None,
+                reset_contexts_before_mq: false,
+                decoded_segments: 0,
+                decoded_bytes: 0,
+                legacy_segment: None,
+                legacy_decode_work: 0,
+                ht_cleanup_plane: None,
+                ht_refinement_data: Seq::empty(),
+                ht_refinement_passes: 0,
+                ht_decoded_bitplanes: 0,
+                ht_current_set_has_cleanup: false,
+                ht_sets_seen: 0,
+                allow_multiple_ht_sets,
+                ht_magnitude_bound,
+            },
+            input@,
+            passes,
+            crate::limits::resource_code_block_pass_limit(limits),
+            crate::limits::resource_code_block_byte_limit(limits),
+            crate::limits::resource_input_byte_limit(limits),
+            crate::limits::resource_work_limit(limits),
+        ).1.plane;
+    }
+    let placed = if reversible {
+        export_fast_legacy_5_3_to_i32_plane(
+            &fast_scratch.flags,
+            &fast_scratch.mag,
+            w,
+            h,
+            plane,
+            stride,
+            dst_x,
+            dst_y,
+            plan_h,
+            nonzero,
+            #[cfg(verus_keep_ghost)]
+            verus_exec_expr!(Ghost(seg_plane)),
+        )
+    } else {
+        export_fast_legacy_9_7_to_i32_plane(
+            &fast_scratch.flags,
+            &fast_scratch.mag,
+            w,
+            h,
+            plane,
+            stride,
+            dst_x,
+            dst_y,
+            plan_h,
+            step,
+            nonzero,
+            #[cfg(verus_keep_ghost)]
+            verus_exec_expr!(Ghost(seg_plane)),
+        )
+    };
+    if !placed {
+        return FastLegacyDirectStatus::Overflow;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|k: int| 0 <= k < (w * h) as int implies
+            #[trigger] seg_plane.coefficients[k].limbs.len() == 6 by {
+            let ty = k / (w as int);
+            let tx = k % (w as int);
+            assert(0 <= ty < h && 0 <= tx < w && ty * (w as int) + tx == k) by (nonlinear_arith)
+                requires w > 0, h > 0, 0 <= k < w * h, ty == k / (w as int), tx == k % (w as int);
+            let _c = seg_plane.coefficients[ty * (w as int) + tx];
+            assert(crate::specs::tier1_empty_coefficient().limbs.len() == 6) by (compute);
+        }
+    }
+    FastLegacyDirectStatus::Placed
+}
+
 /// Fast Legacy Tier-1 decoder entry point writing exact compact `u64` words into `scratch`.
 ///
 /// Performs an upfront conservative work-budget check (`passes * count * 34 + 64 <= max_work_units`)
@@ -7233,9 +8519,9 @@ pub(crate) fn try_decode_fast_legacy_scratch(
     width: u16,
     height: u16,
     effective_bitplanes: u16,
-    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] zero_bitplanes: u16,
-    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] allow_multiple_ht_sets: bool,
-    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] ht_magnitude_bound: u8,
+    zero_bitplanes: u16,
+    allow_multiple_ht_sets: bool,
+    ht_magnitude_bound: u8,
     orientation: SubbandOrientation,
     style: Tier1CodingStyle,
     input: &[u8],
@@ -7244,99 +8530,25 @@ pub(crate) fn try_decode_fast_legacy_scratch(
     mut scratch: Vec<u64>,
     limits: &ResourceLimits,
 ) -> (bool, Vec<u64>) {
+    if !try_decode_fast_legacy_into_scratch(
+        width,
+        height,
+        effective_bitplanes,
+        zero_bitplanes,
+        allow_multiple_ht_sets,
+        ht_magnitude_bound,
+        orientation,
+        style,
+        input,
+        passes,
+        fast_scratch,
+        limits,
+    ) {
+        return (false, scratch);
+    }
     let w = usize::from(width);
     let h = usize::from(height);
     let count = w * h;
-    if input.is_empty()
-        || passes > limits.maximum_code_block_passes()
-        || (input.len() as u64) > limits.maximum_code_block_bytes()
-        || (input.len() as u64) > limits.maximum_input_bytes()
-        || (input.len() as u64) > 0xffff_fffd
-    {
-        return (false, scratch);
-    }
-    let max_work = limits.maximum_work_units();
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(w <= 4096 && h <= 4096) by (nonlinear_arith)
-            requires w > 0, h > 0, w * h <= 4096;
-        assert((passes as u64) * (count as u64) * 34u64 + 64u64 <= 91u64 * 4096u64 * 34u64 + 64u64) by (nonlinear_arith)
-            requires passes <= 91u32, count <= 4096usize;
-    }
-    let work_needed = (u64::from(passes) * (count as u64) * 34) + 64;
-    if work_needed > max_work {
-        return (false, scratch);
-    }
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert((passes as nat) * ((w * h) as nat) * 34nat + 64nat == work_needed as nat) by (nonlinear_arith)
-            requires
-                passes <= 91u32,
-                count == w * h,
-                count <= 4096usize,
-                work_needed == ((passes as u64) * (count as u64) * 34u64 + 64u64);
-    }
-
-    let fw = w + 2;
-    #[allow(clippy::manual_div_ceil)]
-    let fh = (h + 3) / 4 + 2;
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(fw * fh <= 4098 * 1026) by (nonlinear_arith)
-            requires fw == w + 2, w <= 4096, fh == (h + 3) / 4 + 2, h <= 4096;
-    }
-    let f_len = fw * fh;
-
-    // Prepare sentinel-padded MQ payload: input + [0xff, 0xff].
-    let padded_len = match input.len().checked_add(2) {
-        Some(v) => v,
-        None => return (false, scratch),
-    };
-    fast_scratch.padded.clear();
-    if crate::allocation::reserve_additional(&mut fast_scratch.padded, padded_len).is_err() {
-        return (false, scratch);
-    }
-    fast_scratch.padded.extend_from_slice(input);
-    fast_scratch.padded.push(0xff);
-    fast_scratch.padded.push(0xff);
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(crate::specs::fast_mq_padded(fast_scratch.padded@, input@)) by {
-            assert(fast_scratch.padded@.len() == input@.len() + 2);
-            assert forall|i: int| 0 <= i < input@.len() implies fast_scratch.padded@[i] == input@[i] by {}
-            assert(fast_scratch.padded@[input@.len() as int] == 0xffu8);
-            assert(fast_scratch.padded@[(input@.len() + 1) as int] == 0xffu8);
-        }
-    }
-
-    // Prepare flags (zeroing only the active prefix `..f_len`) and mag buffers.
-    if fast_scratch.flags.len() < f_len {
-        let extra = f_len - fast_scratch.flags.len();
-        if crate::allocation::reserve_additional(&mut fast_scratch.flags, extra).is_err() {
-            return (false, scratch);
-        }
-        fast_scratch.flags.resize(f_len, 0);
-    }
-    let mut fi = 0_usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            fi <= f_len,
-            fast_scratch.flags@.len() >= f_len,
-            forall|i: int| 0 <= i < fi ==> #[trigger] fast_scratch.flags@[i] == 0u64,
-        decreases f_len - fi,
-    ))]
-    while fi < f_len {
-        fast_scratch.flags[fi] = 0;
-        fi += 1;
-    }
-    if fast_scratch.mag.len() < count {
-        let extra = count - fast_scratch.mag.len();
-        if crate::allocation::reserve_additional(&mut fast_scratch.mag, extra).is_err() {
-            return (false, scratch);
-        }
-        fast_scratch.mag.resize(count, 0);
-    }
-
     // Prepare compact word output buffer.
     if scratch.len() < count {
         let extra = count - scratch.len();
@@ -7347,72 +8559,42 @@ pub(crate) fn try_decode_fast_legacy_scratch(
     } else if scratch.len() > count {
         scratch.truncate(count);
     }
-
-    let mut mq = match fast_mq_init(
-        &fast_scratch.padded,
-        #[cfg(verus_keep_ghost)]
-        verus_exec_expr!(Ghost(input@)),
-        #[cfg(verus_keep_ghost)]
-        limits.maximum_input_bytes(),
-        #[cfg(verus_keep_ghost)]
-        max_work,
-    ) {
-        Some(v) => v,
-        None => return (false, scratch),
-    };
-
     #[cfg(verus_keep_ghost)]
     proof_decl! {
-        let ghost initial_state = crate::specs::Tier1DecoderState {
-            plane: crate::specs::private_legacy_empty_plane(width, height),
-            private_plan: false,
-            orientation,
-            style,
-            maximum_passes: (3 * (effective_bitplanes as nat) - 2) as u32,
-            next_pass: 0,
-            bitplane: (effective_bitplanes - 1) as u16,
-            zero_bitplanes: Some(zero_bitplanes),
-            bitplane_state: None,
-            mq_context_state: None,
-            reset_contexts_before_mq: false,
-            decoded_segments: 0,
-            decoded_bytes: 0,
-            legacy_segment: None,
-            legacy_decode_work: 0,
-            ht_cleanup_plane: None,
-            ht_refinement_data: Seq::empty(),
-            ht_refinement_passes: 0,
-            ht_decoded_bitplanes: 0,
-            ht_current_set_has_cleanup: false,
-            ht_sets_seen: 0,
-            allow_multiple_ht_sets,
-            ht_magnitude_bound,
-        };
-        let ghost mq_init = mq.ghost_mq@;
+        let ghost seg_plane = crate::specs::part1_legacy_segment(
+            crate::specs::Tier1DecoderState {
+                plane: crate::specs::private_legacy_empty_plane(width, height),
+                private_plan: false,
+                orientation,
+                style,
+                maximum_passes: (3 * (effective_bitplanes as nat) - 2) as u32,
+                next_pass: 0,
+                bitplane: (effective_bitplanes - 1) as u16,
+                zero_bitplanes: Some(zero_bitplanes),
+                bitplane_state: None,
+                mq_context_state: None,
+                reset_contexts_before_mq: false,
+                decoded_segments: 0,
+                decoded_bytes: 0,
+                legacy_segment: None,
+                legacy_decode_work: 0,
+                ht_cleanup_plane: None,
+                ht_refinement_data: Seq::empty(),
+                ht_refinement_passes: 0,
+                ht_decoded_bitplanes: 0,
+                ht_current_set_has_cleanup: false,
+                ht_sets_seen: 0,
+                allow_multiple_ht_sets,
+                ht_magnitude_bound,
+            },
+            input@,
+            passes,
+            crate::limits::resource_code_block_pass_limit(limits),
+            crate::limits::resource_code_block_byte_limit(limits),
+            crate::limits::resource_input_byte_limit(limits),
+            crate::limits::resource_work_limit(limits),
+        ).1.plane;
     }
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        mq.ghost_plane@ = crate::specs::private_legacy_empty_plane(width, height);
-        crate::specs::fast_initial_empty_plane(w, h, fast_scratch.flags@, fast_scratch.mag@);
-    }
-
-    let ok = decode_fast_legacy_core(
-        &mut mq,
-        &mut fast_scratch.flags,
-        &mut fast_scratch.mag,
-        w,
-        h,
-        effective_bitplanes,
-        passes,
-        orientation,
-        style.vertical_causal_context,
-        #[cfg(verus_keep_ghost)]
-        verus_exec_expr!(Ghost(initial_state)),
-    );
-    if !ok {
-        return (false, scratch);
-    }
-
     export_compact_words(
         &fast_scratch.flags,
         &fast_scratch.mag,
@@ -7420,23 +8602,8 @@ pub(crate) fn try_decode_fast_legacy_scratch(
         w,
         h,
         #[cfg(verus_keep_ghost)]
-        verus_exec_expr!(Ghost(mq.ghost_plane@)),
+        verus_exec_expr!(Ghost(seg_plane)),
     );
-
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        reveal(crate::specs::part1_legacy_segment);
-        reveal(crate::specs::part1_legacy_segment_admission);
-        reveal(crate::specs::part1_legacy_segment_account);
-        crate::specs::private_legacy_segment_passes_all(style, 0, passes);
-        assert(crate::specs::part1_legacy_plan(style, 0).coding_mode is Mq);
-        let mq_raw = crate::specs::part1_mq_initial(
-            input@,
-            crate::limits::resource_input_byte_limit(limits),
-            crate::limits::resource_work_limit(limits),
-        ).get_Ok_0();
-        assert(crate::specs::part1_legacy_segment_setup(initial_state, mq_raw) == (initial_state, mq_init));
-    }
     (true, scratch)
 }
 
@@ -7663,5 +8830,281 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn fast_legacy_direct_i32_matches_quantize_bounded_across_5_3_and_9_7() {
+        assert_eq!(
+            DIRECT_MAX_5_3_INPUT,
+            crate::transform::MAX_5_3_1D_INPUT as u32
+        );
+        assert_eq!(
+            DIRECT_MAX_9_7_INPUT,
+            i64::from(crate::transform::MAX_9_7_1D_INPUT)
+        );
+        let limits = ResourceLimits::default();
+        let style = Tier1CodingStyle::default();
+        let input = [
+            0x84_u8, 0x3f, 0x00, 0xff, 0x7f, 0x12, 0x55, 0xa9, 0x03, 0xff, 0x00, 0xfe,
+        ];
+        let mut fast_scratch = FastLegacyScratch::new();
+        let sentinel = 0x1234_5678_i32;
+
+        // Warm up scratch on largest block first so we can verify zero reallocation on reuse.
+        let mut warm_plane = vec![0_i32; 16 * 16];
+        let mut warm_nz = false;
+        assert_eq!(
+            try_decode_fast_legacy_to_i32_plane(
+                16,
+                16,
+                6,
+                0,
+                false,
+                74,
+                SubbandOrientation::Ll,
+                style,
+                &input,
+                16,
+                &mut fast_scratch,
+                &mut warm_plane,
+                16,
+                0,
+                0,
+                16,
+                1,
+                true,
+                &mut warm_nz,
+                &limits,
+            ),
+            FastLegacyDirectStatus::Placed
+        );
+        let peak_flags_cap = fast_scratch.flags.capacity();
+        let peak_mag_cap = fast_scratch.mag.capacity();
+
+        for &(w, h, bp, passes) in &[(7_u16, 11_u16, 6_u16, 10_u32), (13, 9, 8, 22)] {
+            let mut wide =
+                Tier1CodeBlockDecoder::new(w, h, bp, SubbandOrientation::Hl, style).unwrap();
+            wide.decode_segment(&input, passes as u8, &limits).unwrap();
+            let stride = usize::from(w) + 5;
+            let plan_h = usize::from(h) + 4;
+            let dst_x = 3;
+            let dst_y = 2;
+
+            for &(reversible, step) in &[
+                (true, 1_i64),
+                (false, 1_i64),
+                (false, 3_i64),
+                (false, 65_536_i64),
+                (false, 65_537_i64),
+                (false, 100_001_i64),
+            ] {
+                let mut plane = vec![sentinel; stride * plan_h];
+                for r in 0..usize::from(h) {
+                    for c in 0..usize::from(w) {
+                        plane[(dst_y + r) * stride + (dst_x + c)] = 0;
+                    }
+                }
+                let mut nz = false;
+                let status = try_decode_fast_legacy_to_i32_plane(
+                    w,
+                    h,
+                    bp,
+                    0,
+                    false,
+                    74,
+                    SubbandOrientation::Hl,
+                    style,
+                    &input,
+                    passes,
+                    &mut fast_scratch,
+                    &mut plane,
+                    stride,
+                    dst_x,
+                    dst_y,
+                    plan_h,
+                    step,
+                    reversible,
+                    &mut nz,
+                    &limits,
+                );
+                assert_eq!(status, FastLegacyDirectStatus::Placed);
+                let mut expected_nz = false;
+                for pr in 0..plan_h {
+                    for pc in 0..stride {
+                        let actual = plane[pr * stride + pc];
+                        if pr >= dst_y
+                            && pr < dst_y + usize::from(h)
+                            && pc >= dst_x
+                            && pc < dst_x + usize::from(w)
+                        {
+                            let r = pr - dst_y;
+                            let c = pc - dst_x;
+                            let coeff = wide.plane().coefficients()[r * usize::from(w) + c];
+                            let expected = if !coeff.significant {
+                                0_i32
+                            } else {
+                                let bp_last = coeff.legacy_bitplane.unwrap();
+                                let midpoint = if bp_last == 0 {
+                                    0
+                                } else {
+                                    1_u64 << (bp_last - 1)
+                                };
+                                let mag = coeff.magnitude + midpoint;
+                                crate::transform::quantize_bounded_magnitude(
+                                    mag,
+                                    coeff.negative,
+                                    step,
+                                    reversible,
+                                ) as i32
+                            };
+                            if expected != 0 {
+                                expected_nz = true;
+                            }
+                            assert_eq!(
+                                actual, expected,
+                                "mismatch at ({r},{c}) rev={reversible} step={step}"
+                            );
+                        } else {
+                            assert_eq!(actual, sentinel, "corrupted sentinel at ({pr},{pc})");
+                        }
+                    }
+                }
+                assert_eq!(nz, expected_nz);
+            }
+        }
+        assert_eq!(fast_scratch.flags.capacity(), peak_flags_cap);
+        assert_eq!(fast_scratch.mag.capacity(), peak_mag_cap);
+    }
+
+    #[test]
+    fn fast_legacy_direct_i32_handles_overflow_declined_and_discard() {
+        let limits = ResourceLimits::default();
+        let style = Tier1CodingStyle::default();
+        let input = [
+            0xaa_u8, 0x55, 0x13, 0x37, 0xc0, 0xde, 0xff, 0x7f, 0x01, 0x80, 0x42, 0x99,
+        ];
+        let mut fast_scratch = FastLegacyScratch::new();
+
+        // 1. 9/7 overflow when step > 2 * MAX_9_7_1D_INPUT (eff_max == 0) on non-zero block.
+        let mut plane = vec![0_i32; 64];
+        let mut nz = false;
+        assert_eq!(
+            try_decode_fast_legacy_to_i32_plane(
+                8,
+                8,
+                6,
+                0,
+                false,
+                74,
+                SubbandOrientation::Ll,
+                style,
+                &input,
+                10,
+                &mut fast_scratch,
+                &mut plane,
+                8,
+                0,
+                0,
+                8,
+                200_000_000,
+                false,
+                &mut nz,
+                &limits,
+            ),
+            FastLegacyDirectStatus::Overflow
+        );
+
+        // 2. 5/3 overflow when 31-bitplane magnitude exceeds MAX_5_3_1D_INPUT (2^27).
+        let mut plane31 = vec![0_i32; 64];
+        let mut nz31 = false;
+        assert_eq!(
+            try_decode_fast_legacy_to_i32_plane(
+                8,
+                8,
+                31,
+                0,
+                false,
+                74,
+                SubbandOrientation::Ll,
+                style,
+                &input,
+                91,
+                &mut fast_scratch,
+                &mut plane31,
+                8,
+                0,
+                0,
+                8,
+                1,
+                true,
+                &mut nz31,
+                &limits,
+            ),
+            FastLegacyDirectStatus::Overflow
+        );
+
+        // 3. Declined under tight work budget leaves plane and nonzero untouched.
+        let tight = ResourceLimits::default()
+            .with_maximum_work_units(10_000)
+            .unwrap();
+        let mut untouched = vec![0_i32; 256];
+        let mut nz_declined = false;
+        assert_eq!(
+            try_decode_fast_legacy_to_i32_plane(
+                16,
+                16,
+                6,
+                0,
+                false,
+                74,
+                SubbandOrientation::Ll,
+                style,
+                &input,
+                10,
+                &mut fast_scratch,
+                &mut untouched,
+                16,
+                0,
+                0,
+                16,
+                1,
+                true,
+                &mut nz_declined,
+                &tight,
+            ),
+            FastLegacyDirectStatus::Declined
+        );
+        assert!(untouched.iter().all(|&v| v == 0));
+        assert!(!nz_declined);
+
+        // 4. Discard fast path succeeds on normal budget and declines on tight budget.
+        assert!(try_decode_fast_legacy_discard(
+            8,
+            8,
+            6,
+            0,
+            false,
+            74,
+            SubbandOrientation::Ll,
+            style,
+            &input,
+            10,
+            &mut fast_scratch,
+            &limits,
+        ));
+        assert!(!try_decode_fast_legacy_discard(
+            16,
+            16,
+            6,
+            0,
+            false,
+            74,
+            SubbandOrientation::Ll,
+            style,
+            &input,
+            10,
+            &mut fast_scratch,
+            &tight,
+        ));
     }
 }
