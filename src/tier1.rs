@@ -597,7 +597,12 @@ mod ht_refinement_readers;
 mod ht_segments;
 pub use ht_segments::parse_ht_block_segments;
 mod compact_legacy;
+#[allow(unused_imports)]
 pub(crate) use compact_legacy::decode_compact_legacy_scratch;
+pub(crate) use compact_legacy::decode_compact_legacy_with_fast_scratch;
+pub(crate) use fast_legacy::FastLegacyScratch;
+#[cfg_attr(verus_keep_ghost, verifier::verify)]
+mod fast_legacy;
 pub(crate) use ht_cleanup::{HtCompactScratch, decode_compact_ht_cleanup_scratch};
 #[cfg_attr(verus_keep_ghost, verifier::verify)]
 mod legacy_passes;
