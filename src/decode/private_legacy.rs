@@ -1933,10 +1933,67 @@ pub(super) fn decode_private_legacy_block_compact(
         }
         return (true, scratch);
     }
+    decode_private_legacy_block_multilayer_cold(block, fast_scratch, scratch, concat_buf, limits)
+}
 
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verifier::rlimit(40))]
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires
+        block.first.is_some(),
+        block.extra.len() >= 1,
+        crate::specs::private_legacy_style_ok(block.style),
+        private_legacy_block_fields_ok(block),
+        crate::specs::private_legacy_block_valid(
+            crate::packet::private_legacy_block_view(block),
+            crate::limits::resource_code_block_pass_limit(limits),
+            crate::limits::resource_code_block_byte_limit(limits),
+            crate::limits::resource_input_byte_limit(limits),
+            crate::limits::resource_work_limit(limits),
+        ),
+    ensures
+        result.0 ==> {
+            let b = crate::packet::private_legacy_block_view(block);
+            let pass_limit = crate::limits::resource_code_block_pass_limit(limits);
+            let byte_limit = crate::limits::resource_code_block_byte_limit(limits);
+            let input_limit = crate::limits::resource_input_byte_limit(limits);
+            let work_limit = crate::limits::resource_work_limit(limits);
+            result.1.len() == (block.width as nat) * (block.height as nat)
+                && crate::specs::private_legacy_block_segment_ok(
+                    b, pass_limit, byte_limit, input_limit, work_limit,
+                )
+                && crate::specs::private_legacy_compact_plane(block.width, block.height, result.1@)
+                    == crate::specs::private_legacy_block_logical(
+                        b, pass_limit, byte_limit, input_limit, work_limit,
+                    ).plane
+        },
+))]
+#[cold]
+#[inline(never)]
+fn decode_private_legacy_block_multilayer_cold(
+    block: &PrivateLegacyBlock<'_>,
+    fast_scratch: &mut FastLegacyScratch,
+    mut scratch: Vec<u64>,
+    concat_buf: &mut Vec<u8>,
+    limits: &ResourceLimits,
+) -> (bool, Vec<u64>) {
+    let Some(first_contrib) = block.first else {
+        return (false, scratch);
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost b = crate::packet::private_legacy_block_view(block);
+        let ghost cs = b.contributions;
+        let ghost pass_limit = crate::limits::resource_code_block_pass_limit(limits);
+        let ghost byte_limit = crate::limits::resource_code_block_byte_limit(limits);
+        let ghost input_limit = crate::limits::resource_input_byte_limit(limits);
+        let ghost work_limit = crate::limits::resource_work_limit(limits);
+    }
+    let eff_bp = block.significant_bitplanes - first_contrib.zero_bitplanes;
     let samples = u64::from(block.width) * u64::from(block.height);
     let work_half_ok = limits.maximum_work_units() <= u64::MAX / 2;
-    let total_totality_ok = if block.collapse_safe && work_half_ok {
+    let collapse_safe = block.safe_prefix_state == u8::MAX;
+    let total_totality_ok = if collapse_safe && work_half_ok {
         match samples.checked_mul(u64::from(block.total_passes)) {
             Some(base) => match base.checked_mul(40) {
                 Some(tw) => tw <= limits.maximum_work_units(),
@@ -2040,6 +2097,8 @@ pub(super) fn decode_private_legacy_block_compact(
             eff_bp == block.significant_bitplanes - first_contrib.zero_bitplanes,
             samples as nat == (block.width as nat) * (block.height as nat),
             work_half_ok == (work_limit <= u64::MAX / 2),
+            collapse_safe == (block.safe_prefix_state == u8::MAX),
+            block.extra.len() >= 1,
             crate::specs::private_legacy_style_ok(block.style),
             private_legacy_block_fields_ok(block),
             crate::specs::private_legacy_block_valid(b, pass_limit, byte_limit, input_limit, work_limit),
@@ -2095,21 +2154,28 @@ pub(super) fn decode_private_legacy_block_compact(
             let bk = crate::specs::private_legacy_block_prefix_spec(b, k as int);
             assert(bk.contributions[0] == cs[0]);
         }
-        let skip_decode =
-            if k < total_contribs && k <= usize::from(block.safe_prefix_len) && work_half_ok {
-                match samples.checked_mul(u64::from(cum_passes)) {
-                    Some(base) => match base.checked_mul(40) {
-                        Some(tw) => tw <= limits.maximum_work_units(),
-                        None => false,
-                    },
+        let safe_prefix_len = if collapse_safe {
+            total_contribs
+        } else {
+            usize::from(block.safe_prefix_state)
+        };
+        let skip_decode = if k < total_contribs && k <= safe_prefix_len && work_half_ok {
+            match samples.checked_mul(u64::from(cum_passes)) {
+                Some(base) => match base.checked_mul(40) {
+                    Some(tw) => tw <= limits.maximum_work_units(),
                     None => false,
-                }
-            } else {
-                false
-            };
+                },
+                None => false,
+            }
+        } else {
+            false
+        };
         if skip_decode {
             #[cfg(verus_keep_ghost)]
             proof! {
+                if collapse_safe {
+                    assert(cs.take(total_contribs as int) =~= cs);
+                }
                 assert(40 * ((b.width as nat) * (b.height as nat))
                     * crate::specs::private_legacy_total_passes(cs.take(k as int)) <= work_limit as nat) by(nonlinear_arith)
                     requires
@@ -2117,7 +2183,7 @@ pub(super) fn decode_private_legacy_block_compact(
                         cum_passes as nat == crate::specs::private_legacy_total_passes(cs.take(k as int)),
                         (samples as nat) * (cum_passes as nat) * 40 <= work_limit as nat;
                 crate::specs::private_legacy_prefix_no_ff_ok(
-                    b, block.safe_prefix_len as nat, k as nat, pass_limit, byte_limit, input_limit, work_limit,
+                    b, safe_prefix_len as nat, k as nat, pass_limit, byte_limit, input_limit, work_limit,
                 );
             }
         } else {
@@ -3612,14 +3678,15 @@ mod tests {
                 "collect_private_legacy_packets must succeed for {label}"
             );
             assert_eq!(plan.blocks.len(), 1);
-            assert!(
-                !plan.blocks[0].collapse_safe,
+            assert_ne!(
+                plan.blocks[0].safe_prefix_state,
+                u8::MAX,
                 "collapse_safe must be false for {label}"
             );
             assert_eq!(
-                usize::from(plan.blocks[0].safe_prefix_len),
+                usize::from(plan.blocks[0].safe_prefix_state),
                 expected_safe_prefix,
-                "unexpected safe_prefix_len for {label}"
+                "unexpected safe_prefix_state for {label}"
             );
 
             let fast = try_decode(

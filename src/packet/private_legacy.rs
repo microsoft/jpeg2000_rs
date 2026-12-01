@@ -46,8 +46,9 @@ pub(crate) struct PrivateLegacyBlock<'data> {
     pub(crate) total_bytes: u64,
     pub(crate) legacy_work: u64,
     pub(crate) last_byte: u8,
-    pub(crate) collapse_safe: bool,
-    pub(crate) safe_prefix_len: u16,
+    /// `u8::MAX` means all recorded layers are collapse-safe (no `0xFF 0x80..=0x8F`);
+    /// values `0..u8::MAX` encode `!collapse_safe` with that many leading clean layers.
+    pub(crate) safe_prefix_state: u8,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -100,8 +101,7 @@ pub(crate) open spec fn private_legacy_block_fields_ok(block: &PrivateLegacyBloc
             && block.total_passes == 0
             && block.total_bytes == 0
             && block.legacy_work == 0
-            && block.collapse_safe
-            && block.safe_prefix_len == 0,
+            && block.safe_prefix_state == u8::MAX,
         Some(_) => {
             let v = private_legacy_block_view(block);
             let samples = (block.width as nat) * (block.height as nat);
@@ -111,12 +111,16 @@ pub(crate) open spec fn private_legacy_block_fields_ok(block: &PrivateLegacyBloc
                 && block.legacy_work as nat == crate::specs::private_legacy_total_work(samples, v.contributions)
                 && body.len() > 0
                 && block.last_byte == body.last()
-                && block.safe_prefix_len <= v.contributions.len()
-                && (block.collapse_safe && block.extra.len() >= 1 ==> block.safe_prefix_len == v.contributions.len())
-                && (block.safe_prefix_len >= 1 ==>
-                    crate::specs::private_legacy_no_invalid_ff_pair(
-                        crate::specs::private_legacy_concat_body(v.contributions.take(block.safe_prefix_len as int))
-                    ))
+                && (block.safe_prefix_state == u8::MAX ==> (
+                    block.extra.len() >= 1 ==> crate::specs::private_legacy_no_invalid_ff_pair(body)
+                ))
+                && (block.safe_prefix_state < u8::MAX ==> (
+                    (block.safe_prefix_state as nat) <= v.contributions.len()
+                        && (block.safe_prefix_state >= 1 ==>
+                            crate::specs::private_legacy_no_invalid_ff_pair(
+                                crate::specs::private_legacy_concat_body(v.contributions.take(block.safe_prefix_state as int))
+                            ))
+                ))
         }
     }
 }
@@ -372,8 +376,7 @@ pub(crate) fn new_private_legacy_block<'data>(
         total_bytes: 0,
         legacy_work: 0,
         last_byte: 0,
-        collapse_safe: true,
-        safe_prefix_len: 0,
+        safe_prefix_state: u8::MAX,
     };
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -414,7 +417,7 @@ fn slice_no_invalid_ff_pair(bytes: &[u8]) -> bool {
 }
 
 impl<'data> PrivateLegacyBlock<'data> {
-    #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+    #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verifier::rlimit(60))]
     #[cfg_attr(verus_keep_ghost, verus_spec(result =>
         requires
             private_legacy_block_fields_ok(old(self)),
@@ -516,6 +519,8 @@ impl<'data> PrivateLegacyBlock<'data> {
                 assert(after_view.contributions.drop_last() =~= Seq::<(crate::specs::Part1CodeBlockContribution, Seq<u8>)>::empty());
                 assert(crate::specs::private_legacy_concat_body(after_view.contributions) =~= body@);
                 assert(crate::specs::private_legacy_total_passes(after_view.contributions) == 1);
+                assert((samples as nat) * 1 == samples as nat);
+                assert(crate::specs::private_legacy_total_work(samples as nat, after_view.contributions.drop_last()) == 0);
                 assert(crate::specs::private_legacy_total_work(samples as nat, after_view.contributions) == legacy_work as nat);
                 assert(after_view.contributions.take(0) =~= before_view.contributions);
             }
@@ -608,15 +613,23 @@ impl<'data> PrivateLegacyBlock<'data> {
                 let Some(next_len) = self.extra.len().checked_add(2) else {
                     return false;
                 };
-                let Ok(next_len_u16) = u16::try_from(next_len) else {
+                if next_len >= usize::from(u8::MAX) {
                     return false;
-                };
+                }
                 if crate::allocation::reserve_additional(&mut self.extra, 1).is_err() {
                     return false;
                 }
-                let prev_len_u16 = (self.extra.len() + 1) as u16;
-                let prev_collapse_safe = self.collapse_safe;
-                let prev_safe_prefix_len = self.safe_prefix_len;
+                let prev_len = self.extra.len() + 1;
+                let prev_collapse_safe = self.safe_prefix_state == u8::MAX;
+                let prev_safe_prefix_len = if prev_collapse_safe {
+                    if self.extra.is_empty() {
+                        0_usize
+                    } else {
+                        prev_len
+                    }
+                } else {
+                    usize::from(self.safe_prefix_state)
+                };
                 let prev_clean = if prev_collapse_safe {
                     if self.extra.is_empty() {
                         slice_no_invalid_ff_pair(first.body)
@@ -644,11 +657,11 @@ impl<'data> PrivateLegacyBlock<'data> {
                 let (next_collapse_safe, next_safe_prefix_len) = if !prev_collapse_safe {
                     (false, prev_safe_prefix_len)
                 } else if !prev_clean {
-                    (false, 0_u16)
+                    (false, 0_usize)
                 } else if body_clean {
-                    (true, next_len_u16)
+                    (true, next_len)
                 } else {
-                    (false, prev_len_u16)
+                    (false, prev_len)
                 };
                 self.extra.push(PrivateLegacyContribution {
                     zero_bitplanes: contribution.zero_bitplanes,
@@ -664,11 +677,17 @@ impl<'data> PrivateLegacyBlock<'data> {
                 if !body.is_empty() {
                     self.last_byte = body[body.len() - 1];
                 }
-                self.collapse_safe = next_collapse_safe;
-                self.safe_prefix_len = next_safe_prefix_len;
+                self.safe_prefix_state = if next_collapse_safe {
+                    u8::MAX
+                } else {
+                    next_safe_prefix_len as u8
+                };
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     assert(private_legacy_block_view(self).contributions =~= before_view.contributions.push((c_spec, body@)));
+                    if prev_collapse_safe && before_view.contributions.len() >= 2 {
+                        assert(before_view.contributions.take(prev_safe_prefix_len as int) =~= before_view.contributions);
+                    }
                     record_extra_contribution_proof(
                         before_view,
                         private_legacy_block_view(self),
@@ -681,13 +700,17 @@ impl<'data> PrivateLegacyBlock<'data> {
                         step_base,
                         old(self).last_byte,
                         prev_collapse_safe,
-                        prev_safe_prefix_len as usize,
+                        prev_safe_prefix_len,
                         prev_clean,
                         body_clean,
                         next_collapse_safe,
-                        next_safe_prefix_len as usize,
+                        next_safe_prefix_len,
                         limits,
                     );
+                    if next_collapse_safe {
+                        assert(private_legacy_block_view(self).contributions.take(next_safe_prefix_len as int)
+                            =~= private_legacy_block_view(self).contributions);
+                    }
                 }
                 true
             }
