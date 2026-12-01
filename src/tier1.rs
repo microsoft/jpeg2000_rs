@@ -12,6 +12,7 @@ use crate::transform::SignedMagnitude;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verifier::verify)]
 #[path = "tier1_ht_tables.rs"]
 mod ht_vlc_tables;
 
@@ -569,6 +570,8 @@ pub(crate) use contributions::tier1_configured_decoder;
 pub(crate) use contributions::tier1_configured_decoder_with_checkpoint;
 #[cfg(any(test, verus_keep_ghost))]
 pub(crate) use contributions::tier1_decoder_from_dimensions;
+#[cfg_attr(verus_keep_ghost, verifier::verify)]
+mod fast_ht;
 #[cfg_attr(verus_keep_ghost, verifier::verify)]
 mod ht_cleanup;
 pub use ht_cleanup::complete_ht_kappa;
