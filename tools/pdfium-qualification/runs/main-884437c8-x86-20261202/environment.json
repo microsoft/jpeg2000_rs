@@ -1,0 +1,45 @@
+{
+  "cpu": "AMD EPYC 7763",
+  "architecture": "x86_64",
+  "shared_host": true,
+  "compiler": "clang version 24.0.0git (https://chromium.googlesource.com/a/external/github.com/llvm/llvm-project e063be79adf127cce301fe5948273102a33012b6)",
+  "rustc_verbose": "rustc 1.101.0-nightly (8a9dd7abd 2026-10-15) (8a9dd7abdf013ec10cfeaaa3685feba18ef1c90c-6-llvmorg-24-init-14453-ge063be79 chromium)\nbinary: rustc\ncommit-hash: 8a9dd7abdf013ec10cfeaaa3685feba18ef1c90c\ncommit-date: 2026-10-15\nhost: x86_64-unknown-linux-gnu\nrelease: 1.101.0-nightly\nLLVM version: 24.0.0",
+  "cpu_functional": 2,
+  "cpu_timing": 2,
+  "original_harness_commit": "90dd9f013c35739a7d67de869180b62a08bcea23",
+  "public_pdfium": "68f43efa71ac66ba843ba286bb76d075aa1c49df",
+  "pdfium_tests": "2bcc4fdc9abe4c4c115c82c486ac4c46f1d474c5",
+  "hayro": "e7ada1354dff4041cdeed3d8ba56fe01b6186132",
+  "dependencies": {
+    "build": "0c62137b8623a3fab2c6aa5d7c94f719b3aa31f6",
+    "buildtools": "d0d4c192e3c718016b3a0c5d44ccec632bccfe96",
+    "base/allocator/partition_allocator": "2b864a17731ee7ae5a994ea308178da1e444ba29",
+    "third_party/freetype/src": "2b01fa2d6723bf12490822268c9627697ed89643",
+    "third_party/rust": "aee3445062d8cf2b53941d0ee7eb14fcab91e5b1",
+    "third_party/libc++/src": "9ba7713d3a0f1e179904c984bb626748b15e57d6",
+    "third_party/libc++abi/src": "ce814c994055b107c631c310b1c668e3714c0704",
+    "third_party/icu": "a0ea93436c528ca316a6e698e483e258839101a5",
+    "third_party/harfbuzz/src": "ff36703b95013ec1d437e6038e1aa7c881275f4e"
+  },
+  "default_features": true,
+  "data_cap_bytes": 2147483648,
+  "address_space_cap": false,
+  "pdf_jpx_lenient": true,
+  "partition_alloc_as_malloc": true,
+  "native_port": true,
+  "original_N2_host_or_toolchain": false,
+  "deviations": [
+    "x86_64 rather than ARM64",
+    "-march=native rather than -mcpu=native",
+    "matching Clang/Rust LLVM24 e063be79 rather than original c3223914",
+    "use_sysroot=false; host Linux development headers/libraries",
+    "configure/audit/export native adaptations retained separately; immutable gate/runtime/consumer unchanged"
+  ],
+  "no_new_rss_measurement": true,
+  "no_decoder_runtime_changes": true,
+  "load_average_at_supplement": [
+    1.21337890625,
+    2.2509765625,
+    2.6171875
+  ]
+}

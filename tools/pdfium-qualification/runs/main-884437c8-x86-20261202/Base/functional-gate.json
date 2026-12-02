@@ -1,0 +1,9 @@
+{
+  "result": "PASS",
+  "configurations": 2521,
+  "represented_outcomes": 7563,
+  "actual_processes": 7563,
+  "common_cpp_capture": "fresh",
+  "source": "a74784052f8d8f418b4a6d6a8a0a021fb12ae7be",
+  "differences": []
+}
