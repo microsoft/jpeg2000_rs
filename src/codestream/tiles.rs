@@ -13,12 +13,12 @@ use super::{
 };
 #[cfg(verus_keep_ghost)]
 use super::{
-    component_style_owner_view, mct_parameters_view, optional_segment_view, owned_extensions_view,
-    packed_packet_headers_view, packet_lengths_view, parsed_coding_style_view,
-    parsed_quantization_owner_view, parser_view, progression_changes_view, quantization_owner_view,
-    quantization_view, roi_shifts_view, segment_slots_view, tile_component_configuration_outcome,
-    tile_data_window_outcome, tile_part_header_outcome, tile_part_header_view,
-    tile_part_owned_view, tile_part_read_outcome,
+    component_style_owner_view, component_styles_canonical, mct_parameters_view,
+    optional_segment_view, owned_extensions_view, packed_packet_headers_view, packet_lengths_view,
+    parsed_coding_style_view, parsed_quantization_owner_view, parser_view,
+    progression_changes_view, quantization_owner_view, quantization_view, roi_shifts_view,
+    segment_slots_view, tile_component_configuration_outcome, tile_data_window_outcome,
+    tile_part_header_outcome, tile_part_header_view, tile_part_owned_view, tile_part_read_outcome,
 };
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -37,7 +37,7 @@ impl<'a> Clone for TilePartPayload<'a> {
             tile_part_count: self.tile_part_count,
             coding_style: self.coding_style,
             quantization: self.quantization,
-            component_coding_styles: self.component_coding_styles,
+            component_coding_styles: self.component_coding_styles.clone(),
             component_quantizations: self.component_quantizations.clone(),
             roi_shifts: self.roi_shifts,
             progression_changes: self.progression_changes.clone(),
@@ -115,7 +115,7 @@ impl<'a> TilePartPayload<'a> {
             tile_part_count: self.tile_part_count,
             coding_style: self.coding_style,
             quantization: self.quantization,
-            component_coding_styles: self.component_coding_styles,
+            component_coding_styles: self.component_coding_styles.duplicate_styles(),
             component_quantizations,
             roi_shifts: self.roi_shifts,
             progression_changes,
@@ -180,6 +180,8 @@ impl<'a> Parser<'a> {
             component_style_owner_view(&inherited_coding_styles),
             parsed_quantization_owner_view(&inherited_quantizations),
             owned_extensions_view(part2_extensions), &self.limits),
+        (component_styles_canonical(&inherited_coding_styles) && result.is_ok())
+            ==> component_styles_canonical(&result.get_Ok_0().0),
     ))]
     pub(super) fn finish_tile_component_configuration(
         &self,
@@ -329,7 +331,9 @@ impl<'a> Parser<'a> {
                 components, packet_lengths_view(&main_packet_lengths),
                 packed_packet_headers_view(&main_packed_packet_headers)),
             match result {
-                Ok((payload, _, _)) => payload.tile_index == tile_part.tile_index,
+                Ok((payload, _, _)) => payload.tile_index == tile_part.tile_index
+                    && (component_styles_canonical(&inherited_coding_styles)
+                        ==> component_styles_canonical(&payload.component_coding_styles)),
                 Err(_) => true,
             },
     ))]
@@ -456,8 +460,6 @@ impl<'a> Parser<'a> {
                     return Err(error);
                 }
             };
-        #[cfg(verus_keep_ghost)]
-        proof! { super::tile_part_native_styles_inverse(&component_coding_styles); }
         let admitted_progression = self.validate_progression_changes(
             &progression_changes,
             tile_coding_style.layers,
@@ -465,11 +467,21 @@ impl<'a> Parser<'a> {
             tile_part.start,
         );
         #[cfg(verus_keep_ghost)]
-        proof! { if let Err(error) = admitted_progression {
-            if error == DecodeError::AllocationFailed {
-                crate::specs::part1_cold_tile_bitmap_error(cold_input, cold_raw, header_reader, error);
+        proof! {
+            super::tile_part_bitmap_styles_congruent(
+                tile_part.start,
+                progression_changes_view(&progression_changes),
+                tile_coding_style.layers,
+                &component_coding_styles,
+                self.limits,
+                admitted_progression,
+            );
+            if let Err(error) = admitted_progression {
+                if error == DecodeError::AllocationFailed {
+                    crate::specs::part1_cold_tile_bitmap_error(cold_input, cold_raw, header_reader, error);
+                }
             }
-        }}
+        }
         admitted_progression?;
         #[cfg(verus_keep_ghost)]
         proof! { assert(crate::specs::part1_tile_graph_prepare(cold_input, cold_raw, header_reader).is_ok()); }

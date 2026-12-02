@@ -834,6 +834,7 @@ pub(super) fn interleave(
     Ok(output)
 }
 
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures (result, final(samples)@) == crate::specs::part1_lifting_prefix(
         old(samples)@, target_even, lifting_step_view(step).0, lifting_step_view(step).1, old(samples).len() as nat,

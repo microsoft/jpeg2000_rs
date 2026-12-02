@@ -424,7 +424,7 @@ pub(super) fn plan_progression_tile_at_selected(
     Ok(ProgressionTilePlan {
         tile_index,
         coding_style,
-        component_coding_styles: *coding_styles,
+        component_coding_styles: coding_styles.clone(),
         grid,
         precincts,
         components,

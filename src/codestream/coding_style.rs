@@ -9,9 +9,9 @@ use super::{
 #[cfg(verus_keep_ghost)]
 use super::{
     coding_style_tier1_result, component_coding_style_result, component_style_owner_view,
-    decomposition_selector_view, owned_extensions_view, parsed_coding_style_view,
-    parsed_style_owner_outcome, precinct_selector_view, progression_change_contains,
-    progression_changes_view, segment_slots_view,
+    component_styles_canonical, decomposition_selector_view, owned_extensions_view,
+    parsed_coding_style_view, parsed_style_owner_outcome, precinct_selector_view,
+    progression_change_contains, progression_changes_view, segment_slots_view,
 };
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -546,6 +546,7 @@ pub(crate) fn effective_coding_styles_equal(left: CodingStyle, right: CodingStyl
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures parsed_style_owner_outcome(result) == crate::specs::part1_component_styles_new(
         components, parsed_coding_style_view(default)),
+        result.is_ok() ==> component_styles_canonical(&result.get_Ok_0()),
 ))]
 pub(super) fn new_component_coding_styles(
     components: u16,
@@ -561,13 +562,43 @@ pub(super) fn new_component_coding_styles(
     }
     let owner = ComponentCodingStyles {
         components,
-        styles: [default; MAX_COMPONENTS],
+        default_style: default,
+        overrides: None,
     };
     #[cfg(verus_keep_ghost)]
     proof! {
+        reveal(component_style_owner_view);
+        reveal(super::component_style_seq);
+        reveal(component_styles_canonical);
         assert(component_style_owner_view(&owner).1 =~= Seq::new(64, |i: int| parsed_coding_style_view(default)));
     }
     Ok(owner)
+}
+
+impl Clone for ComponentCodingStyles {
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result == *self,
+            component_style_owner_view(&result) == component_style_owner_view(self),
+            component_styles_canonical(self) ==> component_styles_canonical(&result),
+    ))]
+    fn clone(&self) -> Self {
+        #[allow(clippy::manual_map)]
+        let overrides = match &self.overrides {
+            None => None,
+            Some(values) => Some(Box::new(**values)),
+        };
+        let result = Self {
+            components: self.components,
+            default_style: self.default_style,
+            overrides,
+        };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(result == *self);
+        }
+        result
+    }
 }
 
 impl ComponentCodingStyles {
@@ -579,10 +610,58 @@ impl ComponentCodingStyles {
         Self::new(components, default)
     }
 
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result == *self,
+            component_style_owner_view(&result) == component_style_owner_view(self),
+            component_styles_canonical(self) ==> component_styles_canonical(&result),
+    ))]
+    pub(super) fn duplicate_styles(&self) -> Self {
+        self.clone()
+    }
+
+    #[cfg(test)]
+    pub(super) fn from_raw_array(components: u16, styles: [CodingStyle; MAX_COMPONENTS]) -> Self {
+        let default_style = styles[0];
+        if styles.iter().all(|&style| style == default_style) {
+            Self {
+                components,
+                default_style,
+                overrides: None,
+            }
+        } else {
+            Self {
+                components,
+                default_style,
+                overrides: Some(Box::new(styles)),
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn raw_styles(&self) -> [CodingStyle; MAX_COMPONENTS] {
+        match &self.overrides {
+            None => [self.default_style; MAX_COMPONENTS],
+            Some(values) => **values,
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_raw_slot(&mut self, index: usize, style: CodingStyle) {
+        let mut raw = self.raw_styles();
+        raw[index] = style;
+        *self = Self::from_raw_array(self.components, raw);
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(result =>
         ensures result == component_coding_style_result(self, component),
     ))]
     pub fn style(&self, component: u16) -> Result<CodingStyle, DecodeError> {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            reveal(component_coding_style_result);
+            reveal(super::component_style_seq);
+        }
         if component >= self.components {
             return Err(DecodeError::MalformedInput {
                 offset: 0,
@@ -590,28 +669,112 @@ impl ComponentCodingStyles {
             });
         }
 
-        match self.styles.get(usize::from(component)) {
-            Some(style) => Ok(*style),
-            None => Err(DecodeError::MalformedInput {
-                offset: 0,
-                kind: MalformedKind::InvalidCodingStyle,
-            }),
+        match &self.overrides {
+            None => {
+                if usize::from(component) >= MAX_COMPONENTS {
+                    return Err(DecodeError::MalformedInput {
+                        offset: 0,
+                        kind: MalformedKind::InvalidCodingStyle,
+                    });
+                }
+                Ok(self.default_style)
+            }
+            Some(values) => match values.get(usize::from(component)) {
+                Some(style) => Ok(*style),
+                None => Err(DecodeError::MalformedInput {
+                    offset: 0,
+                    kind: MalformedKind::InvalidCodingStyle,
+                }),
+            },
         }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(result =>
         ensures (result, component_style_owner_view(final(self))) == crate::specs::part1_set_component_style(
             component_style_owner_view(old(self)), component, parsed_coding_style_view(style)),
+            component_styles_canonical(old(self)) ==> component_styles_canonical(final(self)),
     ))]
     pub(super) fn set(&mut self, component: u16, style: CodingStyle) -> Result<(), DecodeError> {
         #[cfg(verus_keep_ghost)]
-        proof! { reveal(crate::specs::part1_set_component_style); }
-        if component >= self.components || usize::from(component) >= self.styles.len() {
+        proof! {
+            reveal(crate::specs::part1_set_component_style);
+            reveal(component_style_owner_view);
+            reveal(super::component_style_seq);
+            reveal(component_styles_canonical);
+        }
+        let index = usize::from(component);
+        if component >= self.components || index >= MAX_COMPONENTS {
             return Err(DecodeError::malformed(0, MalformedKind::InvalidCodingStyle));
         }
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = component_style_owner_view(self); }
-        self.styles[usize::from(component)] = style;
+        if self.overrides.is_none() {
+            if effective_coding_styles_equal(style, self.default_style) {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(parsed_coding_style_view(style) == parsed_coding_style_view(self.default_style));
+                    assert(component_style_owner_view(self).1 =~= before.1.update(component as int, parsed_coding_style_view(style)));
+                }
+                return Ok(());
+            }
+            let mut overrides = Box::new([self.default_style; MAX_COMPONENTS]);
+            overrides[index] = style;
+            self.default_style = overrides[0];
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if index == 0 {
+                    assert(overrides@[1] != self.default_style);
+                } else {
+                    assert(overrides@[index as int] != self.default_style);
+                }
+            }
+            self.overrides = Some(overrides);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(component_style_owner_view(self).1 =~= before.1.update(component as int, parsed_coding_style_view(style)));
+            }
+            return Ok(());
+        }
+        let Some(mut overrides) = self.overrides.take() else {
+            return Err(DecodeError::malformed(0, MalformedKind::InvalidCodingStyle));
+        };
+        overrides[index] = style;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(overrides@.map_values(|s: CodingStyle| parsed_coding_style_view(s))
+                =~= before.1.update(component as int, parsed_coding_style_view(style)));
+        }
+        let first = overrides[0];
+        self.default_style = first;
+        let mut all_equal = true;
+        let mut slot = 1_usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant 1 <= slot <= MAX_COMPONENTS,
+                first == overrides@[0],
+                self.default_style == first,
+                all_equal ==> forall|i: int| 0 <= i < slot as int ==> parsed_coding_style_view(overrides@[i]) == parsed_coding_style_view(first),
+                !all_equal ==> exists|i: int| 0 <= i < slot as int && overrides@[i] != first,
+            decreases MAX_COMPONENTS - slot,
+        ))]
+        while slot < MAX_COMPONENTS {
+            if !effective_coding_styles_equal(overrides[slot], first) {
+                all_equal = false;
+            }
+            slot += 1;
+        }
+        if all_equal {
+            self.overrides = None;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|i: int| 0 <= i < MAX_COMPONENTS
+                    implies component_style_owner_view(self).1[i]
+                        == before.1.update(component as int, parsed_coding_style_view(style))[i] by {
+                    assert(parsed_coding_style_view(overrides@[i]) == parsed_coding_style_view(first));
+                }
+            }
+        } else {
+            self.overrides = Some(overrides);
+        }
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(component_style_owner_view(self).1 =~= before.1.update(component as int, parsed_coding_style_view(style)));
@@ -664,6 +827,7 @@ impl Parser<'_> {
                     components, parsed_coding_style_view(default), segment_slots_view(segments@),
                     &self.limits, component_style_owner_view(old(styles)), 0) == Err(error),
             },
+            component_styles_canonical(old(styles)) ==> component_styles_canonical(final(styles)),
     ))]
     pub(super) fn apply_component_style_overrides(
         &self,
@@ -686,6 +850,7 @@ impl Parser<'_> {
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant component <= components,
                 initial == component_style_owner_view(old(styles)),
+                component_styles_canonical(old(styles)) ==> component_styles_canonical(styles),
                 frame_goal == crate::specs::part1_style_overrides_from(
                     components, parsed_coding_style_view(default), segment_slots_view(segments@),
                     &self.limits, initial, 0),
@@ -732,6 +897,7 @@ impl Parser<'_> {
         ensures parsed_style_owner_outcome(result) == crate::specs::part1_finish_main_styles(
             components, parsed_coding_style_view(default), segment_slots_view(segments@),
             &self.limits, owned_extensions_view(extensions)),
+            result.is_ok() ==> component_styles_canonical(&result.get_Ok_0()),
     ))]
     pub(super) fn finish_main_component_styles(
         &self,

@@ -349,10 +349,7 @@ fn read<'a>(
     parser.read_tile_part(
         tile,
         defaults,
-        ComponentCodingStyles {
-            components,
-            styles: [defaults.0; 64],
-        },
+        ComponentCodingStyles::from_raw_array(components, [defaults.0; 64]),
         ComponentQuantizations {
             components,
             quantizations: vec![defaults.1; 64],
@@ -398,10 +395,7 @@ fn payload_owner_refusal_preserves_zero_and_nonzero_reader_commit_frontiers() {
         parser.packet_lengths = 47;
         let parameters = defaults();
         let owned_extensions = extensions.clone();
-        let styles = ComponentCodingStyles {
-            components: 0,
-            styles: [parameters.0; 64],
-        };
+        let styles = ComponentCodingStyles::from_raw_array(0, [parameters.0; 64]);
         let quantizations = ComponentQuantizations {
             components: 0,
             quantizations: Vec::new(),
@@ -489,10 +483,10 @@ fn actual_tile_part_raw_counts_full_physical_tails_metadata_and_returned_tuple()
     let mut style = raw_resolution_style(u8::MAX, 7);
     style.layers = u16::MAX;
     let quantization = raw_subband_quantization(QuantizationStyle::ScalarDerived, u16::MAX, 7);
-    let inherited_styles = ComponentCodingStyles {
-        components: 0,
-        styles: core::array::from_fn(|index| raw_resolution_style(index as u8, index)),
-    };
+    let inherited_styles = ComponentCodingStyles::from_raw_array(
+        0,
+        core::array::from_fn(|index| raw_resolution_style(index as u8, index)),
+    );
     let inherited_quantizations = ComponentQuantizations {
         components: u16::MAX,
         quantizations: vec![
@@ -543,7 +537,7 @@ fn actual_tile_part_raw_counts_full_physical_tails_metadata_and_returned_tuple()
             .read_tile_part(
                 tile(if zero { 0 } else { 4 }),
                 (style, quantization),
-                inherited_styles,
+                inherited_styles.clone(),
                 inherited_quantizations.clone(),
                 roi,
                 ProgressionChanges::none(),
@@ -562,7 +556,7 @@ fn actual_tile_part_raw_counts_full_physical_tails_metadata_and_returned_tuple()
                 tile_part_count: u8::MAX,
                 coding_style: style,
                 quantization,
-                component_coding_styles: inherited_styles,
+                component_coding_styles: inherited_styles.clone(),
                 component_quantizations: inherited_quantizations.clone(),
                 roi_shifts: roi,
                 progression_changes: ProgressionChanges::none(),
@@ -609,10 +603,7 @@ fn actual_tile_part_pending_fragments_precede_component_configuration_and_late_q
         let result = parser.read_tile_part(
             tile(u32::MAX),
             (style, defaults().1),
-            ComponentCodingStyles {
-                components: 1,
-                styles: [style; 64],
-            },
+            ComponentCodingStyles::from_raw_array(1, [style; 64]),
             ComponentQuantizations {
                 components: 0,
                 quantizations: Vec::new(),
@@ -646,10 +637,7 @@ fn actual_tile_part_component_then_qcd_then_poc_then_mct_error_precedence() {
     let result = parser.read_tile_part(
         tile(u32::MAX),
         defaults(),
-        ComponentCodingStyles {
-            components: 1,
-            styles: [style; 64],
-        },
+        ComponentCodingStyles::from_raw_array(1, [style; 64]),
         ComponentQuantizations::uniform(1, defaults().1).unwrap(),
         RoiShifts::none(),
         ProgressionChanges::none(),

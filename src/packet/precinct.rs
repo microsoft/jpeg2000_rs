@@ -221,7 +221,7 @@ pub(super) fn decode_jpip_precinct_packet_inner(
         tile_part_count: 1,
         coding_style: template.coding_style,
         quantization: template.quantization,
-        component_coding_styles: template.component_coding_styles,
+        component_coding_styles: copied.component_coding_styles,
         component_quantizations: copied.component_quantizations,
         roi_shifts: template.roi_shifts,
         progression_changes: copied.progression_changes,

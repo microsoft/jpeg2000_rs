@@ -494,6 +494,42 @@ verus! {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    impl vstd::view::View for TagTreeLevels {
+        type V = Seq<TagTreeLevel>;
+
+        closed spec fn view(&self) -> Seq<TagTreeLevel> {
+            match self {
+                Self::Inline { len, data } => {
+                    let count = if (*len as int) <= INLINE_TAG_TREE_LEVELS as int {
+                        *len as int
+                    } else {
+                        INLINE_TAG_TREE_LEVELS as int
+                    };
+                    data@.take(count)
+                }
+                Self::Heap(levels) => levels@,
+            }
+        }
+    }
+
+    impl vstd::view::View for TagTreeNodes {
+        type V = Seq<TagTreeNode>;
+
+        closed spec fn view(&self) -> Seq<TagTreeNode> {
+            match self {
+                Self::Inline { len, data } => {
+                    let count = if (*len as int) <= INLINE_TAG_TREE_NODES as int {
+                        *len as int
+                    } else {
+                        INLINE_TAG_TREE_NODES as int
+                    };
+                    data@.take(count)
+                }
+                Self::Heap(nodes) => nodes@,
+            }
+        }
+    }
+
     closed spec fn tag_node_view(node: TagTreeNode) -> crate::specs::Part1TagNode {
         crate::specs::Part1TagNode { low: node.low, value: node.value }
     }

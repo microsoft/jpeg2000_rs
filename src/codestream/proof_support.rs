@@ -260,10 +260,25 @@ verus! {
         }
     }
 
+    pub(crate) closed spec fn component_style_seq(styles: &ComponentCodingStyles) -> Seq<CodingStyle> {
+        match &styles.overrides {
+            None => Seq::new(MAX_COMPONENTS as nat, |_: int| styles.default_style),
+            Some(overrides) => overrides@,
+        }
+    }
+
+    pub closed spec fn component_styles_canonical(styles: &ComponentCodingStyles) -> bool {
+        match &styles.overrides {
+            None => true,
+            Some(overrides) => styles.default_style == overrides@[0]
+                && exists|i: int| 0 <= i < MAX_COMPONENTS && overrides@[i] != styles.default_style,
+        }
+    }
+
     pub closed spec fn component_style_owner_view(styles: &ComponentCodingStyles)
         -> (u16, Seq<crate::specs::Part1ParsedCodingStyle>)
     {
-        (styles.components, styles.styles@.map_values(|style: CodingStyle| parsed_coding_style_view(style)))
+        (styles.components, component_style_seq(styles).map_values(|style: CodingStyle| parsed_coding_style_view(style)))
     }
 
     closed spec fn parsed_style_owner_outcome(result: Result<ComponentCodingStyles, DecodeError>)
@@ -316,11 +331,12 @@ verus! {
     }
 
     pub closed spec fn component_coding_style_result(styles: &ComponentCodingStyles, component: u16) -> Result<CodingStyle, DecodeError> {
+        let seq = component_style_seq(styles);
         if component >= styles.components {
             Err(DecodeError::MalformedInput { offset: 0, kind: MalformedKind::InvalidCodingStyle })
-        } else if component as nat >= styles.styles@.len() {
+        } else if component as nat >= seq.len() {
             Err(DecodeError::MalformedInput { offset: 0, kind: MalformedKind::InvalidCodingStyle })
-        } else { Ok(styles.styles@[component as int]) }
+        } else { Ok(seq[component as int]) }
     }
 
     pub closed spec fn component_coding_style_count(styles: &ComponentCodingStyles) -> u16 {

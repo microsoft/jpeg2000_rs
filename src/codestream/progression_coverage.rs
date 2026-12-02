@@ -15,7 +15,7 @@ impl Parser<'_> {
         #[cfg(verus_keep_ghost)]
         proof! {
             reveal(super::tile_part_payload_view);
-            super::tile_part_native_styles_inverse(&part.component_coding_styles);
+            super::tile_part_native_styles_view_eq(&part.component_coding_styles);
         }
         let levels = part
             .component_coding_styles

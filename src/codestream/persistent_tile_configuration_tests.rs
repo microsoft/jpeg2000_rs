@@ -162,10 +162,10 @@ fn actual_inherited_selection_preserves_raw_fallbacks_indexes_owners_and_frames(
     let mut cases = 0;
     for main_count in [0, u16::MAX] {
         let main = raw_owned_tile_part_fixture(3);
-        let main_components = ComponentCodingStyles {
-            components: main_count,
-            styles: core::array::from_fn(|index| raw_resolution_style(index as u8, index)),
-        };
+        let main_components = ComponentCodingStyles::from_raw_array(
+            main_count,
+            core::array::from_fn(|index| raw_resolution_style(index as u8, index)),
+        );
         for geometry in 0..243 {
             let mut digits = geometry;
             let lengths: [usize; 5] = core::array::from_fn(|_| {
@@ -179,8 +179,9 @@ fn actual_inherited_selection_preserves_raw_fallbacks_indexes_owners_and_frames(
                     payload.tile_index = u16::MAX;
                     payload.component_coding_styles.components =
                         if index.is_multiple_of(2) { 0 } else { u16::MAX };
-                    payload.component_coding_styles.styles[MAX_COMPONENTS - 1] =
-                        raw_resolution_style(17, index + 31);
+                    payload
+                        .component_coding_styles
+                        .set_raw_slot(MAX_COMPONENTS - 1, raw_resolution_style(17, index + 31));
                     payload
                 })
                 .collect();
@@ -228,9 +229,10 @@ fn actual_inherited_selection_preserves_raw_fallbacks_indexes_owners_and_frames(
                                     .copied()
                                     .flatten()
                                     .unwrap_or(main.quantization),
-                                part.map_or(main_components, |part| {
-                                    payloads[part].component_coding_styles
-                                }),
+                                part.map_or_else(
+                                    || main_components.clone(),
+                                    |part| payloads[part].component_coding_styles.clone(),
+                                ),
                             ))
                         };
                     let result = parser.select_inherited_tile_configuration(
@@ -250,8 +252,8 @@ fn actual_inherited_selection_preserves_raw_fallbacks_indexes_owners_and_frames(
                         "geometry={lengths:?}, index={index}, pattern={pattern}"
                     );
                     if let Ok(value) = &result {
-                        fn copy_only<T: Copy>(_: &T) {}
-                        copy_only(value);
+                        fn clone_only<T: Clone>(_: &T) {}
+                        clone_only(value);
                     }
                     assert_eq!(state, before);
                     assert_eq!(payloads, payloads_before);
@@ -276,7 +278,9 @@ fn actual_inherited_selection_returns_independent_copy_of_every_physical_style()
     let mut main = raw_owned_tile_part_fixture(0);
     let mut payload = raw_owned_tile_part_fixture(3);
     payload.component_coding_styles.components = 0;
-    payload.component_coding_styles.styles[MAX_COMPONENTS - 1] = raw_resolution_style(255, 31);
+    payload
+        .component_coding_styles
+        .set_raw_slot(MAX_COMPONENTS - 1, raw_resolution_style(255, 31));
     let state = state([1; 6]);
     let selected = parser
         .select_inherited_tile_configuration(
@@ -292,15 +296,17 @@ fn actual_inherited_selection_returns_independent_copy_of_every_physical_style()
             core::slice::from_ref(&payload),
         )
         .unwrap();
-    let before = payload.component_coding_styles;
-    payload.component_coding_styles.styles[MAX_COMPONENTS - 1] = main.coding_style;
+    let before = payload.component_coding_styles.clone();
+    payload
+        .component_coding_styles
+        .set_raw_slot(MAX_COMPONENTS - 1, main.coding_style);
     main.component_coding_styles.components = 17;
     assert_ne!(payload.component_coding_styles, before);
     assert_eq!(main.component_coding_styles.components, 17);
     assert_eq!(selected.4, before);
     assert_eq!(selected.4.components, 0);
     assert_eq!(
-        selected.4.styles[MAX_COMPONENTS - 1].decomposition_levels,
+        selected.4.raw_styles()[MAX_COMPONENTS - 1].decomposition_levels,
         255
     );
 }
