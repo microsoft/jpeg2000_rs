@@ -435,7 +435,7 @@ impl<'a> FastCleanupReaders<'a> {
                 final(self).vlc_bits >= 57 || final(self).vlc_remaining == 0,
         )
     )]
-    #[inline]
+    #[inline(always)]
     fn refill_vlc(
         &mut self,
         #[cfg(verus_keep_ghost)] cleanup_len: Ghost<nat>,
@@ -1263,7 +1263,7 @@ impl<'a> FastCleanupReaders<'a> {
             },
         )
     )]
-    #[inline]
+    #[inline(always)]
     fn decode_u_pair(
         &mut self,
         w0: u16,
@@ -1663,7 +1663,7 @@ impl<'a> FastMagSgn<'a> {
             ),
         )
     )]
-    #[inline]
+    #[inline(always)]
     fn refill(
         &mut self,
         #[cfg(verus_keep_ghost)] cleanup_len: Ghost<nat>,
