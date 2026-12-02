@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const PREFIX_PLANES: usize = 4;
 
 static LIVE_OWNED_PLANES: AtomicUsize = AtomicUsize::new(0);
-static OWNED_PLANES: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
+static OWNED_PLANES: Mutex<Vec<(usize, usize, usize)>> = Mutex::new(Vec::new());
 
 #[repr(C)]
 pub struct Header {
@@ -437,14 +437,14 @@ pub unsafe extern "C" fn jpeg2000_compat_take_plane_v3(
     {
         return std::ptr::null_mut();
     }
-    let samples = c.take_samples();
-    let boxed: Box<[i32]> = samples.into_boxed_slice();
-    let slice_len = boxed.len();
-    let ptr = Box::into_raw(boxed) as *mut i32;
+    let mut samples = std::mem::ManuallyDrop::new(c.take_samples());
+    let slice_len = samples.len();
+    let slice_cap = samples.capacity();
+    let ptr = samples.as_mut_ptr();
     let mut guard = OWNED_PLANES
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    guard.push((ptr as usize, slice_len));
+    guard.push((ptr as usize, slice_len, slice_cap));
     LIVE_OWNED_PLANES.fetch_add(1, Ordering::Release);
     ptr
 }
@@ -463,19 +463,18 @@ pub unsafe extern "C" fn jpeg2000_compat_free_plane_v3(ptr: *mut i32) -> bool {
         let mut guard = OWNED_PLANES
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(pos) = guard.iter().position(|&(p, _)| p == addr) {
-            let (_, len) = guard.swap_remove(pos);
+        if let Some(pos) = guard.iter().position(|&(p, _, _)| p == addr) {
+            let (_, len, cap) = guard.swap_remove(pos);
             LIVE_OWNED_PLANES.fetch_sub(1, Ordering::AcqRel);
-            Some(len)
+            Some((len, cap))
         } else {
             None
         }
     };
-    let Some(len) = entry else {
+    let Some((len, cap)) = entry else {
         return false;
     };
-    let slice_ptr = std::ptr::slice_from_raw_parts_mut(ptr, len);
-    drop(unsafe { Box::from_raw(slice_ptr) });
+    drop(unsafe { Vec::from_raw_parts(ptr, len, cap) });
     true
 }
 
@@ -709,9 +708,14 @@ mod tests {
             ));
             assert_eq!(copied, expected);
 
-            // Take plane transfers ownership without copying.
+            // Take plane transfers ownership without copying or reallocating.
+            let before_ptr = match &*decoded {
+                DecodedImageOutput::Compact(c) => c.components()[0].samples().as_ptr(),
+                DecodedImageOutput::Wide(_) => unreachable!(),
+            };
             let ptr = jpeg2000_compat_take_plane_v3(&mut *decoded, 0, len, &plane);
             assert!(!ptr.is_null());
+            assert_eq!(ptr as *const i32, before_ptr);
             assert_eq!(std::slice::from_raw_parts(ptr, len), expected.as_slice());
 
             // Taking the same plane twice returns null cleanly.

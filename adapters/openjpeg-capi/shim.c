@@ -291,10 +291,21 @@ OPJ_BOOL opj_decode(opj_codec_t *codec_handle, opj_stream_t *stream_handle,
         jpeg2000_compat_destroy_v3(decoded);
         return fail(codec, "Invalid JPEG 2000 output component count");
     }
-    opj_image_comp_t *components = calloc(count, sizeof(*components));
-    if (!components) {
-        jpeg2000_compat_destroy_v3(decoded);
-        return fail(codec, "Cannot allocate JPEG 2000 output components");
+    opj_image_comp_t stack_comps[4];
+    bool reuse_existing = (image->comps != NULL && image->numcomps == count);
+    bool use_stack = (reuse_existing && count <= 4);
+    opj_image_comp_t *components;
+    if (use_stack) {
+        memset(stack_comps, 0, count * sizeof(*stack_comps));
+        components = stack_comps;
+    } else if (reuse_existing) {
+        components = image->comps;
+    } else {
+        components = calloc(count, sizeof(*components));
+        if (!components) {
+            jpeg2000_compat_destroy_v3(decoded);
+            return fail(codec, "Cannot allocate JPEG 2000 output components");
+        }
     }
     bool ok = true;
     uint64_t remaining = 32000000;
@@ -334,15 +345,17 @@ OPJ_BOOL opj_decode(opj_codec_t *codec_handle, opj_stream_t *stream_handle,
     }
     jpeg2000_compat_destroy_v3(decoded);
     if (!ok) {
-        for (size_t i = 0; i < count; ++i)
+        for (size_t i = 0; i < count; ++i) {
             opj_image_data_free(components[i].data);
-        free(components);
+            components[i].data = NULL;
+        }
+        if (!reuse_existing)
+            free(components);
         return fail(codec, "Unsupported JPEG 2000 output plane");
     }
-    if (image->numcomps == count) {
-        memcpy(image->comps, components, count * sizeof(*components));
-        free(components);
-    } else {
+    if (use_stack) {
+        memcpy(image->comps, stack_comps, count * sizeof(*stack_comps));
+    } else if (!reuse_existing) {
         free(image->comps);
         image->comps = components;
     }
