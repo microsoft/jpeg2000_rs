@@ -1,19 +1,33 @@
 {
-  "phase": "functional-only",
+  "phase": "complete",
   "source_results": {
     "Base": {
       "source": "a74784052f8d8f418b4a6d6a8a0a021fb12ae7be",
       "functional_gate": "PASS",
       "differences": 0,
       "represented_outcomes": 7563,
-      "actual_processes": 7563
+      "actual_processes": 7563,
+      "performance": {
+        "cases": 65,
+        "rust_median_rows_over_5_percent": 0,
+        "rust_p90_rows_over_5_percent": 0,
+        "unchanged_cpp_median_rows_over_5_percent": 0,
+        "unchanged_cpp_p90_rows_over_5_percent": 0
+      }
     },
     "Main8844": {
       "source": "884437c8ad276e21d5d611d04a74810fc884fbb4",
       "functional_gate": "PASS",
       "differences": 0,
       "represented_outcomes": 7563,
-      "actual_processes": 5042
+      "actual_processes": 5042,
+      "performance": {
+        "cases": 65,
+        "rust_median_rows_over_5_percent": 0,
+        "rust_p90_rows_over_5_percent": 2,
+        "unchanged_cpp_median_rows_over_5_percent": 0,
+        "unchanged_cpp_p90_rows_over_5_percent": 0
+      }
     }
   },
   "image_requests_per_source": 310,
@@ -34,12 +48,14 @@
     "native_port": true,
     "compiler_flags": "actual O3/native/ThinLTO/linkO3, same-revision C/Rust halves and identical shim/FFI core archives"
   },
-  "performance": "pending",
+  "performance": "completed, all adverse rows retained for owner review",
   "performance_note": "Original65-workload selection,3 rounds,7 image/5 PDF timed reps,3 warmups,CPU2; source and backend orders rotate. Each PR has a fresh paired base timing block. Shared-host comparisons are descriptive, not independent confirmatory CIs.",
   "rss_note": "Original consumer protocol captures elapsed p50/p90 and a2GiB data cap; no new per-process RSS attribution is fabricated.",
   "merge_authorization": false,
   "runtime_modified": false,
   "replacement_gate": false,
+  "timed_processes": 1170,
+  "source_case_rounds": 390,
   "files": {
     "Base/build-audit.json": "7a52f1acfda73ae0c4ffd48502a302c23cd83e9e239bd4c42ded13445d168660",
     "Base/functional-gate.json": "34e4a9366aaf16610f15f5350c6fac027782f63610438a925dd37a8b63e9ceff",
@@ -49,7 +65,7 @@
     "Main8844/functional-gate.json": "761e3f575018381fa545a7bb5106ad09b1df0b3600a4976164dbc57cbba449fb",
     "Main8844/functionality.json": "785b93aede29913e9ec1b340ee1aa899f26bc7fc9f5ae9633100e083d208ebda",
     "Main8844/references.json": "d3d1be1988c223ebad8220fcf4987d16d08788d6a648591cb6efe8ba173d8eb2",
-    "README.md": "e140a8bccd76edab8c69367245ff6ce710ac117e6c72b061c371c5563b149678",
+    "README.md": "5d0600d510a2747be8e90b94e5d78a6771c21aaa4b94e84710916e2a19a60e36",
     "actual-command-projections.json.gz": "c01830c359a42fac99ede428d7c793a6123a1027d72238d1841a7c7e67b0614e",
     "adapter-sanitizers.json": "bd5fae16c97b2fd64cac95decf4aeb87a0f55e4bd5b8e0f6239c61f6fcfb7c17",
     "compiler-x86.patch": "6d0404ee82bbd9f12e00f88a7f951d48ba601ba39f1a1f5a045b7bf0f5347ee5",
@@ -58,6 +74,9 @@
     "input-verification.json": "1fd777ee888038a9b27c10cfef2b5a5f5dbcc24a51940114e22dca686c22171d",
     "native-harness-adaptations.patch": "229e784e8676543a0fc815b59b85d13d4412ccdf5a85382d523ffa15cb3e7f0e",
     "native-tests.json": "6c277e53bdef485af9679d5e3700b82bbbfafdc1cdf362975d0b2a85423dd8f4",
+    "per-case.tsv": "d28402a970228499efc2526637ef3d2757aebb797ab5a1bfe6247a069df1107b",
+    "performance-summary.json": "5c319f1a2a4a7fafe5cffd25ef462219eafae0a7b45c6fab940368c75588ed62",
+    "performance.json": "4aa0bc904c6051fd2b2a797f0ec87914c870e9710b9719475ec5046ac6fdb38d",
     "reference-gate.json": "f6aa5e8392531b8ec15d2b8cbf41e5a0df86085d811fbad968a46fdc3f7c8b04",
     "sources.json": "0089ac5a0c858b2724845ee14138905c0a13e293b77b58b8c0f6f60cff200bb9",
     "targeted-tests.json": "417b1ec9da705b4b2d6ee20252941ca7387d7d115f6caf3f5a870a7495ad5a04"
