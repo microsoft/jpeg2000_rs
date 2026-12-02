@@ -1,0 +1,24 @@
+{
+  "openjpeg": {
+    "c_cpp_o3_native_thinlto_commands": 1232,
+    "final_lto_opt": 3,
+    "pdf_jpx_lenient": true,
+    "binary_sha256": "b7a74c7901802caefe44b380bc9b3d1779d530b6b9c8462ba7fd0cba9d295b53"
+  },
+  "shim": {
+    "c_cpp_o3_native_thinlto_commands": 1215,
+    "final_lto_opt": 3,
+    "pdf_jpx_lenient": true,
+    "binary_sha256": "ad7170e41c215c091eace4fdd01fa994709c58bec97f8a0b19357b8339848dd1",
+    "core_archive_sha256": "20482230b3c326b9ec8d8854a6ae7fb509d5ab1ee24479e67a1a5fc0a2771a23",
+    "same_revision_c_shim_sha256": "ee8a7d7ad102a3b32abc143ad8858011a3c32892be19da40db156afbf414e8bc"
+  },
+  "ffi": {
+    "c_cpp_o3_native_thinlto_commands": 1214,
+    "final_lto_opt": 3,
+    "pdf_jpx_lenient": true,
+    "binary_sha256": "490827d296b19e6a76216a6cd1df8beae27ca13d2f2b356a00c1eccf11238c0a",
+    "core_archive_sha256": "20482230b3c326b9ec8d8854a6ae7fb509d5ab1ee24479e67a1a5fc0a2771a23"
+  },
+  "crate_source": "2f867d252f924f97bacd1344fddb9cc1a0c39ba8"
+}
