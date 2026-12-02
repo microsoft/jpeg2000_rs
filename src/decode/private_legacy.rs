@@ -15,8 +15,9 @@ use super::{
     derive_packet_grid_for_components,
 };
 use crate::packet::{
-    PacketGrid, PrivateLegacyBlock, PrivateLegacyPrecinct, PrivateLegacySubbandSpec,
-    collect_private_legacy_packets, new_private_legacy_block, new_private_legacy_precinct,
+    CodeBlockContribution, PacketGrid, PrivateLegacyBlock, PrivateLegacyPrecinct,
+    PrivateLegacySubbandSpec, collect_private_legacy_packets,
+    collect_private_legacy_packets_with_buf, new_private_legacy_block, new_private_legacy_precinct,
 };
 #[cfg(verus_keep_ghost)]
 use crate::packet::{
@@ -151,6 +152,14 @@ pub(super) fn eligible(
         component += 1;
     }
     true
+}
+
+struct PrivateLegacyTilePlanMeta {
+    grid: PacketGrid,
+    components: Vec<PlannedTileComponent>,
+    component_block_starts: Vec<usize>,
+    #[cfg_attr(not(verus_keep_ghost), allow(dead_code))]
+    planned_code_blocks: u64,
 }
 
 struct PrivateLegacyTilePlan<'data> {
@@ -1614,13 +1623,13 @@ fn plan_private_legacy_component<'data>(
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures match result {
         None => true,
-        Some(plan) => {
-            let b_view = private_legacy_blocks_view(plan.blocks@);
-            private_legacy_blocks_fields_ok(plan.blocks@)
+        Some(meta) => {
+            let b_view = private_legacy_blocks_view(final(blocks)@);
+            private_legacy_blocks_fields_ok(final(blocks)@)
                 && private_legacy_blocks_valid(b_view, limits)
-                && private_legacy_precincts_layout_ok(plan.precincts@, plan.blocks.len() as nat)
+                && private_legacy_precincts_layout_ok(final(precincts)@, final(blocks).len() as nat)
                 && private_legacy_plan_placement_bijection(
-                    plan.components@, plan.component_block_starts@, plan.precincts@, plan.blocks.len() as nat,
+                    meta.components@, meta.component_block_starts@, final(precincts)@, final(blocks).len() as nat,
                 )
                 && crate::specs::part2_progression_tile_plan_owned(
                     size,
@@ -1636,16 +1645,16 @@ fn plan_private_legacy_component<'data>(
                         tile,
                         coding_style: first.coding_style,
                         coding_styles: first.component_coding_styles,
-                        grid: crate::packet::packet_grid_view(&plan.grid),
-                        precincts: private_legacy_precincts_logical(plan.precincts@, b_view, limits),
-                        components: super::planning_components_view(plan.components@),
+                        grid: crate::packet::packet_grid_view(&meta.grid),
+                        precincts: private_legacy_precincts_logical(final(precincts)@, b_view, limits),
+                        components: super::planning_components_view(meta.components@),
                     },
                 )
         },
     },
 ))]
 #[allow(clippy::too_many_arguments)]
-fn plan_private_legacy_tile<'data>(
+fn plan_private_legacy_tile_into<'data>(
     size: &ImageSize,
     tile: u16,
     first: &TilePartPayload<'data>,
@@ -1653,8 +1662,12 @@ fn plan_private_legacy_tile<'data>(
     allow_multiple_ht_sets: bool,
     ht_magnitude_bound: u8,
     require_all_ht_blocks: bool,
+    precincts: &mut Vec<PrivateLegacyPrecinct>,
+    blocks: &mut Vec<PrivateLegacyBlock<'data>>,
     limits: &ResourceLimits,
-) -> Option<PrivateLegacyTilePlan<'data>> {
+) -> Option<PrivateLegacyTilePlanMeta> {
+    precincts.clear();
+    blocks.clear();
     if size.tile_bounds(tile).is_err() {
         return None;
     }
@@ -1677,8 +1690,6 @@ fn plan_private_legacy_tile<'data>(
     else {
         return None;
     };
-    let mut precincts: Vec<PrivateLegacyPrecinct> = Vec::new();
-    let mut blocks: Vec<PrivateLegacyBlock<'data>> = Vec::new();
     let mut planned_code_blocks = 0_u64;
     #[cfg(verus_keep_ghost)]
     proof_decl! {
@@ -1753,8 +1764,8 @@ fn plan_private_legacy_tile<'data>(
             ht_magnitude_bound,
             require_all_ht_blocks,
             planned_code_blocks,
-            &mut precincts,
-            &mut blocks,
+            precincts,
+            blocks,
             limits,
         )?;
         #[cfg(verus_keep_ghost)]
@@ -1806,13 +1817,80 @@ fn plan_private_legacy_tile<'data>(
     proof! {
         reveal(crate::specs::part2_tile_plan_components);
     }
-    Some(PrivateLegacyTilePlan {
+    Some(PrivateLegacyTilePlanMeta {
         grid,
         components,
         component_block_starts,
+        planned_code_blocks,
+    })
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures match result {
+        None => true,
+        Some(plan) => {
+            let b_view = private_legacy_blocks_view(plan.blocks@);
+            private_legacy_blocks_fields_ok(plan.blocks@)
+                && private_legacy_blocks_valid(b_view, limits)
+                && private_legacy_precincts_layout_ok(plan.precincts@, plan.blocks.len() as nat)
+                && private_legacy_plan_placement_bijection(
+                    plan.components@, plan.component_block_starts@, plan.precincts@, plan.blocks.len() as nat,
+                )
+                && crate::specs::part2_progression_tile_plan_owned(
+                    size,
+                    first.coding_style,
+                    &first.component_coding_styles,
+                    codestream::quantization_owner_view(&first.component_quantizations),
+                    &first.roi_shifts,
+                    (tile, discard_levels),
+                    (allow_multiple_ht_sets, ht_magnitude_bound, require_all_ht_blocks, true),
+                    limits,
+                ) == Ok::<crate::specs::Part2ProgressionTilePlan, crate::DecodeError>(
+                    crate::specs::Part2ProgressionTilePlan {
+                        tile,
+                        coding_style: first.coding_style,
+                        coding_styles: first.component_coding_styles,
+                        grid: crate::packet::packet_grid_view(&plan.grid),
+                        precincts: private_legacy_precincts_logical(plan.precincts@, b_view, limits),
+                        components: super::planning_components_view(plan.components@),
+                    },
+                )
+        },
+    },
+))]
+#[allow(clippy::too_many_arguments)]
+fn plan_private_legacy_tile<'data>(
+    size: &ImageSize,
+    tile: u16,
+    first: &TilePartPayload<'data>,
+    discard_levels: u8,
+    allow_multiple_ht_sets: bool,
+    ht_magnitude_bound: u8,
+    require_all_ht_blocks: bool,
+    limits: &ResourceLimits,
+) -> Option<PrivateLegacyTilePlan<'data>> {
+    let mut precincts: Vec<PrivateLegacyPrecinct> = Vec::new();
+    let mut blocks: Vec<PrivateLegacyBlock<'data>> = Vec::new();
+    let meta = plan_private_legacy_tile_into(
+        size,
+        tile,
+        first,
+        discard_levels,
+        allow_multiple_ht_sets,
+        ht_magnitude_bound,
+        require_all_ht_blocks,
+        &mut precincts,
+        &mut blocks,
+        limits,
+    )?;
+    Some(PrivateLegacyTilePlan {
+        grid: meta.grid,
+        components: meta.components,
+        component_block_starts: meta.component_block_starts,
         precincts,
         blocks,
-        planned_code_blocks,
+        planned_code_blocks: meta.planned_code_blocks,
     })
 }
 
@@ -3113,16 +3191,19 @@ pub(super) fn try_decode<'data>(
     })
 }
 
-pub(super) struct CompactTileScratch {
+pub(super) struct CompactTileScratch<'data> {
     pub(super) tile_planes: Vec<Vec<i32>>,
     pub(super) dwt_scratch: FastDwtScratch,
     pub(super) tier1_scratch: Vec<u64>,
     pub(super) concat_buf: Vec<u8>,
     pub(super) ht_scratch: HtCompactScratch,
     pub(super) fast_scratch: FastLegacyScratch,
+    pub(super) plan_precincts: Vec<PrivateLegacyPrecinct>,
+    pub(super) plan_blocks: Vec<PrivateLegacyBlock<'data>>,
+    pub(super) contributions_buf: Vec<Option<CodeBlockContribution>>,
 }
 
-impl CompactTileScratch {
+impl<'data> CompactTileScratch<'data> {
     pub(super) fn new() -> Self {
         Self {
             tile_planes: Vec::new(),
@@ -3131,6 +3212,9 @@ impl CompactTileScratch {
             concat_buf: Vec::new(),
             ht_scratch: HtCompactScratch::new(),
             fast_scratch: FastLegacyScratch::new(),
+            plan_precincts: Vec::new(),
+            plan_blocks: Vec::new(),
+            contributions_buf: Vec::new(),
         }
     }
 }
@@ -3217,22 +3301,24 @@ pub(super) proof fn tile_packets_imply_trailer_packets(
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     requires
-        private_legacy_blocks_fields_ok(plan.blocks@),
-        private_legacy_blocks_valid(private_legacy_blocks_view(plan.blocks@), limits),
-        private_legacy_precincts_layout_ok(plan.precincts@, plan.blocks.len() as nat),
+        private_legacy_blocks_fields_ok(old(tile_scratch).plan_blocks@),
+        private_legacy_blocks_valid(private_legacy_blocks_view(old(tile_scratch).plan_blocks@), limits),
+        private_legacy_precincts_layout_ok(old(tile_scratch).plan_precincts@, old(tile_scratch).plan_blocks.len() as nat),
         private_legacy_plan_placement_bijection(
             plan.components@,
             plan.component_block_starts@,
-            plan.precincts@,
-            plan.blocks.len() as nat,
+            old(tile_scratch).plan_precincts@,
+            old(tile_scratch).plan_blocks.len() as nat,
         ),
     ensures
+        final(tile_scratch).plan_precincts@ == old(tile_scratch).plan_precincts@,
+        final(tile_scratch).plan_blocks@ == old(tile_scratch).plan_blocks@,
         match result {
             None => true,
             Some(planes_vec) => {
-                let b_view = private_legacy_blocks_view(plan.blocks@);
+                let b_view = private_legacy_blocks_view(final(tile_scratch).plan_blocks@);
                 let planes = crate::specs::part2_precinct_decoder_planes(
-                    private_legacy_precincts_logical(plan.precincts@, b_view, limits),
+                    private_legacy_precincts_logical(final(tile_scratch).plan_precincts@, b_view, limits),
                 );
                 planes_vec.len() == plan.components.len()
                     && (forall|c: int| 0 <= c < planes_vec.len() ==> {
@@ -3254,22 +3340,22 @@ pub(super) proof fn tile_packets_imply_trailer_packets(
             },
         },
 ))]
-fn reconstruct_private_legacy_tile_components_i32_into(
-    plan: &PrivateLegacyTilePlan<'_>,
+fn reconstruct_private_legacy_tile_components_i32_into<'data>(
+    plan: &PrivateLegacyTilePlanMeta,
     first: &TilePartPayload<'_>,
-    tile_scratch: &mut CompactTileScratch,
+    tile_scratch: &mut CompactTileScratch<'data>,
     limits: &ResourceLimits,
 ) -> Option<Vec<super::private_legacy_mallat::MallatPlaneI32>> {
     let mut out = crate::allocation::empty_with_capacity(plan.components.len()).ok()?;
     #[cfg(verus_keep_ghost)]
     proof_decl! {
-        let ghost b_view = private_legacy_blocks_view(plan.blocks@);
+        let ghost b_view = private_legacy_blocks_view(tile_scratch.plan_blocks@);
         let ghost pass_limit = crate::limits::resource_code_block_pass_limit(limits);
         let ghost byte_limit = crate::limits::resource_code_block_byte_limit(limits);
         let ghost input_limit = crate::limits::resource_input_byte_limit(limits);
         let ghost work_limit = crate::limits::resource_work_limit(limits);
         let ghost planes = crate::specs::part2_precinct_decoder_planes(
-            private_legacy_precincts_logical(plan.precincts@, b_view, limits),
+            private_legacy_precincts_logical(tile_scratch.plan_precincts@, b_view, limits),
         );
         let ghost comp_plans = super::planning_components_view(plan.components@);
     }
@@ -3285,23 +3371,25 @@ fn reconstruct_private_legacy_tile_components_i32_into(
         invariant
             comp_idx <= plan.components.len(),
             plan.component_block_starts.len() == plan.components.len(),
-            b_view == private_legacy_blocks_view(plan.blocks@),
+            tile_scratch.plan_precincts@ == old(tile_scratch).plan_precincts@,
+            tile_scratch.plan_blocks@ == old(tile_scratch).plan_blocks@,
+            b_view == private_legacy_blocks_view(tile_scratch.plan_blocks@),
             pass_limit == crate::limits::resource_code_block_pass_limit(limits),
             byte_limit == crate::limits::resource_code_block_byte_limit(limits),
             input_limit == crate::limits::resource_input_byte_limit(limits),
             work_limit == crate::limits::resource_work_limit(limits),
             comp_plans == super::planning_components_view(plan.components@),
             planes == crate::specs::part2_precinct_decoder_planes(
-                private_legacy_precincts_logical(plan.precincts@, b_view, limits),
+                private_legacy_precincts_logical(tile_scratch.plan_precincts@, b_view, limits),
             ),
-            private_legacy_blocks_fields_ok(plan.blocks@),
+            private_legacy_blocks_fields_ok(tile_scratch.plan_blocks@),
             private_legacy_blocks_valid(b_view, limits),
-            private_legacy_precincts_layout_ok(plan.precincts@, plan.blocks.len() as nat),
+            private_legacy_precincts_layout_ok(tile_scratch.plan_precincts@, tile_scratch.plan_blocks.len() as nat),
             private_legacy_plan_placement_bijection(
                 plan.components@,
                 plan.component_block_starts@,
-                plan.precincts@,
-                plan.blocks.len() as nat,
+                tile_scratch.plan_precincts@,
+                tile_scratch.plan_blocks.len() as nat,
             ),
             out.len() == comp_idx,
             forall|c: int| 0 <= c < out.len() ==> {
@@ -3310,7 +3398,7 @@ fn reconstruct_private_legacy_tile_components_i32_into(
                     && (p.fraction_bits == 0u8 || p.fraction_bits == 16u8)
                     && p.samples.len() == (p.width as nat) * (p.height as nat)
             },
-            forall|k: int| 0 <= k < if comp_idx < plan.components.len() { plan.component_block_starts@[comp_idx as int] as int } else { plan.blocks.len() as int } ==>
+            forall|k: int| 0 <= k < if comp_idx < plan.components.len() { plan.component_block_starts@[comp_idx as int] as int } else { tile_scratch.plan_blocks.len() as int } ==>
                 crate::specs::private_legacy_block_segment_ok(b_view[k], pass_limit, byte_limit, input_limit, work_limit),
             crate::specs::part2_reconstruct_components_prefix(
                 Seq::empty(),
@@ -3335,8 +3423,8 @@ fn reconstruct_private_legacy_tile_components_i32_into(
                 comp_plan,
                 comp_start,
                 first,
-                &plan.precincts,
-                &plan.blocks,
+                &tile_scratch.plan_precincts,
+                &tile_scratch.plan_blocks,
                 plane_buf,
                 scratch,
                 &mut tile_scratch.concat_buf,
@@ -3435,7 +3523,7 @@ pub(super) fn try_decode_tile_i32_into<'data>(
     profile: &codestream::CodestreamProfile,
     discard: Option<u8>,
     metadata: &TileDecodeMetadata<'_, 'data>,
-    tile_scratch: &mut CompactTileScratch,
+    tile_scratch: &mut CompactTileScratch<'data>,
     limits: &ResourceLimits,
     initial: (u64, u64, u64),
 ) -> Option<DecodedTileI32> {
@@ -3459,7 +3547,7 @@ pub(super) fn try_decode_tile_i32_into<'data>(
     let allow_multiple_ht_sets = profile.part15_allows_multiple_ht_sets();
     let ht_magnitude_bound = profile.part15_magnitude_bound();
     let require_all_ht_blocks = profile.part15_requires_all_ht_blocks();
-    let mut plan = plan_private_legacy_tile(
+    let plan = plan_private_legacy_tile_into(
         size,
         tile,
         first,
@@ -3467,6 +3555,8 @@ pub(super) fn try_decode_tile_i32_into<'data>(
         allow_multiple_ht_sets,
         ht_magnitude_bound,
         require_all_ht_blocks,
+        &mut tile_scratch.plan_precincts,
+        &mut tile_scratch.plan_blocks,
         limits,
     )?;
     if plan.components.len() != usize::from(size.components) {
@@ -3509,27 +3599,28 @@ pub(super) fn try_decode_tile_i32_into<'data>(
 
     #[cfg(verus_keep_ghost)]
     proof_decl! {
-        let ghost pre_precincts = plan.precincts@;
-        let ghost pre_blocks_len = plan.blocks.len() as nat;
+        let ghost pre_precincts = tile_scratch.plan_precincts@;
+        let ghost pre_blocks_len = tile_scratch.plan_blocks.len() as nat;
         let ghost pre_plan_spec = crate::specs::Part2ProgressionTilePlan {
             tile,
             coding_style: first.coding_style,
             coding_styles: first.component_coding_styles,
             grid: crate::packet::packet_grid_view(&plan.grid),
             precincts: private_legacy_precincts_logical(
-                plan.precincts@,
-                private_legacy_blocks_view(plan.blocks@),
+                tile_scratch.plan_precincts@,
+                private_legacy_blocks_view(tile_scratch.plan_blocks@),
                 limits,
             ),
             components: super::planning_components_view(plan.components@),
         };
     }
-    if !collect_private_legacy_packets(
+    if !collect_private_legacy_packets_with_buf(
         parts,
         &plan.grid,
-        &mut plan.precincts,
-        &mut plan.blocks,
+        &mut tile_scratch.plan_precincts,
+        &mut tile_scratch.plan_blocks,
         maximum_resolution_counts,
+        &mut tile_scratch.contributions_buf,
         limits,
     ) {
         return None;
@@ -3539,11 +3630,11 @@ pub(super) fn try_decode_tile_i32_into<'data>(
         assert(private_legacy_plan_placement_bijection(
             plan.components@,
             plan.component_block_starts@,
-            plan.precincts@,
-            plan.blocks.len() as nat,
+            tile_scratch.plan_precincts@,
+            tile_scratch.plan_blocks.len() as nat,
         )) by {
-            assert(plan.precincts.len() == pre_precincts.len());
-            assert(plan.blocks.len() == pre_blocks_len);
+            assert(tile_scratch.plan_precincts.len() == pre_precincts.len());
+            assert(tile_scratch.plan_blocks.len() == pre_blocks_len);
         }
     }
     let planes =
@@ -3551,8 +3642,9 @@ pub(super) fn try_decode_tile_i32_into<'data>(
     #[cfg(verus_keep_ghost)]
     proof! {
         codestream::owned_extensions_registry_known(&first.part2_extensions);
-        let b_view = private_legacy_blocks_view(plan.blocks@);
-        let after_precincts = private_legacy_precincts_logical(plan.precincts@, b_view, limits);
+        let b_view = private_legacy_blocks_view(tile_scratch.plan_blocks@);
+        let after_precincts =
+            private_legacy_precincts_logical(tile_scratch.plan_precincts@, b_view, limits);
         let raw_tiles = super::private_legacy_mallat::mallat_planes_i32_view(planes@);
         let sel_spec = match maximum_resolution_counts {
             None => None,
@@ -3636,6 +3728,8 @@ pub(super) fn try_decode_tile_i32_into<'data>(
             }
         }
     }
+    tile_scratch.plan_precincts.clear();
+    tile_scratch.plan_blocks.clear();
     Some(DecodedTileI32 {
         planes,
         counters,
