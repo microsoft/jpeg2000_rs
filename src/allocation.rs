@@ -99,6 +99,45 @@ pub(crate) fn empty_with_capacity<T>(capacity: usize) -> Result<Vec<T>, DecodeEr
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures crate::specs::storage_copy_result(Seq::new(count as nat, |_: int| 0i32), result),
+        count == 0 ==> result.is_ok(),
+        match result {
+            Ok(values) => values@ == Seq::new(count as nat, |_: int| 0i32),
+            Err(error) => error == DecodeError::AllocationFailed,
+        },
+))]
+pub(crate) fn zero_i32_values(count: usize) -> Result<Vec<i32>, DecodeError> {
+    if count == 0 {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(Seq::<i32>::empty() =~= Seq::new(0nat, |_: int| 0i32)); }
+        return Ok(Vec::new());
+    }
+    let mut values = empty_with_capacity(count)?;
+    #[cfg(all(feature = "cooperative-deadlines", not(verus_keep_ghost)))]
+    {
+        let mut index = 0_usize;
+        while index < count {
+            crate::deadline::checkpoint_periodic(index)?;
+            let next = (index + 1024).min(count);
+            values.resize(next, 0_i32);
+            index = next;
+        }
+    }
+    #[cfg(any(not(feature = "cooperative-deadlines"), verus_keep_ghost))]
+    {
+        values.resize(count, 0_i32);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int| 0 <= i < count implies values@[i] == 0i32 by {
+            assert(vstd::pervasive::cloned::<i32>(0i32, values@[i]));
+        }
+        assert(values@ =~= Seq::new(count as nat, |_: int| 0i32));
+    }
+    Ok(values)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures crate::specs::storage_copy_result(Seq::new(count as nat, |_: int| 0i64), result),
         count == 0 ==> result.is_ok(),
 ))]
@@ -387,6 +426,21 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn bulk_zero_i32_empty_first_later_refusal_and_restore_keep_exact_values() {
+        with_refusal(0, || {
+            assert!(zero_i32_values(0).unwrap().is_empty());
+            assert_eq!(zero_i32_values(3), Err(DecodeError::AllocationFailed));
+            assert_eq!(zero_i32_values(3).unwrap(), [0; 3]);
+        });
+        with_refusal(1, || {
+            let prior = zero_i32_values(257).unwrap();
+            assert_eq!(zero_i32_values(3), Err(DecodeError::AllocationFailed));
+            assert_eq!(prior, vec![0_i32; 257]);
+            assert_eq!(zero_i32_values(64).unwrap(), [0; 64]);
+        });
+    }
 
     #[test]
     fn bulk_zero_i64_empty_first_later_refusal_and_restore_keep_exact_values() {

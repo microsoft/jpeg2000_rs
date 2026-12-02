@@ -1066,6 +1066,70 @@ fn finalize_sample_from_i64(sample: i64, fraction_bits: u8, info: ComponentInfo)
     }
 }
 
+#[inline(always)]
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires lo <= hi,
+    ensures
+        lo <= result <= hi,
+        v < lo ==> result == lo,
+        v > hi ==> result == hi,
+        lo <= v <= hi ==> result == v,
+))]
+fn clamp_i32(v: i32, lo: i32, hi: i32) -> i32 {
+    let v = if v < lo { lo } else { v };
+    if v > hi { hi } else { v }
+}
+
+#[inline(always)]
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures
+        v > i32::MAX - 32_768i32 ==> result == i32::MAX,
+        v <= i32::MAX - 32_768i32 ==> result as int == v as int + 32_768,
+))]
+fn sat_add_32768_i32(v: i32) -> i32 {
+    if v > i32::MAX - 32_768 {
+        i32::MAX
+    } else {
+        v + 32_768
+    }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+#[verifier::spinoff_prover]
+proof fn lemma_sat_add_32768_shr16(v: i32, sat: i32)
+    requires
+        v > i32::MAX - 32_768i32 ==> sat == i32::MAX,
+        v <= i32::MAX - 32_768i32 ==> sat as int == v as int + 32_768,
+    ensures
+        -32_768i32 <= (sat >> 16u32) <= 32_767i32,
+        v <= i32::MAX - 32_768i32 ==>
+            ((sat >> 16u32) as i64) == (((v as i64 + 32_768i64) as i64) >> 16i64),
+        v > i32::MAX - 32_768i32 ==>
+            (sat >> 16u32) == 32_767i32
+            && (((v as i64 + 32_768i64) as i64) >> 16i64) == 32_768i64,
+{
+    assert(-32_768i32 <= (sat >> 16u32) && (sat >> 16u32) <= 32_767i32) by(bit_vector);
+    if v <= i32::MAX - 32_768i32 {
+        let s64: i64 = (v as i64 + 32_768i64) as i64;
+        assert(((sat >> 16u32) as i64) == (s64 >> 16i64)) by(bit_vector)
+            requires
+                v <= 2_147_450_879i32,
+                sat == (v + 32_768i32) as i32,
+                s64 == (v as i64 + 32_768i64) as i64;
+    } else {
+        let s64: i64 = (v as i64 + 32_768i64) as i64;
+        assert((sat >> 16u32) == 32_767i32 && (s64 >> 16i64) == 32_768i64) by(bit_vector)
+            requires
+                v > 2_147_450_879i32,
+                sat == 2_147_483_647i32,
+                s64 == (v as i64 + 32_768i64) as i64;
+    }
+}
+
+} // verus!
+
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(
     requires
         compact_precision_ok(info),
@@ -1100,7 +1164,11 @@ fn finalize_plane_in_place_i32(samples: &mut [i32], fraction_bits: u8, info: Com
             assert(unsigned_max == ((1u64 << p) - 1u64)) by(bit_vector)
                 requires 1u8 <= p <= 30u8, unsigned_max == ((1u64 << (p as u32)) - 1u64);
         }
+        let level_shift_i32 = level_shift as i32;
+        let max_i32 = max_i64 as i32;
         if fraction_bits == 0 {
+            let lo = -level_shift_i32;
+            let hi = max_i32 - level_shift_i32;
             let mut i = 0_usize;
             #[cfg_attr(verus_keep_ghost, verus_spec(
                 invariant
@@ -1113,20 +1181,59 @@ fn finalize_plane_in_place_i32(samples: &mut [i32], fraction_bits: u8, info: Com
                     unsigned_max == ((1u64 << info.precision) - 1u64),
                     1u64 <= unsigned_max <= 1_073_741_823u64,
                     max_i64 == unsigned_max as i64,
+                    level_shift_i32 as i64 == level_shift,
+                    max_i32 as i64 == max_i64,
+                    lo == -level_shift_i32,
+                    hi == max_i32 - level_shift_i32,
+                    lo <= hi,
                     forall|k: int| 0 <= k < i ==>
                         compact_sample_matches_i64(old(samples)@[k] as i64, 0u8, info, #[trigger] samples@[k]),
                     forall|k: int| i <= k < len ==> samples@[k] == old(samples)@[k],
                 decreases len - i,
             ))]
             while i < len {
-                let shifted = i64::from(samples[i]) + level_shift;
-                samples[i] = if shifted <= 0 {
-                    0_i32
-                } else if shifted > max_i64 {
-                    max_i64 as i32
-                } else {
-                    shifted as i32
-                };
+                samples[i] = clamp_i32(samples[i], lo, hi) + level_shift_i32;
+                i += 1;
+            }
+        } else if info.precision <= 15 {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let p = info.precision;
+                assert((1i64 << 15u32) == 32_768i64) by(bit_vector);
+                assert(1i64 <= level_shift && level_shift <= 16_384i64) by(bit_vector)
+                    requires 1u8 <= p <= 15u8, shift == (p - 1) as u32, level_shift == (1i64 << shift);
+                assert(1u64 <= unsigned_max && unsigned_max <= 32_767u64) by(bit_vector)
+                    requires 1u8 <= p <= 15u8, unsigned_max == ((1u64 << (p as u32)) - 1u64);
+            }
+            let mut i = 0_usize;
+            #[cfg_attr(verus_keep_ghost, verus_spec(
+                invariant
+                    i <= len,
+                    len == samples.len(),
+                    len == old(samples).len(),
+                    !info.signed && compact_precision_ok(info) && fraction_bits == 16u8,
+                    (1i64 << 15u32) == 32_768i64,
+                    level_shift == (1i64 << ((info.precision - 1) as u8)),
+                    1i64 <= level_shift <= 16_384i64,
+                    unsigned_max == ((1u64 << info.precision) - 1u64),
+                    1u64 <= unsigned_max <= 32_767u64,
+                    max_i64 == unsigned_max as i64,
+                    level_shift_i32 as i64 == level_shift,
+                    max_i32 as i64 == max_i64,
+                    forall|k: int| 0 <= k < i ==>
+                        compact_sample_matches_i64(old(samples)@[k] as i64, 16u8, info, #[trigger] samples@[k]),
+                    forall|k: int| i <= k < len ==> samples@[k] == old(samples)@[k],
+                decreases len - i,
+            ))]
+            while i < len {
+                let v = samples[i];
+                let s = sat_add_32768_i32(v);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    lemma_sat_add_32768_shr16(v, s);
+                }
+                let shifted = (s >> 16) + level_shift_i32;
+                samples[i] = clamp_i32(shifted, 0, max_i32);
                 i += 1;
             }
         } else {
@@ -1183,9 +1290,9 @@ fn finalize_plane_in_place_i32(samples: &mut [i32], fraction_bits: u8, info: Com
         }
         let min_v = -half;
         let max_v = half - 1;
+        let min_i32 = min_v as i32;
+        let max_i32 = max_v as i32;
         if fraction_bits == 0 {
-            let min_i32 = min_v as i32;
-            let max_i32 = max_v as i32;
             let mut i = 0_usize;
             #[cfg_attr(verus_keep_ghost, verus_spec(
                 invariant
@@ -1206,18 +1313,54 @@ fn finalize_plane_in_place_i32(samples: &mut [i32], fraction_bits: u8, info: Com
                 let v = samples[i];
                 #[cfg(verus_keep_ghost)]
                 proof_decl! { let ghost orig_v = old(samples)@[i as int]; }
-                let out_v = if v < min_i32 {
-                    min_i32
-                } else if v > max_i32 {
-                    max_i32
-                } else {
-                    v
-                };
-                samples[i] = out_v;
+                samples[i] = clamp_i32(v, min_i32, max_i32);
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     assert(v == orig_v);
                     assert(compact_sample_matches_i64(orig_v as i64, 0u8, info, samples@[i as int]));
+                }
+                i += 1;
+            }
+        } else if info.precision <= 15 {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let p = info.precision;
+                assert((1i64 << 15u32) == 32_768i64) by(bit_vector);
+                assert(1i64 <= half && half <= 16_384i64) by(bit_vector)
+                    requires 1u8 <= p <= 15u8, shift == (p - 1) as u32, half == (1i64 << shift);
+            }
+            let mut i = 0_usize;
+            #[cfg_attr(verus_keep_ghost, verus_spec(
+                invariant
+                    i <= len,
+                    len == samples.len(),
+                    len == old(samples).len(),
+                    info.signed && compact_precision_ok(info) && fraction_bits == 16u8,
+                    (1i64 << 15u32) == 32_768i64,
+                    min_v == crate::specs::part1_output_minimum(info.precision, true),
+                    max_v == crate::specs::part1_output_maximum(info.precision, true),
+                    min_v <= max_v,
+                    -16_384i64 <= min_v && max_v <= 16_383i64,
+                    min_i32 as i64 == min_v && max_i32 as i64 == max_v,
+                    forall|k: int| 0 <= k < i ==>
+                        compact_sample_matches_i64(old(samples)@[k] as i64, 16u8, info, #[trigger] samples@[k]),
+                    forall|k: int| i <= k < len ==> samples@[k] == old(samples)@[k],
+                decreases len - i,
+            ))]
+            while i < len {
+                let v = samples[i];
+                #[cfg(verus_keep_ghost)]
+                proof_decl! { let ghost orig_v = old(samples)@[i as int]; }
+                let s = sat_add_32768_i32(v);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(v == orig_v);
+                    lemma_sat_add_32768_shr16(v, s);
+                }
+                samples[i] = clamp_i32(s >> 16, min_i32, max_i32);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(compact_sample_matches_i64(orig_v as i64, 16u8, info, samples@[i as int]));
                 }
                 i += 1;
             }
@@ -1278,6 +1421,127 @@ const ICT_CB_TO_G_Q16: i32 = 22_553;
 const ICT_CR_TO_G_Q16: i32 = 46_797;
 const ICT_CB_TO_B_Q16: i32 = 116_130;
 const U8_Q16_BIAS: i64 = 8_421_376;
+const U8_Q16_BIAS_I32: i32 = 8_421_376;
+const CT_I32_CHUNK_LEN: usize = 256;
+const CT_I32_RANGE_BIAS: i32 = 268_435_456;
+const CT_I32_RANGE_LIMIT: u32 = 536_870_912;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+#[verifier::spinoff_prover]
+proof fn lemma_u32_bitor_lt_limit(a: u32, b: u32)
+    ensures
+        (a | b) < 536_870_912u32 ==> a < 536_870_912u32 && b < 536_870_912u32,
+{
+    assert((a | b) < 536_870_912u32 ==> a < 536_870_912u32 && b < 536_870_912u32) by(bit_vector);
+}
+
+#[verifier::spinoff_prover]
+proof fn lemma_i32_bias_in_ct_range(x: i32, biased: u32)
+    requires
+        biased == ((#[verifier::truncate] (x as u32)).wrapping_add(268_435_456u32)),
+        biased < 536_870_912u32,
+    ensures
+        -268_435_456i32 <= x && x <= 268_435_455i32,
+{
+    let xu: u32 = #[verifier::truncate] (x as u32);
+    assert(x >= 0i32 ==> xu as int == x as int) by(bit_vector)
+        requires xu == x as u32;
+    assert(x < 0i32 ==> xu as int == x as int + 4_294_967_296int) by(bit_vector)
+        requires xu == x as u32;
+}
+
+#[verifier::spinoff_prover]
+proof fn lemma_i32_shr2_eq_i64(sum: i32)
+    requires
+        -536_870_912i32 <= sum && sum <= 536_870_910i32,
+    ensures
+        ((sum >> 2u32) as i64) == ((sum as i64) >> 2i64),
+        -134_217_728i32 <= (sum >> 2u32) && (sum >> 2u32) <= 134_217_727i32,
+{
+    assert(((sum >> 2u32) as i64) == ((sum as i64) >> 2i64)) by(bit_vector);
+    assert(-134_217_728i32 <= (sum >> 2u32) && (sum >> 2u32) <= 134_217_727i32) by(bit_vector)
+        requires -536_870_912i32 <= sum && sum <= 536_870_910i32;
+}
+
+#[verifier::spinoff_prover]
+proof fn lemma_ict_mul_q16_in_i32(c: i32, coeff: i64)
+    requires
+        -268_435_456i32 <= c && c <= 268_435_455i32,
+        0i64 <= coeff && coeff <= 116_130i64,
+    ensures
+        (((c as i64 * coeff + 32_768i64) as i64) >> 16u32)
+            == (((c as i64 * coeff + 32_768i64) as i64) >> 16i64),
+        -500_000_000i64 <= (((c as i64 * coeff + 32_768i64) as i64) >> 16i64)
+            && (((c as i64 * coeff + 32_768i64) as i64) >> 16i64) <= 500_000_000i64,
+{
+    let p: i64 = (c as i64 * coeff + 32_768i64) as i64;
+    assert(-32_000_000_000_000i64 <= p && p <= 32_000_000_000_000i64) by(nonlinear_arith)
+        requires
+            -268_435_456i32 <= c <= 268_435_455i32,
+            0i64 <= coeff <= 116_130i64,
+            p == (c as i64 * coeff + 32_768i64) as i64;
+    assert((p >> 16u32) == (p >> 16i64)) by(bit_vector);
+    assert(-500_000_000i64 <= (p >> 16i64) && (p >> 16i64) <= 500_000_000i64) by(bit_vector)
+        requires -32_000_000_000_000i64 <= p && p <= 32_000_000_000_000i64;
+}
+
+#[verifier::spinoff_prover]
+proof fn lemma_i32_shr16_eq_i64(v: i32)
+    ensures
+        ((v >> 16u32) as i64) == ((v as i64) >> 16u32),
+{
+    assert(((v >> 16u32) as i64) == ((v as i64) >> 16u32)) by(bit_vector);
+}
+
+} // verus!
+
+#[inline(always)]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(result =>
+    requires
+        off <= chunk_end,
+        chunk_end <= r.len() && chunk_end <= g.len() && chunk_end <= b.len(),
+    ensures
+        result ==> forall|k: int| off <= k < chunk_end ==>
+            -268_435_456i32 <= #[trigger] r@[k] <= 268_435_455i32
+                && -268_435_456i32 <= g@[k] <= 268_435_455i32
+                && -268_435_456i32 <= b@[k] <= 268_435_455i32,
+))]
+fn ct_chunk_in_i32_range(r: &[i32], g: &[i32], b: &[i32], off: usize, chunk_end: usize) -> bool {
+    let mut oob = 0_u32;
+    let mut j = off;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            off <= j <= chunk_end,
+            chunk_end <= r.len() && chunk_end <= g.len() && chunk_end <= b.len(),
+            oob < 536_870_912u32 ==> forall|k: int| off <= k < j ==>
+                -268_435_456i32 <= #[trigger] r@[k] <= 268_435_455i32
+                    && -268_435_456i32 <= g@[k] <= 268_435_455i32
+                    && -268_435_456i32 <= b@[k] <= 268_435_455i32,
+        decreases chunk_end - j,
+    ))]
+    while j < chunk_end {
+        let ur = (r[j] as u32).wrapping_add(CT_I32_RANGE_BIAS as u32);
+        let ug = (g[j] as u32).wrapping_add(CT_I32_RANGE_BIAS as u32);
+        let ub = (b[j] as u32).wrapping_add(CT_I32_RANGE_BIAS as u32);
+        let next_oob = oob | ur | ug | ub;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if next_oob < 536_870_912u32 {
+                lemma_u32_bitor_lt_limit(oob | ur | ug, ub);
+                lemma_u32_bitor_lt_limit(oob | ur, ug);
+                lemma_u32_bitor_lt_limit(oob, ur);
+                lemma_i32_bias_in_ct_range(r@[j as int], ur);
+                lemma_i32_bias_in_ct_range(g@[j as int], ug);
+                lemma_i32_bias_in_ct_range(b@[j as int], ub);
+            }
+        }
+        oob = next_oob;
+        j += 1;
+    }
+    oob < CT_I32_RANGE_LIMIT
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -1396,14 +1660,14 @@ fn apply_i32_standard_ct_and_finalize_u8(
         return;
     }
     if !irreversible {
-        let mut i = 0_usize;
+        let mut off = 0_usize;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                i <= len,
+                off <= len,
                 !irreversible,
                 len == r.len() && len == g.len() && len == b.len(),
                 len == old(r).len() && len == old(g).len() && len == old(b).len(),
-                forall|k: int| 0 <= k < i ==> {
+                forall|k: int| 0 <= k < off ==> {
                     let y = #[trigger] old(r)@[k] as i64;
                     let cb = old(g)@[k] as i64;
                     let cr = old(b)@[k] as i64;
@@ -1414,47 +1678,130 @@ fn apply_i32_standard_ct_and_finalize_u8(
                         && compact_u8_sample_matches_i64(grn, 0u8, g@[k])
                         && compact_u8_sample_matches_i64(blu, 0u8, b@[k])
                 },
-                forall|k: int| i <= k < len ==>
+                forall|k: int| off <= k < len ==>
                     r@[k] == old(r)@[k] && g@[k] == old(g)@[k] && b@[k] == old(b)@[k],
-            decreases len - i,
+            decreases len - off,
         ))]
-        while i < len {
-            let y = i64::from(r[i]);
-            let cb = i64::from(g[i]);
-            let cr = i64::from(b[i]);
-            let sum = cb + cr;
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert((sum >> 2u32) == (sum >> 2i64)) by(bit_vector);
-                assert(-1_073_741_824i64 <= (sum >> 2i64) <= 1_073_741_824i64) by(bit_vector)
-                    requires -4_294_967_296i64 <= sum <= 4_294_967_294i64;
+        while off < len {
+            let remaining = len - off;
+            let chunk_end = if remaining > CT_I32_CHUNK_LEN {
+                off + CT_I32_CHUNK_LEN
+            } else {
+                len
+            };
+            if ct_chunk_in_i32_range(r, g, b, off, chunk_end) {
+                let mut j = off;
+                #[cfg_attr(verus_keep_ghost, verus_spec(
+                    invariant
+                        off <= j <= chunk_end,
+                        chunk_end <= len,
+                        !irreversible,
+                        len == r.len() && len == g.len() && len == b.len(),
+                        len == old(r).len() && len == old(g).len() && len == old(b).len(),
+                        forall|k: int| 0 <= k < j ==> {
+                            let y = #[trigger] old(r)@[k] as i64;
+                            let cb = old(g)@[k] as i64;
+                            let cr = old(b)@[k] as i64;
+                            let grn = (y - (((cb + cr) as i64) >> 2i64)) as i64;
+                            let red = (grn + cr) as i64;
+                            let blu = (grn + cb) as i64;
+                            compact_u8_sample_matches_i64(red, 0u8, r@[k])
+                                && compact_u8_sample_matches_i64(grn, 0u8, g@[k])
+                                && compact_u8_sample_matches_i64(blu, 0u8, b@[k])
+                        },
+                        forall|k: int| j <= k < len ==>
+                            r@[k] == old(r)@[k] && g@[k] == old(g)@[k] && b@[k] == old(b)@[k],
+                        forall|k: int| j <= k < chunk_end ==>
+                            -268_435_456i32 <= #[trigger] r@[k] <= 268_435_455i32
+                                && -268_435_456i32 <= g@[k] <= 268_435_455i32
+                                && -268_435_456i32 <= b@[k] <= 268_435_455i32,
+                    decreases chunk_end - j,
+                ))]
+                while j < chunk_end {
+                    let y = r[j];
+                    let cb = g[j];
+                    let cr = b[j];
+                    let sum = cb + cr;
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        lemma_i32_shr2_eq_i64(sum);
+                    }
+                    let green_biased = y - (sum >> 2) + 128;
+                    let red_biased = green_biased + cr;
+                    let blue_biased = green_biased + cb;
+                    r[j] = clamp_i32(red_biased, 0, 255);
+                    g[j] = clamp_i32(green_biased, 0, 255);
+                    b[j] = clamp_i32(blue_biased, 0, 255);
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        let _ = old(r)@[j as int];
+                    }
+                    j += 1;
+                }
+            } else {
+                let mut j = off;
+                #[cfg_attr(verus_keep_ghost, verus_spec(
+                    invariant
+                        off <= j <= chunk_end,
+                        chunk_end <= len,
+                        !irreversible,
+                        len == r.len() && len == g.len() && len == b.len(),
+                        len == old(r).len() && len == old(g).len() && len == old(b).len(),
+                        forall|k: int| 0 <= k < j ==> {
+                            let y = #[trigger] old(r)@[k] as i64;
+                            let cb = old(g)@[k] as i64;
+                            let cr = old(b)@[k] as i64;
+                            let grn = (y - (((cb + cr) as i64) >> 2i64)) as i64;
+                            let red = (grn + cr) as i64;
+                            let blu = (grn + cb) as i64;
+                            compact_u8_sample_matches_i64(red, 0u8, r@[k])
+                                && compact_u8_sample_matches_i64(grn, 0u8, g@[k])
+                                && compact_u8_sample_matches_i64(blu, 0u8, b@[k])
+                        },
+                        forall|k: int| j <= k < len ==>
+                            r@[k] == old(r)@[k] && g@[k] == old(g)@[k] && b@[k] == old(b)@[k],
+                    decreases chunk_end - j,
+                ))]
+                while j < chunk_end {
+                    let y = i64::from(r[j]);
+                    let cb = i64::from(g[j]);
+                    let cr = i64::from(b[j]);
+                    let sum = cb + cr;
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        assert((sum >> 2u32) == (sum >> 2i64)) by(bit_vector);
+                        assert(-1_073_741_824i64 <= (sum >> 2i64) <= 1_073_741_824i64) by(bit_vector)
+                            requires -4_294_967_296i64 <= sum <= 4_294_967_294i64;
+                    }
+                    let green_biased = y - (sum >> 2) + 128;
+                    let red_biased = green_biased + cr;
+                    let blue_biased = green_biased + cb;
+                    r[j] = clamp_u8_i64(red_biased);
+                    g[j] = clamp_u8_i64(green_biased);
+                    b[j] = clamp_u8_i64(blue_biased);
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        let _ = old(r)@[j as int];
+                    }
+                    j += 1;
+                }
             }
-            let green_biased = y - (sum >> 2) + 128;
-            let red_biased = green_biased + cr;
-            let blue_biased = green_biased + cb;
-            r[i] = clamp_u8_i64(red_biased);
-            g[i] = clamp_u8_i64(green_biased);
-            b[i] = clamp_u8_i64(blue_biased);
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                let _ = old(r)@[i as int];
-            }
-            i += 1;
+            off = chunk_end;
         }
     } else {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert((1i64 << 15u32) == 32_768i64) by(bit_vector);
         }
-        let mut i = 0_usize;
+        let mut off = 0_usize;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                i <= len,
+                off <= len,
                 irreversible,
                 (1i64 << 15u32) == 32_768i64,
                 len == r.len() && len == g.len() && len == b.len(),
                 len == old(r).len() && len == old(g).len() && len == old(b).len(),
-                forall|k: int| 0 <= k < i ==> {
+                forall|k: int| 0 <= k < off ==> {
                     let y = #[trigger] old(r)@[k] as i64;
                     let cb = old(g)@[k] as i64;
                     let cr = old(b)@[k] as i64;
@@ -1469,51 +1816,170 @@ fn apply_i32_standard_ct_and_finalize_u8(
                         && compact_u8_sample_matches_i64(grn, 16u8, g@[k])
                         && compact_u8_sample_matches_i64(blu, 16u8, b@[k])
                 },
-                forall|k: int| i <= k < len ==>
+                forall|k: int| off <= k < len ==>
                     r@[k] == old(r)@[k] && g@[k] == old(g)@[k] && b@[k] == old(b)@[k],
-            decreases len - i,
+            decreases len - off,
         ))]
-        while i < len {
-            let y = r[i];
-            let cb = g[i];
-            let cr = b[i];
-            let p_r = i64::from(cr) * i64::from(ICT_CR_TO_R_Q16) + 32_768;
-            let p_g1 = i64::from(cb) * i64::from(ICT_CB_TO_G_Q16) + 32_768;
-            let p_g2 = i64::from(cr) * i64::from(ICT_CR_TO_G_Q16) + 32_768;
-            let p_b = i64::from(cb) * i64::from(ICT_CB_TO_B_Q16) + 32_768;
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert((p_r >> 16u32) == (p_r >> 16i64)) by(bit_vector);
-                assert((p_g1 >> 16u32) == (p_g1 >> 16i64)) by(bit_vector);
-                assert((p_g2 >> 16u32) == (p_g2 >> 16i64)) by(bit_vector);
-                assert((p_b >> 16u32) == (p_b >> 16i64)) by(bit_vector);
-                assert(-10_000_000_000i64 <= (p_r >> 16i64) <= 10_000_000_000i64) by(bit_vector)
-                    requires -250_000_000_000_000i64 <= p_r <= 250_000_000_000_000i64;
-                assert(-10_000_000_000i64 <= (p_g1 >> 16i64) <= 10_000_000_000i64) by(bit_vector)
-                    requires -250_000_000_000_000i64 <= p_g1 <= 250_000_000_000_000i64;
-                assert(-10_000_000_000i64 <= (p_g2 >> 16i64) <= 10_000_000_000i64) by(bit_vector)
-                    requires -250_000_000_000_000i64 <= p_g2 <= 250_000_000_000_000i64;
-                assert(-10_000_000_000i64 <= (p_b >> 16i64) <= 10_000_000_000i64) by(bit_vector)
-                    requires -300_000_000_000_000i64 <= p_b <= 300_000_000_000_000i64;
+        while off < len {
+            let remaining = len - off;
+            let chunk_end = if remaining > CT_I32_CHUNK_LEN {
+                off + CT_I32_CHUNK_LEN
+            } else {
+                len
+            };
+            if ct_chunk_in_i32_range(r, g, b, off, chunk_end) {
+                let mut j = off;
+                #[cfg_attr(verus_keep_ghost, verus_spec(
+                    invariant
+                        off <= j <= chunk_end,
+                        chunk_end <= len,
+                        irreversible,
+                        (1i64 << 15u32) == 32_768i64,
+                        len == r.len() && len == g.len() && len == b.len(),
+                        len == old(r).len() && len == old(g).len() && len == old(b).len(),
+                        forall|k: int| 0 <= k < j ==> {
+                            let y = #[trigger] old(r)@[k] as i64;
+                            let cb = old(g)@[k] as i64;
+                            let cr = old(b)@[k] as i64;
+                            let r_mul = ((cr * 91_881i64 + 32_768i64) as i64) >> 16i64;
+                            let g1_mul = ((cb * 22_553i64 + 32_768i64) as i64) >> 16i64;
+                            let g2_mul = ((cr * 46_797i64 + 32_768i64) as i64) >> 16i64;
+                            let b_mul = ((cb * 116_130i64 + 32_768i64) as i64) >> 16i64;
+                            let red = (y + r_mul) as i64;
+                            let grn = (y - g1_mul - g2_mul) as i64;
+                            let blu = (y + b_mul) as i64;
+                            compact_u8_sample_matches_i64(red, 16u8, r@[k])
+                                && compact_u8_sample_matches_i64(grn, 16u8, g@[k])
+                                && compact_u8_sample_matches_i64(blu, 16u8, b@[k])
+                        },
+                        forall|k: int| j <= k < len ==>
+                            r@[k] == old(r)@[k] && g@[k] == old(g)@[k] && b@[k] == old(b)@[k],
+                        forall|k: int| j <= k < chunk_end ==>
+                            -268_435_456i32 <= #[trigger] r@[k] <= 268_435_455i32
+                                && -268_435_456i32 <= g@[k] <= 268_435_455i32
+                                && -268_435_456i32 <= b@[k] <= 268_435_455i32,
+                    decreases chunk_end - j,
+                ))]
+                while j < chunk_end {
+                    let y = r[j];
+                    let cb = g[j];
+                    let cr = b[j];
+                    let p_r = i64::from(cr) * i64::from(ICT_CR_TO_R_Q16) + 32_768;
+                    let p_g1 = i64::from(cb) * i64::from(ICT_CB_TO_G_Q16) + 32_768;
+                    let p_g2 = i64::from(cr) * i64::from(ICT_CR_TO_G_Q16) + 32_768;
+                    let p_b = i64::from(cb) * i64::from(ICT_CB_TO_B_Q16) + 32_768;
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        lemma_ict_mul_q16_in_i32(cr, 91_881i64);
+                        lemma_ict_mul_q16_in_i32(cb, 22_553i64);
+                        lemma_ict_mul_q16_in_i32(cr, 46_797i64);
+                        lemma_ict_mul_q16_in_i32(cb, 116_130i64);
+                    }
+                    let r_mul = (p_r >> 16) as i32;
+                    let g1_mul = (p_g1 >> 16) as i32;
+                    let g2_mul = (p_g2 >> 16) as i32;
+                    let b_mul = (p_b >> 16) as i32;
+                    let y_b = y + U8_Q16_BIAS_I32;
+                    let red_sum = y_b + r_mul;
+                    let grn_sum = y_b - g1_mul - g2_mul;
+                    let blu_sum = y_b + b_mul;
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        lemma_i32_shr16_eq_i64(red_sum);
+                        lemma_i32_shr16_eq_i64(grn_sum);
+                        lemma_i32_shr16_eq_i64(blu_sum);
+                        lemma_u8_q16_bias_shift((y as i64 + (p_r >> 16i64)) as i64, red_sum as i64);
+                        lemma_u8_q16_bias_shift(
+                            (y as i64 - (p_g1 >> 16i64) - (p_g2 >> 16i64)) as i64,
+                            grn_sum as i64,
+                        );
+                        lemma_u8_q16_bias_shift((y as i64 + (p_b >> 16i64)) as i64, blu_sum as i64);
+                    }
+                    r[j] = clamp_i32(red_sum >> 16, 0, 255);
+                    g[j] = clamp_i32(grn_sum >> 16, 0, 255);
+                    b[j] = clamp_i32(blu_sum >> 16, 0, 255);
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        let _ = old(r)@[j as int];
+                    }
+                    j += 1;
+                }
+            } else {
+                let mut j = off;
+                #[cfg_attr(verus_keep_ghost, verus_spec(
+                    invariant
+                        off <= j <= chunk_end,
+                        chunk_end <= len,
+                        irreversible,
+                        (1i64 << 15u32) == 32_768i64,
+                        len == r.len() && len == g.len() && len == b.len(),
+                        len == old(r).len() && len == old(g).len() && len == old(b).len(),
+                        forall|k: int| 0 <= k < j ==> {
+                            let y = #[trigger] old(r)@[k] as i64;
+                            let cb = old(g)@[k] as i64;
+                            let cr = old(b)@[k] as i64;
+                            let r_mul = ((cr * 91_881i64 + 32_768i64) as i64) >> 16i64;
+                            let g1_mul = ((cb * 22_553i64 + 32_768i64) as i64) >> 16i64;
+                            let g2_mul = ((cr * 46_797i64 + 32_768i64) as i64) >> 16i64;
+                            let b_mul = ((cb * 116_130i64 + 32_768i64) as i64) >> 16i64;
+                            let red = (y + r_mul) as i64;
+                            let grn = (y - g1_mul - g2_mul) as i64;
+                            let blu = (y + b_mul) as i64;
+                            compact_u8_sample_matches_i64(red, 16u8, r@[k])
+                                && compact_u8_sample_matches_i64(grn, 16u8, g@[k])
+                                && compact_u8_sample_matches_i64(blu, 16u8, b@[k])
+                        },
+                        forall|k: int| j <= k < len ==>
+                            r@[k] == old(r)@[k] && g@[k] == old(g)@[k] && b@[k] == old(b)@[k],
+                    decreases chunk_end - j,
+                ))]
+                while j < chunk_end {
+                    let y = r[j];
+                    let cb = g[j];
+                    let cr = b[j];
+                    let p_r = i64::from(cr) * i64::from(ICT_CR_TO_R_Q16) + 32_768;
+                    let p_g1 = i64::from(cb) * i64::from(ICT_CB_TO_G_Q16) + 32_768;
+                    let p_g2 = i64::from(cr) * i64::from(ICT_CR_TO_G_Q16) + 32_768;
+                    let p_b = i64::from(cb) * i64::from(ICT_CB_TO_B_Q16) + 32_768;
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        assert((p_r >> 16u32) == (p_r >> 16i64)) by(bit_vector);
+                        assert((p_g1 >> 16u32) == (p_g1 >> 16i64)) by(bit_vector);
+                        assert((p_g2 >> 16u32) == (p_g2 >> 16i64)) by(bit_vector);
+                        assert((p_b >> 16u32) == (p_b >> 16i64)) by(bit_vector);
+                        assert(-10_000_000_000i64 <= (p_r >> 16i64) <= 10_000_000_000i64) by(bit_vector)
+                            requires -250_000_000_000_000i64 <= p_r <= 250_000_000_000_000i64;
+                        assert(-10_000_000_000i64 <= (p_g1 >> 16i64) <= 10_000_000_000i64) by(bit_vector)
+                            requires -250_000_000_000_000i64 <= p_g1 <= 250_000_000_000_000i64;
+                        assert(-10_000_000_000i64 <= (p_g2 >> 16i64) <= 10_000_000_000i64) by(bit_vector)
+                            requires -250_000_000_000_000i64 <= p_g2 <= 250_000_000_000_000i64;
+                        assert(-10_000_000_000i64 <= (p_b >> 16i64) <= 10_000_000_000i64) by(bit_vector)
+                            requires -300_000_000_000_000i64 <= p_b <= 300_000_000_000_000i64;
+                    }
+                    let y_biased = i64::from(y) + U8_Q16_BIAS;
+                    let red_sum = y_biased + (p_r >> 16);
+                    let grn_sum = y_biased - (p_g1 >> 16) - (p_g2 >> 16);
+                    let blu_sum = y_biased + (p_b >> 16);
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        lemma_u8_q16_bias_shift((y as i64 + (p_r >> 16i64)) as i64, red_sum);
+                        lemma_u8_q16_bias_shift(
+                            (y as i64 - (p_g1 >> 16i64) - (p_g2 >> 16i64)) as i64,
+                            grn_sum,
+                        );
+                        lemma_u8_q16_bias_shift((y as i64 + (p_b >> 16i64)) as i64, blu_sum);
+                    }
+                    r[j] = clamp_u8_i64(red_sum >> 16);
+                    g[j] = clamp_u8_i64(grn_sum >> 16);
+                    b[j] = clamp_u8_i64(blu_sum >> 16);
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        let _ = old(r)@[j as int];
+                    }
+                    j += 1;
+                }
             }
-            let y_biased = i64::from(y) + U8_Q16_BIAS;
-            let red_sum = y_biased + (p_r >> 16);
-            let grn_sum = y_biased - (p_g1 >> 16) - (p_g2 >> 16);
-            let blu_sum = y_biased + (p_b >> 16);
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                lemma_u8_q16_bias_shift((y as i64 + (p_r >> 16i64)) as i64, red_sum);
-                lemma_u8_q16_bias_shift((y as i64 - (p_g1 >> 16i64) - (p_g2 >> 16i64)) as i64, grn_sum);
-                lemma_u8_q16_bias_shift((y as i64 + (p_b >> 16i64)) as i64, blu_sum);
-            }
-            r[i] = clamp_u8_i64(red_sum >> 16);
-            g[i] = clamp_u8_i64(grn_sum >> 16);
-            b[i] = clamp_u8_i64(blu_sum >> 16);
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                let _ = old(r)@[i as int];
-            }
-            i += 1;
+            off = chunk_end;
         }
     }
 }
@@ -4071,7 +4537,7 @@ fn try_decode_multi_tile_compact(
         proof! { let _ = comp_plans@[ci as int]; }
         let cp = comp_plans[ci];
         let area = checked_area_u32(cp.width, cp.height).ok()?;
-        let buf = crate::allocation::filled_values(0_i32, area).ok()?;
+        let buf = crate::allocation::zero_i32_values(area).ok()?;
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost prev_cursors = cursors@; }
         out_planes.push(buf);
@@ -6164,5 +6630,181 @@ mod tests {
         assert_eq!(r_fast, r_ref);
         assert_eq!(g_fast, g_ref);
         assert_eq!(b_fast, b_ref);
+    }
+
+    #[test]
+    fn finalize_plane_in_place_i32_matches_i64_across_all_precisions_and_boundaries() {
+        let edges = [
+            i32::MIN,
+            i32::MIN + 1,
+            i32::MIN + 32_768,
+            -(1_i32 << 30),
+            -(1_i32 << 29),
+            -(1_i32 << 29) - 1,
+            -(1_i32 << 16),
+            -65_536,
+            -32_769,
+            -32_768,
+            -32_767,
+            -256,
+            -128,
+            -1,
+            0,
+            1,
+            127,
+            128,
+            255,
+            32_767,
+            32_768,
+            32_769,
+            65_535,
+            65_536,
+            (1_i32 << 29) - 1,
+            1_i32 << 29,
+            (1_i32 << 30) - 1,
+            1_i32 << 30,
+            i32::MAX - 32_769,
+            i32::MAX - 32_768,
+            i32::MAX - 32_767,
+            i32::MAX - 1,
+            i32::MAX,
+        ];
+        for (signed, max_precision) in [(false, 30_u8), (true, 31_u8)] {
+            for precision in 1_u8..=max_precision {
+                let info = ComponentInfo {
+                    precision,
+                    signed,
+                    x_subsampling: 1,
+                    y_subsampling: 1,
+                    x_registration: 0,
+                    y_registration: 0,
+                };
+                let shift = u32::from(precision - 1);
+                let mut input = Vec::with_capacity(edges.len() + 8);
+                input.extend_from_slice(&edges);
+                if precision <= 30 {
+                    let level = 1_i32 << shift;
+                    input.extend_from_slice(&[
+                        -level - 1,
+                        -level,
+                        -level + 1,
+                        level - 2,
+                        level - 1,
+                        level,
+                    ]);
+                }
+                for fb in [0_u8, 16_u8] {
+                    let expected: Vec<i32> = input
+                        .iter()
+                        .map(|&v| finalize_sample_from_i64(i64::from(v), fb, info))
+                        .collect();
+                    let mut actual = input.clone();
+                    finalize_plane_in_place_i32(&mut actual, fb, info);
+                    assert_eq!(
+                        actual, expected,
+                        "mismatch for signed={signed} precision={precision} fb={fb}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn standard_ct_u8_chunked_fast_fallback_and_tail_match_i64_reference() {
+        let infos = [ComponentInfo {
+            precision: 8,
+            signed: false,
+            x_subsampling: 1,
+            y_subsampling: 1,
+            x_registration: 0,
+            y_registration: 0,
+        }; 3];
+        let limit: i32 = 1 << 28;
+        let in_range_vals = [
+            -limit,
+            -limit + 1,
+            -1_000_000,
+            -32_768,
+            -128,
+            -1,
+            0,
+            1,
+            127,
+            32_768,
+            1_000_000,
+            limit - 2,
+            limit - 1,
+        ];
+        let out_of_range_vals = [
+            i32::MIN,
+            -limit - 1,
+            limit,
+            limit + 1,
+            i32::MAX - 32_767,
+            i32::MAX,
+        ];
+
+        // Chunk 0 (256): all in-range (fast i32 path, including exact +-2^28 boundaries)
+        // Chunk 1 (256): in-range except a single out-of-range sample at the last lane (fallback i64 path)
+        // Chunk 2 (256): mixed extreme values (fallback i64 path)
+        // Chunk 3 (19): partial tail < 256 (in-range)
+        let len = 256 * 3 + 19;
+        let mut r_base = Vec::with_capacity(len);
+        let mut g_base = Vec::with_capacity(len);
+        let mut b_base = Vec::with_capacity(len);
+        for i in 0..len {
+            let a = in_range_vals[i % in_range_vals.len()];
+            let b = in_range_vals[(i * 3 + 1) % in_range_vals.len()];
+            let c = in_range_vals[(i * 5 + 2) % in_range_vals.len()];
+            r_base.push(a);
+            g_base.push(b);
+            b_base.push(c);
+        }
+        // Trigger fallback on chunk 1 via the final lane of `b` with exact `+(1 << 28)`
+        b_base[511] = limit;
+        // Trigger fallback on chunk 2 with extreme values across all 3 planes
+        for (k, &v) in out_of_range_vals.iter().enumerate() {
+            r_base[512 + k] = v;
+            g_base[512 + k + 8] = v;
+            b_base[512 + k + 16] = v;
+        }
+
+        for irreversible in [false, true] {
+            let (mut r_fast, mut g_fast, mut b_fast) =
+                (r_base.clone(), g_base.clone(), b_base.clone());
+            let (mut r_ref, mut g_ref, mut b_ref) =
+                (r_base.clone(), g_base.clone(), b_base.clone());
+            apply_i32_standard_ct_and_finalize_u8(
+                &mut r_fast,
+                &mut g_fast,
+                &mut b_fast,
+                irreversible,
+            );
+            if irreversible {
+                finalize_ict_in_place_i32(&mut r_ref, &mut g_ref, &mut b_ref, infos);
+            } else {
+                finalize_rct_in_place_i32(&mut r_ref, &mut g_ref, &mut b_ref, infos);
+            }
+            assert_eq!(r_fast, r_ref, "R mismatch irreversible={irreversible}");
+            assert_eq!(g_fast, g_ref, "G mismatch irreversible={irreversible}");
+            assert_eq!(b_fast, b_ref, "B mismatch irreversible={irreversible}");
+        }
+
+        // Also test a partial tail (< 256) that triggers the fallback path via `-(1 << 28) - 1`.
+        let r_tail = vec![0_i32; 17];
+        let mut g_tail = vec![128_i32; 17];
+        let b_tail = vec![-128_i32; 17];
+        g_tail[9] = -limit - 1;
+        for irreversible in [false, true] {
+            let (mut rf, mut gf, mut bf) = (r_tail.clone(), g_tail.clone(), b_tail.clone());
+            let (mut rr, mut gr, mut br) = (r_tail.clone(), g_tail.clone(), b_tail.clone());
+            apply_i32_standard_ct_and_finalize_u8(&mut rf, &mut gf, &mut bf, irreversible);
+            if irreversible {
+                finalize_ict_in_place_i32(&mut rr, &mut gr, &mut br, infos);
+            } else {
+                finalize_rct_in_place_i32(&mut rr, &mut gr, &mut br, infos);
+            }
+            assert_eq!((rf, gf, bf), (rr, gr, br));
+        }
     }
 }
