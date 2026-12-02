@@ -6,10 +6,10 @@ use super::{
 };
 #[cfg(verus_keep_ghost)]
 use super::{
-    component_style_owner_view, inherited_tile_configuration_outcome, optional_roi_shifts_view,
-    parsed_coding_style_view, parsed_quantization_owner_view, persistent_tile_configuration_view,
-    persistent_tile_selection_view, quantization_owner_view, quantization_view, roi_shifts_view,
-    tile_part_payload_view,
+    component_style_owner_view, component_styles_canonical, inherited_tile_configuration_outcome,
+    optional_roi_shifts_view, parsed_coding_style_view, parsed_quantization_owner_view,
+    persistent_tile_configuration_view, persistent_tile_selection_view, quantization_owner_view,
+    quantization_view, roi_shifts_view, tile_part_payload_view,
 };
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -256,6 +256,11 @@ impl Parser<'_> {
                 parsed_coding_style_view(*main_style), quantization_view(main_quantization),
                 component_style_owner_view(main_components),
                 persistent_tile_selection_view(roi, styles, quantizations, style_parts, payloads)),
+            (component_styles_canonical(main_components)
+                && (forall|part_i: int| 0 <= part_i < payloads@.len() ==>
+                    component_styles_canonical(&#[trigger] payloads@[part_i].component_coding_styles))
+                && result.is_ok())
+                ==> component_styles_canonical(&result.get_Ok_0().4),
     ))]
     pub(super) fn select_inherited_tile_configuration(
         &self,
@@ -296,18 +301,17 @@ impl Parser<'_> {
             _ => *main_quantization,
         };
         let inherited_component_styles = match style_parts.get(index) {
-            Some(Some(part)) => {
-                payloads
-                    .get(*part)
-                    .ok_or_else(
-                        #[cfg_attr(verus_keep_ghost, verus_spec(error: DecodeError =>
+            Some(Some(part)) => payloads
+                .get(*part)
+                .ok_or_else(
+                    #[cfg_attr(verus_keep_ghost, verus_spec(error: DecodeError =>
                             ensures error == crate::specs::part1_codestream_malformed(self.position, MalformedKind::InvalidTilePart),
                         ))]
-                        || self.malformed_here(MalformedKind::InvalidTilePart),
-                    )?
-                    .component_coding_styles
-            }
-            _ => *main_components,
+                    || self.malformed_here(MalformedKind::InvalidTilePart),
+                )?
+                .component_coding_styles
+                .clone(),
+            _ => main_components.clone(),
         };
         Ok((
             previous_roi_shifts,

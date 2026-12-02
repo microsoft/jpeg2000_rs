@@ -119,7 +119,14 @@ verus! {
         assert(recovered.shifts == value.shifts);
     }
 
+    pub closed spec fn layout_styles_canonical(layout: &CodestreamLayout<'_>) -> bool {
+        component_styles_canonical(&layout.info.component_coding_styles)
+            && forall|index: int| 0 <= index < layout.tile_parts@.len() ==>
+                component_styles_canonical(&#[trigger] layout.tile_parts@[index].component_coding_styles)
+    }
+
     pub(crate) proof fn decoder_native_component_styles_inverse(value: &ComponentCodingStyles)
+        requires component_styles_canonical(value),
         ensures tile_part_native_styles(component_style_owner_view(value)) == *value,
     {
         tile_part_native_styles_inverse(value);
@@ -173,6 +180,7 @@ verus! {
     }
 
     pub(crate) proof fn decoder_tile_input_matches_raw(part: &TilePartPayload<'_>)
+        requires component_styles_canonical(&part.component_coding_styles),
         ensures crate::specs::part2_decoder_tile_from_raw(tile_part_payload_view(part)) == tile_part_owned_view(part),
     {
         reveal(tile_part_payload_view);
@@ -193,11 +201,13 @@ verus! {
     }
 
     pub(crate) proof fn decoder_layout_input_matches_raw(layout: &CodestreamLayout<'_>)
+        requires layout_styles_canonical(layout),
         ensures match complete_layout_outcome(Ok(*layout)) {
             Err(_) => false,
             Ok(raw) => crate::specs::part2_decoder_input_from_raw(raw) == decoder_layout_input_view(layout),
         },
     {
+        reveal(layout_styles_canonical);
         reveal(complete_layout_outcome);
         reveal(complete_codestream_info_view);
         reveal(main_header_fields_view);

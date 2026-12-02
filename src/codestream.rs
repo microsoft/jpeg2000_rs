@@ -173,11 +173,11 @@ pub struct Quantization {
     steps: [QuantizationStep; MAX_QUANTIZATION_STEPS],
 }
 
-#[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
 pub struct ComponentCodingStyles {
     components: u16,
-    styles: [CodingStyle; MAX_COMPONENTS],
+    default_style: CodingStyle,
+    overrides: Option<Box<[CodingStyle; MAX_COMPONENTS]>>,
 }
 
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]

@@ -10,10 +10,10 @@ use super::{
 use super::{FreshPart2Path, MctCopyPath};
 #[cfg(verus_keep_ghost)]
 use super::{
-    ads_payload_outcome, component_style_owner_view, dfs_payload_outcome,
-    owned_arbitrary_decomposition_view, owned_decomposition_view, owned_extensions_view,
-    parsed_coding_style_outcome, parsed_coding_style_view, parser_view, segment_view,
-    two_bit_values_outcome,
+    ads_payload_outcome, component_style_owner_view, component_styles_canonical,
+    dfs_payload_outcome, owned_arbitrary_decomposition_view, owned_decomposition_view,
+    owned_extensions_view, parsed_coding_style_outcome, parsed_coding_style_view, parser_view,
+    segment_view, two_bit_values_outcome,
 };
 #[cfg(verus_keep_ghost)]
 use crate::specs::{Part2FreshInput, Part2FreshKind, Part2FreshValue};
@@ -109,6 +109,7 @@ impl<'a> Parser<'a> {
     #[cfg_attr(verus_keep_ghost, verus_spec(result =>
         ensures (result, component_style_owner_view(final(styles))) == crate::specs::part1_resolve_decompositions(
             component_style_owner_view(old(styles)), owned_extensions_view(extensions)),
+            component_styles_canonical(old(styles)) ==> component_styles_canonical(final(styles)),
     ))]
     pub(super) fn resolve_decomposition_structures(
         &self,
@@ -134,6 +135,7 @@ impl<'a> Parser<'a> {
                 invariant component <= components,
                     components == initial.0, styles.components == components,
                     initial == component_style_owner_view(old(styles)),
+                    component_styles_canonical(old(styles)) ==> component_styles_canonical(styles),
                     goal == crate::specs::part1_resolve_decompositions(initial, owned_extensions_view(extensions)),
                     goal == crate::specs::part1_resolve_decompositions_from(
                         component_style_owner_view(styles), owned_extensions_view(extensions), component as nat),

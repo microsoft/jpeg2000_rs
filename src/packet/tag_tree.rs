@@ -1,7 +1,8 @@
 use super::errors::{packet_reader_error, packet_reader_limit};
 use super::{
-    DecodeError, MalformedKind, PacketBitReader, Resource, ResourceLimits, TagTree, TagTreeLevel,
-    TagTreeNode, TagTreePath, TagTreeValue,
+    DecodeError, INLINE_TAG_TREE_LEVELS, INLINE_TAG_TREE_NODES, MalformedKind, PacketBitReader,
+    Resource, ResourceLimits, TagTree, TagTreeLevel, TagTreeLevels, TagTreeNode, TagTreeNodes,
+    TagTreePath, TagTreeValue,
 };
 #[cfg(verus_keep_ghost)]
 use super::{
@@ -10,6 +11,214 @@ use super::{
 };
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+impl Clone for TagTreeLevels {
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result@ == self@,
+    ))]
+    fn clone(&self) -> Self {
+        match self {
+            Self::Inline { len, data } => Self::Inline {
+                len: *len,
+                data: *data,
+            },
+            Self::Heap(levels) => Self::Heap(levels.clone()),
+        }
+    }
+}
+
+impl Clone for TagTreeNodes {
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result@ == self@,
+    ))]
+    fn clone(&self) -> Self {
+        match self {
+            Self::Inline { len, data } => Self::Inline {
+                len: *len,
+                data: *data,
+            },
+            Self::Heap(nodes) => Self::Heap(nodes.clone()),
+        }
+    }
+}
+
+impl TagTreeLevels {
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result == self@.len(),
+    ))]
+    pub(super) const fn len(&self) -> usize {
+        match self {
+            Self::Inline { len, .. } => {
+                if (*len as usize) <= INLINE_TAG_TREE_LEVELS {
+                    *len as usize
+                } else {
+                    INLINE_TAG_TREE_LEVELS
+                }
+            }
+            Self::Heap(levels) => levels.len(),
+        }
+    }
+
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result@ == self@,
+    ))]
+    pub(super) fn as_slice(&self) -> &[TagTreeLevel] {
+        match self {
+            Self::Inline { len, data } => {
+                let count = if (*len as usize) <= INLINE_TAG_TREE_LEVELS {
+                    *len as usize
+                } else {
+                    INLINE_TAG_TREE_LEVELS
+                };
+                &data[..count]
+            }
+            Self::Heap(levels) => levels.as_slice(),
+        }
+    }
+
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result == if self@.len() == 0 { None } else { Some(&self@[0]) },
+    ))]
+    pub(super) fn first(&self) -> Option<&TagTreeLevel> {
+        self.as_slice().first()
+    }
+}
+
+impl core::ops::Deref for TagTreeLevels {
+    type Target = [TagTreeLevel];
+
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result@ == self@,
+    ))]
+    fn deref(&self) -> &[TagTreeLevel] {
+        self.as_slice()
+    }
+}
+
+impl TagTreeNodes {
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result == self@.len(),
+    ))]
+    pub(super) const fn len(&self) -> usize {
+        match self {
+            Self::Inline { len, .. } => {
+                if (*len as usize) <= INLINE_TAG_TREE_NODES {
+                    *len as usize
+                } else {
+                    INLINE_TAG_TREE_NODES
+                }
+            }
+            Self::Heap(nodes) => nodes.len(),
+        }
+    }
+
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result == (self@.len() == 0),
+    ))]
+    pub(super) const fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result@ == self@,
+    ))]
+    pub(super) fn as_slice(&self) -> &[TagTreeNode] {
+        match self {
+            Self::Inline { len, data } => {
+                let count = if (*len as usize) <= INLINE_TAG_TREE_NODES {
+                    *len as usize
+                } else {
+                    INLINE_TAG_TREE_NODES
+                };
+                &data[..count]
+            }
+            Self::Heap(nodes) => nodes.as_slice(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn as_mut_slice(&mut self) -> &mut [TagTreeNode] {
+        match self {
+            Self::Inline { len, data } => {
+                let count = (*len as usize).min(INLINE_TAG_TREE_NODES);
+                &mut data[..count]
+            }
+            Self::Heap(nodes) => nodes.as_mut_slice(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn push(&mut self, node: TagTreeNode) {
+        match self {
+            Self::Inline { len, data } if usize::from(*len) < INLINE_TAG_TREE_NODES => {
+                let index = usize::from(*len);
+                data[index] = node;
+                *len += 1;
+            }
+            Self::Inline { len, data } => {
+                let count = usize::from(*len).min(INLINE_TAG_TREE_NODES);
+                let mut heap = data[..count].to_vec();
+                heap.push(node);
+                *self = Self::Heap(heap);
+            }
+            Self::Heap(nodes) => nodes.push(node),
+        }
+    }
+
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        requires index < old(self)@.len(),
+        ensures
+            final(self)@.len() == old(self)@.len(),
+            (result, tag_node_view(final(self)@[index as int]), packet_bit_reader_view(final(reader)))
+                == crate::specs::part1_tag_node_decode(
+                    tag_node_view(old(self)@[index as int]), inherited, threshold, packet_bit_reader_view(old(reader))),
+            forall|i: int| 0 <= i < old(self)@.len() && i != index as int ==> final(self)@[i] == old(self)@[i],
+    ))]
+    fn decode_node_at(
+        &mut self,
+        index: usize,
+        inherited: u32,
+        threshold: u32,
+        reader: &mut PacketBitReader<'_>,
+    ) -> Result<Option<u32>, DecodeError> {
+        match self {
+            Self::Inline { len, data } => {
+                let _ = len;
+                decode_tag_tree_node(&mut data[index], inherited, threshold, reader)
+            }
+            Self::Heap(nodes) => {
+                decode_tag_tree_node(&mut nodes[index], inherited, threshold, reader)
+            }
+        }
+    }
+}
+
+impl core::ops::Deref for TagTreeNodes {
+    type Target = [TagTreeNode];
+
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result@ == self@,
+    ))]
+    fn deref(&self) -> &[TagTreeNode] {
+        self.as_slice()
+    }
+}
+
+#[cfg(test)]
+impl core::ops::DerefMut for TagTreeNodes {
+    fn deref_mut(&mut self) -> &mut [TagTreeNode] {
+        self.as_mut_slice()
+    }
+}
 
 impl Clone for TagTree {
     #[cfg_attr(verus_keep_ghost, verus_spec(result =>
@@ -33,6 +242,19 @@ impl TagTree {
         proof_decl! {let ghost source=tag_tree_view(self);let ghost path=_path;}
         #[cfg(verus_keep_ghost)]
         proof! {reveal(tag_tree_view);}
+        if !crate::allocation::refusal_active()
+            && matches!(self.levels, TagTreeLevels::Inline { .. })
+            && matches!(self.nodes, TagTreeNodes::Inline { .. })
+        {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                crate::specs::part2_tag_copy_normal(source, path);
+            }
+            return Ok(Self {
+                levels: self.levels.clone(),
+                nodes: self.nodes.clone(),
+            });
+        }
         let copied_levels = crate::allocation::copy_values(&self.levels);
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -50,6 +272,8 @@ impl TagTree {
             crate::specs::part2_tag_copy_after_levels(source,path,match copied_nodes{Err(error)=>Err(error),Ok(_)=>Ok(())});
         }
         let nodes = copied_nodes?;
+        let levels = TagTreeLevels::Heap(levels);
+        let nodes = TagTreeNodes::Heap(nodes);
         Ok(Self { levels, nodes })
     }
 
@@ -109,18 +333,20 @@ impl TagTree {
         proof_decl! {
             let ghost goal = crate::specs::part1_tag_path(tag_tree_view(self), leaf_x, leaf_y, error_offset);
         }
+        let levels = self.levels.as_slice();
         #[cfg_attr(
             verus_keep_ghost,
             verus_spec(
-                invariant level_index <= self.levels.len(),
+                invariant level_index <= levels.len(),
+                    levels@ == self.levels@,
                     path_length <= 64,
                     goal == crate::specs::part1_tag_path(tag_tree_view(self), leaf_x, leaf_y, error_offset),
                     goal == crate::specs::part1_tag_path_walk(tag_tree_view(self),
                         crate::specs::Part1TagPath { nodes: path@, length: path_length }, x, y, level_index as nat, error_offset),
-                decreases self.levels.len() - level_index,
+                decreases levels.len() - level_index,
             )
         )]
-        while level_index < self.levels.len() {
+        while level_index < levels.len() {
             #[cfg(verus_keep_ghost)]
             proof! {
                 reveal(crate::specs::part1_tag_path);
@@ -132,7 +358,7 @@ impl TagTree {
                     MalformedKind::InvalidTagTree,
                 ));
             }
-            let level = self.levels[level_index];
+            let level = levels[level_index];
             if x >= level.width || y >= level.height {
                 return Err(packet_reader_error(
                     error_offset,
@@ -238,15 +464,17 @@ impl TagTree {
             }
             #[cfg(verus_keep_ghost)]
             proof_decl! { let ghost before = tag_tree_view(self); }
-            let decoded = decode_tag_tree_node(
-                &mut self.nodes[node_index],
-                inherited_low,
-                threshold,
-                reader,
-            );
+            let decoded = match &mut self.nodes {
+                TagTreeNodes::Inline { len: _, data } => {
+                    decode_tag_tree_node(&mut data[node_index], inherited_low, threshold, reader)
+                }
+                TagTreeNodes::Heap(nodes) => {
+                    decode_tag_tree_node(&mut nodes[node_index], inherited_low, threshold, reader)
+                }
+            };
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(tag_tree_view(self).nodes =~= before.nodes.update(node_index as int, tag_node_view(self.nodes[node_index as int])));
+                assert(tag_tree_view(self).nodes =~= before.nodes.update(node_index as int, tag_node_view(self.nodes@[node_index as int])));
             }
             match decoded? {
                 None => {
@@ -267,7 +495,7 @@ impl TagTree {
                 MalformedKind::InvalidTagTree,
             ));
         }
-        let value = self.nodes[leaf_index].value;
+        let value = self.nodes.as_slice()[leaf_index].value;
         Ok(TagTreeValue {
             value: if value == u32::MAX { None } else { Some(value) },
             is_below_threshold: value < threshold,
@@ -287,6 +515,58 @@ impl TagTree {
     ) -> Result<TagTreeValue, DecodeError> {
         #[cfg(verus_keep_ghost)]
         proof! { reveal(crate::specs::part1_tag_tree_decode); }
+        if leaf_x == 0 && leaf_y == 0 && self.levels.len() == 1 && !self.nodes.is_empty() {
+            let leaf_level = self.levels.as_slice()[0];
+            if leaf_level.width == 1 && leaf_level.height == 1 && leaf_level.offset == 0 {
+                #[cfg(verus_keep_ghost)]
+                proof_decl! {
+                    let ghost before_tree = tag_tree_view(self);
+                    let ghost before_reader = packet_bit_reader_view(reader);
+                    let ghost expected_path = crate::specs::Part1TagPath {
+                        nodes: Seq::new(64, |i: int| 0usize).update(0, 0usize),
+                        length: 1usize,
+                    };
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    reveal(crate::specs::part1_tag_path);
+                    reveal_with_fuel(crate::specs::part1_tag_path_walk, 2);
+                    assert(crate::specs::part1_tag_path(before_tree, 0, 0, before_reader.byte_index)
+                        == Ok(expected_path));
+                }
+                let decoded = self.nodes.decode_node_at(0, 0, threshold, reader);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(tag_tree_view(self).nodes =~= before_tree.nodes.update(0, tag_node_view(self.nodes@[0])));
+                    reveal_with_fuel(crate::specs::part1_tag_reverse, 2);
+                }
+                return match decoded? {
+                    None => Ok(TagTreeValue {
+                        value: None,
+                        is_below_threshold: false,
+                    }),
+                    Some(_) => {
+                        let value = self.nodes.as_slice()[0].value;
+                        Ok(TagTreeValue {
+                            value: if value == u32::MAX { None } else { Some(value) },
+                            is_below_threshold: value < threshold,
+                        })
+                    }
+                };
+            }
+        }
+        let path = self.decode_path(leaf_x, leaf_y, reader.bytes_consumed())?;
+        self.decode_path_nodes(path, threshold, reader)
+    }
+
+    #[cfg(test)]
+    pub(super) fn decode_via_path(
+        &mut self,
+        leaf_x: u32,
+        leaf_y: u32,
+        threshold: u32,
+        reader: &mut PacketBitReader<'_>,
+    ) -> Result<TagTreeValue, DecodeError> {
         let path = self.decode_path(leaf_x, leaf_y, reader.bytes_consumed())?;
         self.decode_path_nodes(path, threshold, reader)
     }
@@ -433,6 +713,12 @@ pub(crate) fn tag_tree_from_dimensions(
         level_width = ceil_div_two(level_width);
         level_height = ceil_div_two(level_height);
     }
+    if level_count <= INLINE_TAG_TREE_LEVELS
+        && total_nodes <= INLINE_TAG_TREE_NODES
+        && !crate::allocation::refusal_active()
+    {
+        return Ok(inline_tag_tree(&level_plan, level_count, total_nodes));
+    }
     let copied_levels = crate::allocation::copy_values(&level_plan[..level_count]);
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -465,7 +751,61 @@ pub(crate) fn tag_tree_from_dimensions(
         assert(nodes@.map_values(|node: TagTreeNode| tag_node_view(node)) =~=
             Seq::new(total_nodes as nat, |i: int| crate::specs::Part1TagNode { low: 0, value: u32::MAX }));
     }
-    Ok(TagTree { levels, nodes })
+    Ok(TagTree {
+        levels: TagTreeLevels::Heap(levels),
+        nodes: TagTreeNodes::Heap(nodes),
+    })
+}
+
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires level_count <= INLINE_TAG_TREE_LEVELS,
+        total_nodes <= INLINE_TAG_TREE_NODES,
+    ensures tag_tree_view(&result) == (crate::specs::Part1TagTree {
+        levels: level_plan@.take(level_count as int).map_values(|level: TagTreeLevel| tag_level_view(level)),
+        nodes: Seq::new(total_nodes as nat, |i: int| crate::specs::Part1TagNode { low: 0, value: u32::MAX }),
+    }),
+))]
+fn inline_tag_tree(
+    level_plan: &[TagTreeLevel; 64],
+    level_count: usize,
+    total_nodes: usize,
+) -> TagTree {
+    let empty_level = TagTreeLevel {
+        offset: 0,
+        width: 0,
+        height: 0,
+    };
+    let mut inline_levels = [empty_level; INLINE_TAG_TREE_LEVELS];
+    if level_count >= 1 {
+        inline_levels[0] = level_plan[0];
+    }
+    if level_count == 2 {
+        inline_levels[1] = level_plan[1];
+    }
+    let inline_nodes = [TagTreeNode {
+        low: 0,
+        value: u32::MAX,
+    }; INLINE_TAG_TREE_NODES];
+    let tree = TagTree {
+        levels: TagTreeLevels::Inline {
+            len: level_count as u8,
+            data: inline_levels,
+        },
+        nodes: TagTreeNodes::Inline {
+            len: total_nodes as u8,
+            data: inline_nodes,
+        },
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(tag_tree_view);
+        assert(tree.levels@.map_values(|level: TagTreeLevel| tag_level_view(level))
+            =~= level_plan@.take(level_count as int).map_values(|level: TagTreeLevel| tag_level_view(level)));
+        assert(tree.nodes@.map_values(|node: TagTreeNode| tag_node_view(node))
+            =~= Seq::new(total_nodes as nat, |i: int| crate::specs::Part1TagNode { low: 0, value: u32::MAX }));
+    }
+    tree
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
