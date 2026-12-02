@@ -2556,6 +2556,7 @@ fn run_private_legacy_tile_packets<'a, 'data>(
     params: &ProgressionTileParameters<'a, 'data>,
     precincts: &mut [PrivateLegacyPrecinct],
     blocks: &mut [PrivateLegacyBlock<'data>],
+    contributions_buf: &mut Vec<Option<CodeBlockContribution>>,
     p: &mut ProgressionTileProgress<'a>,
 ) -> bool {
     #[cfg(verus_keep_ghost)]
@@ -2565,7 +2566,6 @@ fn run_private_legacy_tile_packets<'a, 'data>(
         let ghost b_init = private_legacy_blocks_view(blocks@);
         let ghost prec_init = private_legacy_precincts_logical(precincts@, b_init, params.limits);
     }
-    let mut contributions_buf: Vec<Option<CodeBlockContribution>> = Vec::new();
     #[cfg(verus_keep_ghost)]
     proof! {
         reveal(crate::specs::part1_tile_run);
@@ -2642,7 +2642,7 @@ fn run_private_legacy_tile_packets<'a, 'data>(
             params,
             precincts,
             blocks,
-            &mut contributions_buf,
+            contributions_buf,
             p,
             coordinate,
         ) {
@@ -2702,12 +2702,13 @@ fn run_private_legacy_tile_packets<'a, 'data>(
                 })
         },
 ))]
-pub(crate) fn collect_private_legacy_packets<'data>(
+pub(crate) fn collect_private_legacy_packets_with_buf<'data>(
     tile_parts: &[TilePartPayload<'data>],
     grid: &PacketGrid,
     precincts: &mut [PrivateLegacyPrecinct],
     blocks: &mut [PrivateLegacyBlock<'data>],
     selection: Option<&[u8]>,
+    contributions_buf: &mut Vec<Option<CodeBlockContribution>>,
     limits: &ResourceLimits,
 ) -> bool {
     if validate_progression_layout(tile_parts, grid, selection, limits).is_err() {
@@ -2744,7 +2745,7 @@ pub(crate) fn collect_private_legacy_packets<'data>(
     let Ok(mut p) = progression_tile_progress_new(&params) else {
         return false;
     };
-    if !run_private_legacy_tile_packets(&params, precincts, blocks, &mut p) {
+    if !run_private_legacy_tile_packets(&params, precincts, blocks, contributions_buf, &mut p) {
         return false;
     }
     if finish_progression_tile_packets(&params, &mut p).is_err() {
@@ -2762,4 +2763,57 @@ pub(crate) fn collect_private_legacy_packets<'data>(
         private_legacy_blocks_extends_refl(b_final);
     }
     true
+}
+
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires
+        private_legacy_precincts_layout_ok(old(precincts)@, old(blocks).len() as nat),
+        private_legacy_blocks_fields_ok(old(blocks)@),
+        private_legacy_blocks_valid(private_legacy_blocks_view(old(blocks)@), limits),
+    ensures
+        final(precincts).len() == old(precincts).len(),
+        final(blocks).len() == old(blocks).len(),
+        forall|i: int| 0 <= i < old(precincts).len() ==> {
+            final(precincts)@[i].block_base == old(precincts)@[i].block_base
+                && final(precincts)@[i].block_count == old(precincts)@[i].block_count
+        },
+        result ==> {
+            let b0 = private_legacy_blocks_view(old(blocks)@);
+            let b1 = private_legacy_blocks_view(final(blocks)@);
+            private_legacy_precincts_layout_ok(final(precincts)@, final(blocks).len() as nat)
+                && private_legacy_blocks_fields_ok(final(blocks)@)
+                && private_legacy_blocks_extends(b0, b1)
+                && private_legacy_blocks_valid(b1, limits)
+                && (private_legacy_blocks_all_segments_ok(b1, limits) ==> {
+                    let res = crate::specs::part1_progression_tile_decode_owned(
+                        crate::codestream::tile_parts_owned_view(tile_parts@),
+                        super::packet_grid_view(grid),
+                        private_legacy_precincts_logical(old(precincts)@, b0, limits),
+                        super::packet_selection_view(selection),
+                        limits,
+                    );
+                    res.0.is_ok()
+                        && res.1 == private_legacy_precincts_logical(final(precincts)@, b1, limits)
+                })
+        },
+))]
+pub(crate) fn collect_private_legacy_packets<'data>(
+    tile_parts: &[TilePartPayload<'data>],
+    grid: &PacketGrid,
+    precincts: &mut [PrivateLegacyPrecinct],
+    blocks: &mut [PrivateLegacyBlock<'data>],
+    selection: Option<&[u8]>,
+    limits: &ResourceLimits,
+) -> bool {
+    let mut contributions_buf: Vec<Option<CodeBlockContribution>> = Vec::new();
+    collect_private_legacy_packets_with_buf(
+        tile_parts,
+        grid,
+        precincts,
+        blocks,
+        selection,
+        &mut contributions_buf,
+        limits,
+    )
 }
