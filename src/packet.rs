@@ -395,11 +395,85 @@ struct TagTreeLevel {
     height: u32,
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
-pub struct TagTree {
-    levels: Vec<TagTreeLevel>,
-    nodes: Vec<TagTreeNode>,
+const INLINE_TAG_TREE_LEVELS: usize = 2;
+const INLINE_TAG_TREE_NODES: usize = 5;
+
+enum TagTreeLevels {
+    Inline {
+        len: u8,
+        data: [TagTreeLevel; INLINE_TAG_TREE_LEVELS],
+    },
+    Heap(Vec<TagTreeLevel>),
 }
+
+enum TagTreeNodes {
+    Inline {
+        len: u8,
+        data: [TagTreeNode; INLINE_TAG_TREE_NODES],
+    },
+    Heap(Vec<TagTreeNode>),
+}
+
+pub struct TagTree {
+    levels: TagTreeLevels,
+    nodes: TagTreeNodes,
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl core::fmt::Debug for TagTreeLevels {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.debug_list().entries(self.as_slice()).finish()
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl PartialEq for TagTreeLevels {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl Eq for TagTreeLevels {}
+
+#[cfg(not(verus_keep_ghost))]
+impl core::fmt::Debug for TagTreeNodes {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.debug_list().entries(self.as_slice()).finish()
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl PartialEq for TagTreeNodes {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl Eq for TagTreeNodes {}
+
+#[cfg(not(verus_keep_ghost))]
+impl core::fmt::Debug for TagTree {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("TagTree")
+            .field("levels", &self.levels.as_slice())
+            .field("nodes", &self.nodes.as_slice())
+            .finish()
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl PartialEq for TagTree {
+    fn eq(&self, other: &Self) -> bool {
+        self.levels.as_slice() == other.levels.as_slice()
+            && self.nodes.as_slice() == other.nodes.as_slice()
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl Eq for TagTree {}
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]

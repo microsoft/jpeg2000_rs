@@ -18,26 +18,112 @@ use super::{
 use super::{
     cap_payload_outcome, complete_codestream_info_outcome, complete_codestream_info_view,
     complete_codestream_profile_outcome, complete_layout_outcome, component_style_owner_view,
-    extended_capabilities_view, inherited_tile_configuration_outcome, layout_main_header_outcome,
-    layout_prologue_outcome, main_header_accumulator_view, main_header_fields_view,
-    mcc_fragment_outcome, mcc_pending_view, mct_array_view, mct_arrays_view, mct_fragment_outcome,
-    mct_graph_outcome, mct_parameter_copy_view, mct_parameters_view, mct_pending_view,
-    mct_record_view, mct_records_view, multiple_component_transform_view,
-    optional_capabilities_view, optional_profile_number_view, optional_roi_shifts_view,
-    optional_segment_view, owned_extensions_view, packed_header_frames_view,
-    packed_packet_headers_view, packet_length_groups_view, packet_lengths_view,
-    parsed_coding_style_outcome, parsed_coding_style_view, parsed_image_size_view,
-    parsed_progression_outcome, parsed_quantization_outcome, parsed_quantization_owner_outcome,
-    parsed_quantization_owner_view, parsed_style_owner_outcome, parser_initial_outcome,
-    parser_view, persistent_tile_configuration_view, persistent_tile_selection_view,
-    persistent_tile_state_view, profile_number_outcome, profile_number_view,
-    profile_tile_inputs_view, progression_changes_view, quantization_owner_view, quantization_view,
-    roi_shifts_view, segment_slots_view, segment_tail_outcome, segment_view,
-    selection_geometry_view, tile_part_header_view, tile_part_main_metadata_outcome,
-    tile_part_payload_view,
+    component_styles_canonical, extended_capabilities_view, inherited_tile_configuration_outcome,
+    layout_main_header_outcome, layout_prologue_outcome, layout_styles_canonical,
+    main_header_accumulator_view, main_header_fields_view, mcc_fragment_outcome, mcc_pending_view,
+    mct_array_view, mct_arrays_view, mct_fragment_outcome, mct_graph_outcome,
+    mct_parameter_copy_view, mct_parameters_view, mct_pending_view, mct_record_view,
+    mct_records_view, multiple_component_transform_view, optional_capabilities_view,
+    optional_profile_number_view, optional_roi_shifts_view, optional_segment_view,
+    owned_extensions_view, packed_header_frames_view, packed_packet_headers_view,
+    packet_length_groups_view, packet_lengths_view, parsed_coding_style_outcome,
+    parsed_coding_style_view, parsed_image_size_view, parsed_progression_outcome,
+    parsed_quantization_outcome, parsed_quantization_owner_outcome, parsed_quantization_owner_view,
+    parsed_style_owner_outcome, parser_initial_outcome, parser_view,
+    persistent_tile_configuration_view, persistent_tile_selection_view, persistent_tile_state_view,
+    profile_number_outcome, profile_number_view, profile_tile_inputs_view,
+    progression_changes_view, quantization_owner_view, quantization_view, roi_shifts_view,
+    segment_slots_view, segment_tail_outcome, segment_view, selection_geometry_view,
+    tile_part_header_view, tile_part_main_metadata_outcome, tile_part_payload_view,
 };
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+pub(super) enum TileSlots<T> {
+    Single([Option<T>; 1]),
+    Many(Vec<Option<T>>),
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl<T> vstd::view::View for TileSlots<T> {
+        type V = Seq<Option<T>>;
+
+        closed spec fn view(&self) -> Seq<Option<T>> {
+            match self {
+                Self::Single(slot) => slot@,
+                Self::Many(slots) => slots@,
+            }
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures match result {
+        Ok(slots) => slots@ == Seq::<Option<T>>::new(count as nat, |_: int| None),
+        Err(error) => error == DecodeError::AllocationFailed,
+    },
+))]
+pub(super) fn new_tile_slots<T>(count: usize) -> Result<TileSlots<T>, DecodeError> {
+    if count == 1 && !crate::allocation::refusal_active() {
+        let slots = TileSlots::Single([None]);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(slots@ =~= Seq::<Option<T>>::new(1nat, |_: int| None));
+        }
+        return Ok(slots);
+    }
+    let values = crate::allocation::none_values(count)?;
+    Ok(TileSlots::Many(values))
+}
+
+impl<T> TileSlots<T> {
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result@ == self@,
+    ))]
+    fn as_slice(&self) -> &[Option<T>] {
+        match self {
+            Self::Single(slot) => slot.as_slice(),
+            Self::Many(slots) => slots.as_slice(),
+        }
+    }
+
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result@ == old(self)@,
+            final(self)@ == final(result)@,
+    ))]
+    fn as_mut_slice(&mut self) -> &mut [Option<T>] {
+        match self {
+            Self::Single(slot) => slot,
+            Self::Many(slots) => slots.as_mut_slice(),
+        }
+    }
+}
+
+impl<T> core::ops::Deref for TileSlots<T> {
+    type Target = [Option<T>];
+
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result@ == self@,
+    ))]
+    fn deref(&self) -> &[Option<T>] {
+        self.as_slice()
+    }
+}
+
+impl<T> core::ops::DerefMut for TileSlots<T> {
+    #[inline]
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result@ == old(self)@,
+            final(self)@ == final(result)@,
+    ))]
+    fn deref_mut(&mut self) -> &mut [Option<T>] {
+        self.as_mut_slice()
+    }
+}
 
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures crate::specs::part1_parse_info_cold_result(
@@ -63,6 +149,7 @@ pub fn parse(input: &[u8], limits: &ResourceLimits) -> Result<CodestreamInfo, De
         input@, limits, complete_layout_outcome(result)),
         result.is_ok() ==>
             complete_layout_outcome(result) == crate::specs::part1_parse_layout(input@, limits),
+        result.is_ok() ==> layout_styles_canonical(&result.get_Ok_0()),
         complete_layout_outcome(result) != Err(DecodeError::AllocationFailed) ==>
             complete_layout_outcome(result) == crate::specs::part1_parse_layout(input@, limits),
 ))]
@@ -283,6 +370,7 @@ impl<'a> Parser<'a> {
     #[cfg_attr(verus_keep_ghost, verus_spec(result =>
         ensures crate::specs::part1_cold_layout_result(
                 parser_view(&self), complete_layout_outcome(result)),
+            result.is_ok() ==> layout_styles_canonical(&result.get_Ok_0()),
             complete_layout_outcome(result) != Err(DecodeError::AllocationFailed) ==>
                 crate::specs::part1_main_header_layout_relation(
                     crate::specs::part1_read_main_header(parser_view(&self)),
@@ -1010,41 +1098,60 @@ impl<'a> Parser<'a> {
                 ))]
             |_tile_state_conversion_error| parser.malformed_here(MalformedKind::ArithmeticOverflow),
         )?;
-        let mut tile_roi_shifts = match crate::allocation::none_values(tile_state_count) {
-            Ok(values) => values,
-            Err(error) => {
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    crate::specs::part1_cold_layout_refused(
-                        initial_reader, complete_main, 0, Err(error));
-                }
-                return Err(error);
+        if !crate::allocation::refusal_active() {
+            #[allow(clippy::manual_unwrap_or)]
+            let max_parts = match usize::try_from(parser.limits.maximum_tile_parts()) {
+                Ok(value) => value,
+                Err(_) => 4096,
+            };
+            let hint = part2_extensions
+                .tile_part_lengths
+                .len()
+                .max(tile_state_count)
+                .min(max_parts)
+                .min(4096);
+            if hint > 0 {
+                let _ = crate::allocation::reserve_additional(&mut tile_part_payloads, hint);
             }
-        };
-        let mut tile_coding_styles = match crate::allocation::none_values(tile_state_count) {
-            Ok(values) => values,
-            Err(error) => {
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    crate::specs::part1_cold_layout_refused(
-                        initial_reader, complete_main, 1, Err(error));
+        }
+        let mut tile_roi_shifts: TileSlots<super::RoiShifts> =
+            match new_tile_slots(tile_state_count) {
+                Ok(values) => values,
+                Err(error) => {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        crate::specs::part1_cold_layout_refused(
+                            initial_reader, complete_main, 0, Err(error));
+                    }
+                    return Err(error);
                 }
-                return Err(error);
-            }
-        };
-        let mut tile_quantizations = match crate::allocation::none_values(tile_state_count) {
-            Ok(values) => values,
-            Err(error) => {
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    crate::specs::part1_cold_layout_refused(
-                        initial_reader, complete_main, 2, Err(error));
+            };
+        let mut tile_coding_styles: TileSlots<super::CodingStyle> =
+            match new_tile_slots(tile_state_count) {
+                Ok(values) => values,
+                Err(error) => {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        crate::specs::part1_cold_layout_refused(
+                            initial_reader, complete_main, 1, Err(error));
+                    }
+                    return Err(error);
                 }
-                return Err(error);
-            }
-        };
-        let mut tile_component_style_parts: Vec<Option<usize>> =
-            match crate::allocation::none_values(tile_state_count) {
+            };
+        let mut tile_quantizations: TileSlots<super::Quantization> =
+            match new_tile_slots(tile_state_count) {
+                Ok(values) => values,
+                Err(error) => {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        crate::specs::part1_cold_layout_refused(
+                            initial_reader, complete_main, 2, Err(error));
+                    }
+                    return Err(error);
+                }
+            };
+        let mut tile_component_style_parts: TileSlots<usize> =
+            match new_tile_slots(tile_state_count) {
                 Ok(values) => values,
                 Err(error) => {
                     #[cfg(verus_keep_ghost)]
@@ -1055,8 +1162,8 @@ impl<'a> Parser<'a> {
                     return Err(error);
                 }
             };
-        let mut tile_component_quantizations: Vec<Option<ComponentQuantizations>> =
-            match crate::allocation::none_values(tile_state_count) {
+        let mut tile_component_quantizations: TileSlots<ComponentQuantizations> =
+            match new_tile_slots(tile_state_count) {
                 Ok(values) => values,
                 Err(error) => {
                     #[cfg(verus_keep_ghost)]
@@ -1067,8 +1174,8 @@ impl<'a> Parser<'a> {
                     return Err(error);
                 }
             };
-        let mut tile_progression_changes: Vec<Option<ProgressionChanges>> =
-            match crate::allocation::none_values(tile_state_count) {
+        let mut tile_progression_changes: TileSlots<ProgressionChanges> =
+            match new_tile_slots(tile_state_count) {
                 Ok(values) => values,
                 Err(error) => {
                     #[cfg(verus_keep_ghost)]
@@ -1079,8 +1186,8 @@ impl<'a> Parser<'a> {
                     return Err(error);
                 }
             };
-        let mut tile_mct_parameters: Vec<Option<MctParameters>> =
-            match crate::allocation::none_values(tile_state_count) {
+        let mut tile_mct_parameters: TileSlots<MctParameters> =
+            match new_tile_slots(tile_state_count) {
                 Ok(values) => values,
                 Err(error) => {
                     #[cfg(verus_keep_ghost)]
@@ -1091,8 +1198,8 @@ impl<'a> Parser<'a> {
                     return Err(error);
                 }
             };
-        let mut tile_part2_extensions: Vec<Option<Part2Extensions>> =
-            match crate::allocation::none_values(tile_state_count) {
+        let mut tile_part2_extensions: TileSlots<Part2Extensions> =
+            match new_tile_slots(tile_state_count) {
                 Ok(values) => values,
                 Err(error) => {
                     #[cfg(verus_keep_ghost)]
@@ -1136,10 +1243,13 @@ impl<'a> Parser<'a> {
                             tile_component_style_parts@, tile_component_quantizations@,
                             tile_progression_changes@, tile_mct_parameters@, tile_part2_extensions@,
                             tile_part_payloads@)),
-                    tile_component_style_parts.len() == tile_state_count,
-                    tile_mct_parameters.len() == tile_state_count,
-                    tile_part2_extensions.len() == tile_state_count,
-                    forall|tile: int| 0 <= tile < tile_component_style_parts.len() ==>
+                    tile_component_style_parts@.len() == tile_state_count,
+                    tile_mct_parameters@.len() == tile_state_count,
+                    tile_part2_extensions@.len() == tile_state_count,
+                    component_styles_canonical(&component_coding_styles),
+                    forall|part_i: int| 0 <= part_i < tile_part_payloads@.len() ==>
+                        component_styles_canonical(&#[trigger] tile_part_payloads@[part_i].component_coding_styles),
+                    forall|tile: int| 0 <= tile < tile_component_style_parts@.len() ==>
                         match #[trigger] tile_component_style_parts@[tile] {
                             Some(part) => part < tile_part_payloads.len()
                                 && tile_part_payloads@[part as int].tile_index as int == tile
@@ -1545,7 +1655,7 @@ impl<'a> Parser<'a> {
                                 tile_component_style_parts@, tile_component_quantizations@,
                                 tile_progression_changes@, tile_mct_parameters@, tile_part2_extensions@,
                                 tile_part_payloads@)));
-                        assert forall|tile: int| 0 <= tile < tile_component_style_parts.len() implies
+                        assert forall|tile: int| 0 <= tile < tile_component_style_parts@.len() implies
                             match #[trigger] tile_component_style_parts@[tile] {
                                 Some(part) => part < tile_part_payloads.len()
                                     && tile_part_payloads@[part as int].tile_index as int == tile
@@ -1691,6 +1801,7 @@ impl<'a> Parser<'a> {
             assert(actual_profile.2 == complete_main.raw.capabilities);
             assert(actual_profile.3 == complete_main.raw.profile);
             assert(actual_profile.4 == complete_main.raw.corresponding_profile);
+            reveal(layout_styles_canonical);
         }
         Ok(CodestreamLayout {
             info: CodestreamInfo {

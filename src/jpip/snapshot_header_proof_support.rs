@@ -14,6 +14,7 @@ verus! {
             crate::specs::part2_jpip_transition_template(main, headers, input.limits) == Ok(template),
             crate::specs::part1_parse_layout_cold_result(template, input.limits,
                 crate::codestream::complete_layout_outcome(Ok(*layout))),
+            crate::codestream::layout_styles_canonical(layout),
         ensures forall|tail: Seq<crate::specs::Part2JpipSnapshotEvent>|
             crate::specs::part2_jpip_snapshot_run(input, after + tail)
                 == crate::specs::part2_jpip_snapshot_after_layout(
@@ -91,6 +92,7 @@ verus! {
                         input, main, raw, count, components, headers,
                         crate::codestream::decoder_layout_input_view(layout), tail),
             crate::specs::part2_jpip_transition_template(main, headers, input.limits) == Ok(template),
+            crate::codestream::layout_styles_canonical(layout),
         ensures forall|tail: Seq<crate::specs::Part2JpipSnapshotEvent>|
             crate::specs::part2_jpip_snapshot_run(input,
                 (prefix + seq![crate::specs::Part2JpipSnapshotEvent::Capacity {

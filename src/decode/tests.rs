@@ -1470,7 +1470,7 @@ fn reference_tile_plan(
     Ok(ProgressionTilePlan {
         tile_index: selection.0,
         coding_style,
-        component_coding_styles: *styles,
+        component_coding_styles: styles.clone(),
         grid,
         precincts,
         components,
@@ -3394,7 +3394,7 @@ fn complete_coefficient_reconstruction_preserves_prefix_mct_and_error_frontiers(
                         let plan = ProgressionTilePlan {
                             tile_index: 0,
                             coding_style: style,
-                            component_coding_styles: first.component_coding_styles,
+                            component_coding_styles: first.component_coding_styles.clone(),
                             grid: PacketGrid::new(1, 1, 1, vec![1], &ResourceLimits::default())
                                 .unwrap(),
                             precincts,

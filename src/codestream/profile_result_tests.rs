@@ -5,10 +5,7 @@ fn styles(logical: u16, code: u8, transform: WaveletTransform) -> ComponentCodin
     let mut value = raw_resolution_style(31, 17);
     value.code_block_style = code;
     value.transform = transform;
-    ComponentCodingStyles {
-        components: logical,
-        styles: [value; MAX_COMPONENTS],
-    }
+    ComponentCodingStyles::from_raw_array(logical, [value; MAX_COMPONENTS])
 }
 
 fn capabilities(word: u16) -> Option<ExtendedCapabilities> {
@@ -118,7 +115,7 @@ fn actual_complete_profile_result_preserves_raw_owner_counts_tails_and_first_sty
             for components in [0, 1, 2, 63, 64, 65, u16::MAX] {
                 for parts in [0, 1, 3] {
                     let main = styles(main_count, 0, WaveletTransform::Arbitrary(255));
-                    let main_before = main;
+                    let main_before = main.clone();
                     let mut tiles: Vec<_> = (0..parts)
                         .map(|index| {
                             let mut tile = raw_owned_tile_part_fixture(index + 1);
@@ -157,7 +154,11 @@ fn actual_complete_profile_result_preserves_raw_owner_counts_tails_and_first_sty
                     assert_eq!(main, main_before);
                     assert_eq!(tiles, before);
                     if parts != 0 && components != 0 && main_count != 0 && tile_count != 0 {
-                        tiles[parts - 1].component_coding_styles.styles[0].code_block_style = 0x80;
+                        let mut updated = tiles[parts - 1].component_coding_styles.raw_styles()[0];
+                        updated.code_block_style = 0x80;
+                        tiles[parts - 1]
+                            .component_coding_styles
+                            .set_raw_slot(0, updated);
                         assert_eq!(
                             classify_codestream_profile(
                                 0, None, None, None, &main, &roi, &tiles, components, false
@@ -223,13 +224,13 @@ fn actual_complete_profile_result_composes_all_flag_combinations_and_raw_roi_pol
     let legacy = styles(1, 0, WaveletTransform::Reversible5x3);
     let ht_irreversible = styles(1, 0x40, WaveletTransform::Irreversible9x7);
     for (word, shifts, marker, components, main, accepted) in [
-        (0x8000, 0, true, 0, legacy, false),
-        (0x9000, 255, true, 0, legacy, true),
-        (0x9000, 37, true, 1, legacy, true),
-        (0x9000, 38, true, 1, legacy, false),
-        (0x9000, 255, false, 1, legacy, true),
-        (0, 0, false, 1, ht_irreversible, false),
-        (0x20, 0, false, 1, ht_irreversible, true),
+        (0x8000, 0, true, 0, &legacy, false),
+        (0x9000, 255, true, 0, &legacy, true),
+        (0x9000, 37, true, 1, &legacy, true),
+        (0x9000, 38, true, 1, &legacy, false),
+        (0x9000, 255, false, 1, &legacy, true),
+        (0, 0, false, 1, &ht_irreversible, false),
+        (0x20, 0, false, 1, &ht_irreversible, true),
     ] {
         let roi = RoiShifts {
             shifts: [shifts; MAX_COMPONENTS],
@@ -239,7 +240,7 @@ fn actual_complete_profile_result_composes_all_flag_combinations_and_raw_roi_pol
             capabilities(word),
             None,
             None,
-            &main,
+            main,
             &roi,
             &[],
             components,

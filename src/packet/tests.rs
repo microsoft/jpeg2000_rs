@@ -444,8 +444,8 @@ fn tagtree_copy_storage_levels_nodes_empty_raw_sources_and_clone_restore() {
         );
     });
     let empty = TagTree {
-        levels: Vec::new(),
-        nodes: Vec::new(),
+        levels: TagTreeLevels::Heap(Vec::new()),
+        nodes: TagTreeNodes::Heap(Vec::new()),
     };
     crate::allocation::with_refusal(0, || {
         assert_eq!(empty.try_duplicate(path).unwrap(), empty);
@@ -455,8 +455,8 @@ fn tagtree_copy_storage_levels_nodes_empty_raw_sources_and_clone_restore() {
         );
     });
     let raw = TagTree {
-        levels: Vec::new(),
-        nodes: vec![TagTreeNode { low: 31, value: 2 }],
+        levels: TagTreeLevels::Heap(Vec::new()),
+        nodes: TagTreeNodes::Heap(vec![TagTreeNode { low: 31, value: 2 }]),
     };
     assert_eq!(
         crate::allocation::with_refusal(0, || raw.try_duplicate(path)),
@@ -1085,12 +1085,12 @@ fn actual_precinct_initialization_keeps_all_owned_state_limits_and_empty_policy(
 
 fn literal_one_node_tree(low: u32, value: u32) -> TagTree {
     TagTree {
-        levels: vec![TagTreeLevel {
+        levels: TagTreeLevels::Heap(vec![TagTreeLevel {
             offset: 0,
             width: 1,
             height: 1,
-        }],
-        nodes: vec![TagTreeNode { low, value }],
+        }]),
+        nodes: TagTreeNodes::Heap(vec![TagTreeNode { low, value }]),
     }
 }
 
@@ -1139,7 +1139,7 @@ fn typed_header_factories_observe_real_limits_and_preserve_prefix_admission() {
         })
     );
     let expected = TagTree {
-        levels: vec![
+        levels: TagTreeLevels::Heap(vec![
             TagTreeLevel {
                 offset: 0,
                 width: 2,
@@ -1150,14 +1150,14 @@ fn typed_header_factories_observe_real_limits_and_preserve_prefix_admission() {
                 width: 1,
                 height: 1,
             },
-        ],
-        nodes: vec![
+        ]),
+        nodes: TagTreeNodes::Heap(vec![
             TagTreeNode {
                 low: 0,
                 value: u32::MAX
             };
             3
-        ],
+        ]),
     };
     assert_eq!(tag_tree_new(2, 1, &limits), Ok(expected.clone()));
     assert_eq!(TagTree::new(2, 1, &limits), Ok(expected));
@@ -1250,12 +1250,12 @@ fn full_header_admits_every_stored_lblock_byte_and_does_not_validate_unvisited_z
         };
         let original = state;
         let mut inclusion = TagTree {
-            levels: vec![],
-            nodes: vec![],
+            levels: TagTreeLevels::Heap(vec![]),
+            nodes: TagTreeNodes::Heap(vec![]),
         };
         let mut zero = TagTree {
-            levels: vec![],
-            nodes: vec![],
+            levels: TagTreeLevels::Heap(vec![]),
+            nodes: TagTreeNodes::Heap(vec![]),
         };
         let input = [0x80, 0, 0, 0, 0];
         let mut reader = packet_reader_prefix_from_input(&input, 5, 64);
@@ -1332,8 +1332,8 @@ fn header_none_empty_unused_raw_trees_and_late_error_rollback_are_distinct() {
     let original = state;
     let mut inclusion = literal_one_node_tree(1, 1);
     let mut zero = TagTree {
-        levels: vec![],
-        nodes: vec![],
+        levels: TagTreeLevels::Heap(vec![]),
+        nodes: TagTreeNodes::Heap(vec![]),
     };
     let mut reader = packet_reader_prefix_from_input(&[], 0, 0);
     reader.bits_remaining = u8::MAX;
@@ -1354,8 +1354,8 @@ fn header_none_empty_unused_raw_trees_and_late_error_rollback_are_distinct() {
     assert_eq!(
         zero,
         TagTree {
-            levels: vec![],
-            nodes: vec![]
+            levels: TagTreeLevels::Heap(vec![]),
+            nodes: TagTreeNodes::Heap(vec![])
         }
     );
 
@@ -1367,8 +1367,8 @@ fn header_none_empty_unused_raw_trees_and_late_error_rollback_are_distinct() {
         high_throughput: Some(false),
     };
     let mut inclusion = TagTree {
-        levels: vec![],
-        nodes: vec![],
+        levels: TagTreeLevels::Heap(vec![]),
+        nodes: TagTreeNodes::Heap(vec![]),
     };
     let mut reader = packet_reader_prefix_from_input(&[0x80], 1, 3);
     let result = decode_code_block_contribution(
@@ -1686,12 +1686,12 @@ fn raw_tag_tree_single_node_matches_wide_threshold_and_budget_oracle() {
             for threshold in [0, 1, 2, 4, u32::MAX] {
                 for cap in [0_u64, 1, 2, 8] {
                     let mut tree = TagTree {
-                        levels: vec![TagTreeLevel {
+                        levels: TagTreeLevels::Heap(vec![TagTreeLevel {
                             offset: 0,
                             width: 1,
                             height: 1,
-                        }],
-                        nodes: vec![TagTreeNode { low, value }],
+                        }]),
+                        nodes: TagTreeNodes::Heap(vec![TagTreeNode { low, value }]),
                     };
                     let before = tree.clone();
                     let mut reader = packet_reader_prefix_from_input(&[0], 1, cap);
@@ -1744,18 +1744,18 @@ fn raw_tag_tree_single_node_matches_wide_threshold_and_budget_oracle() {
 fn raw_tag_tree_duplicate_paths_and_64_65_levels_keep_real_state_and_error_order() {
     for levels in [2, 64, 65] {
         let mut tree = TagTree {
-            levels: vec![
+            levels: TagTreeLevels::Heap(vec![
                 TagTreeLevel {
                     offset: 0,
                     width: 1,
                     height: 1
                 };
                 levels
-            ],
-            nodes: vec![TagTreeNode {
+            ]),
+            nodes: TagTreeNodes::Heap(vec![TagTreeNode {
                 low: 0,
                 value: u32::MAX,
-            }],
+            }]),
         };
         let before = tree.clone();
         let mut reader = packet_reader_prefix_from_input(&[0x80], 1, 1);
@@ -1777,7 +1777,7 @@ fn raw_tag_tree_duplicate_paths_and_64_65_levels_keep_real_state_and_error_order
                 })
             );
             assert_eq!(tree.levels, before.levels);
-            assert_eq!(tree.nodes, [TagTreeNode { low: 0, value: 0 }]);
+            assert_eq!(tree.nodes.as_slice(), [TagTreeNode { low: 0, value: 0 }]);
             assert_eq!(
                 (reader.bits_read, reader.byte_index, reader.bits_remaining),
                 (1, 1, 7)
@@ -1786,12 +1786,12 @@ fn raw_tag_tree_duplicate_paths_and_64_65_levels_keep_real_state_and_error_order
     }
     for offset in [0, usize::MAX] {
         let mut tree = TagTree {
-            levels: vec![TagTreeLevel {
+            levels: TagTreeLevels::Heap(vec![TagTreeLevel {
                 offset,
                 width: 2,
                 height: 2,
-            }],
-            nodes: vec![],
+            }]),
+            nodes: TagTreeNodes::Heap(vec![]),
         };
         let before = tree.clone();
         let mut reader = packet_reader_prefix_from_input(&[], u64::MAX, u64::MAX);
@@ -1809,8 +1809,8 @@ fn raw_tag_tree_duplicate_paths_and_64_65_levels_keep_real_state_and_error_order
         assert_eq!(reader, original);
     }
     let mut empty = TagTree {
-        levels: vec![],
-        nodes: vec![TagTreeNode { low: 7, value: 0 }],
+        levels: TagTreeLevels::Heap(vec![]),
+        nodes: TagTreeNodes::Heap(vec![TagTreeNode { low: 7, value: 0 }]),
     };
     let mut reader = packet_reader_prefix_from_input(&[], 0, 0);
     reader.byte_index = 17;
@@ -1855,14 +1855,14 @@ fn tag_tree_real_constructor_matches_closed_rectangle_levels_and_cap_first_failu
                     match failure {
                         Some(error) => Err(error),
                         None => Ok(TagTree {
-                            levels,
-                            nodes: vec![
+                            levels: TagTreeLevels::Heap(levels),
+                            nodes: TagTreeNodes::Heap(vec![
                                 TagTreeNode {
                                     low: 0,
                                     value: u32::MAX
                                 };
                                 total as usize
-                            ]
+                            ]),
                         }),
                     }
                 );
@@ -5057,7 +5057,7 @@ fn packet_precinct_storage_tag_nodes_admission_refusal_and_exact_restore() {
     });
     assert_eq!(tag_tree_from_dimensions(3, 2, 9).unwrap(), expected);
     assert_eq!(
-        expected.nodes,
+        expected.nodes.as_slice(),
         vec![
             TagTreeNode {
                 low: 0,
@@ -5099,7 +5099,7 @@ fn packet_precinct_storage_subbands_and_ordered_tree_refusals_restore_every_owne
         exact_packet_precinct_snapshot(&expected)
     );
     assert_eq!(
-        restored.subbands[0].inclusion_tree.nodes,
+        restored.subbands[0].inclusion_tree.nodes.as_slice(),
         vec![TagTreeNode {
             low: 0,
             value: u32::MAX
@@ -5452,6 +5452,69 @@ fn readonly_precinct_decoder_accessors_use_actual_vec_and_entire_native_indices(
         }
     }
 }
+#[test]
+fn tag_tree_inline_small_storage_and_one_by_one_fast_path_match_heap() {
+    let limits = ResourceLimits::default();
+    for (width, height, expect_inline) in [
+        (1_u32, 1_u32, true),
+        (1, 2, true),
+        (2, 1, true),
+        (2, 2, true),
+        (3, 3, false),
+        (4, 4, false),
+    ] {
+        let mut tree = TagTree::new(width, height, &limits).unwrap();
+        assert_eq!(
+            matches!(tree.levels, TagTreeLevels::Inline { .. }),
+            expect_inline,
+            "levels storage mismatch for {width}x{height}"
+        );
+        assert_eq!(
+            matches!(tree.nodes, TagTreeNodes::Inline { .. }),
+            expect_inline,
+            "nodes storage mismatch for {width}x{height}"
+        );
+        let mut heap_tree = TagTree {
+            levels: TagTreeLevels::Heap(tree.levels.as_slice().to_vec()),
+            nodes: TagTreeNodes::Heap(tree.nodes.as_slice().to_vec()),
+        };
+        assert_eq!(tree, heap_tree);
+
+        let bits = [0b0100_1101_u8, 0b1010_0110, 0b0011_1011, 0b1100_0101];
+        let mut reader_inline = PacketBitReader::new(&bits, &limits).unwrap();
+        let mut reader_heap = PacketBitReader::new(&bits, &limits).unwrap();
+        for threshold in 1..=4_u32 {
+            for y in 0..height {
+                for x in 0..width {
+                    let got = tree.decode(x, y, threshold, &mut reader_inline);
+                    let expected = heap_tree.decode(x, y, threshold, &mut reader_heap);
+                    assert_eq!(got, expected);
+                    assert_eq!(tree, heap_tree);
+                    assert_eq!(reader_inline, reader_heap);
+                }
+            }
+        }
+    }
+
+    // Exercise 1x1 fast path vs explicit path-walk decode across thresholds & state updates.
+    for bits in [[0x80_u8, 0], [0x40, 0], [0x20, 0], [0x00, 0x80]] {
+        let mut fast = TagTree::new(1, 1, &limits).unwrap();
+        let mut slow = TagTree {
+            levels: TagTreeLevels::Heap(fast.levels.as_slice().to_vec()),
+            nodes: TagTreeNodes::Heap(fast.nodes.as_slice().to_vec()),
+        };
+        let mut reader_fast = PacketBitReader::new(&bits, &limits).unwrap();
+        let mut reader_slow = PacketBitReader::new(&bits, &limits).unwrap();
+        for threshold in [0_u32, 1, 2, 3, 10] {
+            let got = fast.decode(0, 0, threshold, &mut reader_fast);
+            let expected = slow.decode_via_path(0, 0, threshold, &mut reader_slow);
+            assert_eq!(got, expected);
+            assert_eq!(fast, slow);
+            assert_eq!(reader_fast, reader_slow);
+        }
+    }
+}
+
 use crate::codestream::{
     CodingStyle, ComponentCodingStyles, ComponentQuantizations, Quantization, WaveletTransform,
 };

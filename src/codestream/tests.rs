@@ -1389,14 +1389,11 @@ fn reference_main_styles(
     if components == 0 || usize::from(components) > MAX_COMPONENTS {
         return Err(input_error_literal(0, MalformedKind::InvalidImageGeometry));
     }
-    let mut owner = ComponentCodingStyles {
-        components,
-        styles: [default; MAX_COMPONENTS],
-    };
+    let mut owner = ComponentCodingStyles::from_raw_array(components, [default; MAX_COMPONENTS]);
     for component in 0..components {
         if let Some(Some(segment)) = segments.get(usize::from(component)) {
             let (_, style) = parser.parse_coc(*segment, components, default)?;
-            owner.styles[usize::from(component)] = style;
+            owner.set_raw_slot(usize::from(component), style);
         }
     }
     reference_decomposition_owner(&mut owner, extensions)?;
@@ -1413,10 +1410,10 @@ fn reference_style_overrides(
     for component in 0..components {
         if let Some(Some(segment)) = segments.get(usize::from(component)) {
             let (_, style) = parser.parse_coc(*segment, components, default)?;
-            if component >= owner.components || usize::from(component) >= owner.styles.len() {
+            if component >= owner.components || usize::from(component) >= MAX_COMPONENTS {
                 return Err(input_error_literal(0, MalformedKind::InvalidCodingStyle));
             }
-            owner.styles[usize::from(component)] = style;
+            owner.set_raw_slot(usize::from(component), style);
         }
     }
     Ok(())
@@ -1471,11 +1468,9 @@ fn actual_raw_component_style_overrides_keep_partial_owners_and_every_frame() {
                                     packet_count: u64::MAX,
                                 };
                                 set_packet_admission_state(&mut parser, state);
-                                let mut actual = ComponentCodingStyles {
-                                    components: count,
-                                    styles,
-                                };
-                                let mut expected = actual;
+                                let mut actual =
+                                    ComponentCodingStyles::from_raw_array(count, styles);
+                                let mut expected = actual.clone();
                                 let result = reference_style_overrides(
                                     &parser,
                                     components,
@@ -1494,8 +1489,8 @@ fn actual_raw_component_style_overrides_keep_partial_owners_and_every_frame() {
                                     "count={components}, inherited={count}, length={length}, pattern={pattern}"
                                 );
                                 assert_eq!(
-                                    (actual.components, actual.styles),
-                                    (expected.components, expected.styles)
+                                    (actual.components, actual.raw_styles()),
+                                    (expected.components, expected.raw_styles())
                                 );
                                 assert_main_component_frames(
                                     &parser, state, &input, &limits, &segments, &before,
@@ -1509,11 +1504,8 @@ fn actual_raw_component_style_overrides_keep_partial_owners_and_every_frame() {
         }
     }
     for count in [0, 64, u16::MAX] {
-        let mut actual = ComponentCodingStyles {
-            components: count,
-            styles: [default; MAX_COMPONENTS],
-        };
-        let before = actual;
+        let mut actual = ComponentCodingStyles::from_raw_array(count, [default; MAX_COMPONENTS]);
+        let before = actual.clone();
         assert_eq!(
             parser.apply_component_style_overrides(u16::MAX, default, &[None], &mut actual),
             Ok(())
@@ -1548,11 +1540,8 @@ fn actual_component_style_overrides_preserve_parse_before_slot_errors() {
     };
     let parsed = parser.parse_coc(valid, 2, default).unwrap().1;
     for count in [0, 1, 2] {
-        let mut actual = ComponentCodingStyles {
-            components: count,
-            styles: [default; MAX_COMPONENTS],
-        };
-        let mut expected = actual;
+        let mut actual = ComponentCodingStyles::from_raw_array(count, [default; MAX_COMPONENTS]);
+        let mut expected = actual.clone();
         let result = reference_style_overrides(
             &parser,
             2,
@@ -1570,19 +1559,19 @@ fn actual_component_style_overrides_preserve_parse_before_slot_errors() {
             result
         );
         assert_eq!(actual, expected);
-        assert_eq!(actual.styles[0], if count == 0 { default } else { parsed });
-        assert_eq!(actual.styles[1..], [default; MAX_COMPONENTS][1..]);
+        assert_eq!(
+            actual.raw_styles()[0],
+            if count == 0 { default } else { parsed }
+        );
+        assert_eq!(actual.raw_styles()[1..], [default; MAX_COMPONENTS][1..]);
     }
-    let mut actual = ComponentCodingStyles {
-        components: 2,
-        styles: [default; MAX_COMPONENTS],
-    };
+    let mut actual = ComponentCodingStyles::from_raw_array(2, [default; MAX_COMPONENTS]);
     assert_eq!(
         parser.apply_component_style_overrides(2, default, &[Some(valid)], &mut actual),
         Ok(())
     );
-    assert_eq!(actual.styles[0], parsed);
-    assert_eq!(actual.styles[1], default);
+    assert_eq!(actual.raw_styles()[0], parsed);
+    assert_eq!(actual.raw_styles()[1], default);
 }
 
 #[test]
@@ -1621,36 +1610,39 @@ fn actual_tile_styles_inherit_or_reset_and_use_real_override_producer() {
         } else {
             main_default
         };
-        let mut expected = ComponentCodingStyles {
-            components: 2,
-            styles: [tile_default; MAX_COMPONENTS],
-        };
+        let mut expected = ComponentCodingStyles::from_raw_array(2, [tile_default; MAX_COMPONENTS]);
         if !reset {
-            expected.styles[0] = reference
+            expected.set_raw_slot(
+                0,
+                reference
+                    .parse_coc(
+                        Segment {
+                            marker: COC,
+                            offset: 0,
+                            payload: &main_coc,
+                        },
+                        2,
+                        main_default,
+                    )
+                    .unwrap()
+                    .1,
+            );
+        }
+        expected.set_raw_slot(
+            1,
+            reference
                 .parse_coc(
                     Segment {
                         marker: COC,
                         offset: 0,
-                        payload: &main_coc,
+                        payload: &tile_coc,
                     },
                     2,
-                    main_default,
+                    tile_default,
                 )
                 .unwrap()
-                .1;
-        }
-        expected.styles[1] = reference
-            .parse_coc(
-                Segment {
-                    marker: COC,
-                    offset: 0,
-                    payload: &tile_coc,
-                },
-                2,
-                tile_default,
-            )
-            .unwrap()
-            .1;
+                .1,
+        );
         assert_eq!(layout.tile_parts[0].component_coding_styles, expected);
     }
 }
@@ -1665,10 +1657,10 @@ fn reference_quantization_overrides(
     for component in 0..components {
         let index = usize::from(component);
         let style = || {
-            if component >= styles.components || index >= styles.styles.len() {
+            if component >= styles.components || index >= MAX_COMPONENTS {
                 Err(input_error_literal(0, MalformedKind::InvalidCodingStyle))
             } else {
-                Ok(styles.styles[index])
+                Ok(styles.raw_styles()[index])
             }
         };
         if let Some(Some(segment)) = segments.get(index) {
@@ -1706,13 +1698,11 @@ fn actual_raw_component_quantization_overrides_keep_partial_owners_and_every_fra
             for length in [0, 1, 2, 64, 66] {
                 for style_count in [0, 1, 2, 65] {
                     for pattern in [0, 3, 7] {
-                        let styles = ComponentCodingStyles {
-                            components: style_count,
-                            styles: core::array::from_fn(|i| {
-                                raw_resolution_style((i % 3) as u8, pattern)
-                            }),
-                        };
-                        let styles_before = styles;
+                        let styles = ComponentCodingStyles::from_raw_array(
+                            style_count,
+                            core::array::from_fn(|i| raw_resolution_style((i % 3) as u8, pattern)),
+                        );
+                        let styles_before = styles.clone();
                         for slot_count in [0, 1, 2, 64, 66] {
                             for mode in 0..4 {
                                 let slots: Vec<_> = (0..slot_count)
@@ -1791,10 +1781,10 @@ fn actual_raw_component_quantization_overrides_keep_partial_owners_and_every_fra
     }
     assert_eq!(cases, 48_000);
     for length in [0, 64, 66] {
-        let styles = ComponentCodingStyles {
-            components: u16::MAX,
-            styles: [raw_resolution_style(0, 0); MAX_COMPONENTS],
-        };
+        let styles = ComponentCodingStyles::from_raw_array(
+            u16::MAX,
+            [raw_resolution_style(0, 0); MAX_COMPONENTS],
+        );
         let mut actual = ComponentQuantizations {
             components: u16::MAX,
             quantizations: vec![
@@ -1818,10 +1808,7 @@ fn actual_component_quantization_overrides_preserve_lookup_parse_set_and_error_p
     let limits = ResourceLimits::HARDENED;
     let parser = new_parser(&[], &limits).unwrap();
     let coding = raw_resolution_style(0, 0);
-    let styles = ComponentCodingStyles {
-        components: 2,
-        styles: [coding; MAX_COMPONENTS],
-    };
+    let styles = ComponentCodingStyles::from_raw_array(2, [coding; MAX_COMPONENTS]);
     let raw = raw_subband_quantization(QuantizationStyle::ScalarDerived, 1, 7);
     let valid = Segment {
         marker: QCC,
@@ -1884,7 +1871,7 @@ fn actual_component_quantization_overrides_preserve_lookup_parse_set_and_error_p
     assert_eq!(incompatible.quantizations[1..], tail);
     let absent_styles = ComponentCodingStyles {
         components: 0,
-        ..styles
+        ..styles.clone()
     };
     for (slots, coding_styles, expected) in [
         (
@@ -2000,10 +1987,7 @@ fn reference_tile_component_configuration(
         if components == 0 || usize::from(components) > MAX_COMPONENTS {
             return Err(input_error_literal(0, MalformedKind::InvalidImageGeometry));
         }
-        ComponentCodingStyles {
-            components,
-            styles: [coding; MAX_COMPONENTS],
-        }
+        ComponentCodingStyles::from_raw_array(components, [coding; MAX_COMPONENTS])
     } else {
         inherited_styles
     };
@@ -2100,12 +2084,12 @@ fn actual_owned_tile_components_preserve_raw_resets_inheritance_holes_and_frames
                                         packet_count: u64::MAX,
                                     };
                                     set_packet_admission_state(&mut parser, state);
-                                    let inherited_styles = ComponentCodingStyles {
-                                        components: style_count,
-                                        styles: core::array::from_fn(|i| {
+                                    let inherited_styles = ComponentCodingStyles::from_raw_array(
+                                        style_count,
+                                        core::array::from_fn(|i| {
                                             raw_resolution_style((i % 3) as u8, i % 8)
                                         }),
-                                    };
+                                    );
                                     let mut values: Vec<_> = (0..length)
                                         .map(|i| {
                                             raw_subband_quantization(
@@ -2131,7 +2115,7 @@ fn actual_owned_tile_components_preserve_raw_resets_inheritance_holes_and_frames
                                         qcd,
                                         default,
                                         &qcc,
-                                        inherited_styles,
+                                        inherited_styles.clone(),
                                         inherited_quantizations.clone(),
                                         &extensions,
                                     );
@@ -2187,10 +2171,7 @@ fn actual_owned_tile_components_preserve_factory_override_resolution_qcd_error_o
             payload: &[0, 0, 0, 1, 0, 0, 2, 2, 0, 1],
         })
         .unwrap();
-    let styles = ComponentCodingStyles {
-        components: 2,
-        styles: [coding; MAX_COMPONENTS],
-    };
+    let styles = ComponentCodingStyles::from_raw_array(2, [coding; MAX_COMPONENTS]);
     let quantization = raw_subband_quantization(QuantizationStyle::ScalarDerived, 1, 0);
     let quants = ComponentQuantizations {
         components: 2,
@@ -2221,7 +2202,7 @@ fn actual_owned_tile_components_preserve_factory_override_resolution_qcd_error_o
             Some(bad_qcd),
             quantization,
             &[Some(bad_qcc)],
-            styles,
+            styles.clone(),
             quants.clone(),
             &extensions
         ),
@@ -2236,14 +2217,16 @@ fn actual_owned_tile_components_preserve_factory_override_resolution_qcd_error_o
             Some(bad_qcd),
             quantization,
             &[Some(bad_qcc)],
-            styles,
+            styles.clone(),
             quants.clone(),
             &extensions
         ),
         Err(input_error_literal(101, MalformedKind::InvalidMarkerLength)),
     );
-    let mut missing_dfs = styles;
-    missing_dfs.styles[0].decomposition_structure = Some(1);
+    let mut missing_dfs = styles.clone();
+    let mut slot0 = missing_dfs.raw_styles()[0];
+    slot0.decomposition_structure = Some(1);
+    missing_dfs.set_raw_slot(0, slot0);
     let result = parser.finish_tile_component_configuration(
         2,
         coding,
@@ -2252,7 +2235,7 @@ fn actual_owned_tile_components_preserve_factory_override_resolution_qcd_error_o
         Some(bad_qcd),
         quantization,
         &[Some(bad_qcc)],
-        missing_dfs,
+        missing_dfs.clone(),
         quants.clone(),
         &extensions,
     );
@@ -2266,7 +2249,7 @@ fn actual_owned_tile_components_preserve_factory_override_resolution_qcd_error_o
     assert!(result.is_err());
     let empty_styles = ComponentCodingStyles {
         components: 0,
-        ..styles
+        ..styles.clone()
     };
     assert_eq!(
         parser.finish_tile_component_configuration(
@@ -2387,10 +2370,10 @@ fn reference_main_quantizations(
     };
     for component in 0..components {
         let style = || {
-            if component >= styles.components || usize::from(component) >= styles.styles.len() {
+            if component >= styles.components || usize::from(component) >= MAX_COMPONENTS {
                 Err(input_error_literal(0, MalformedKind::InvalidCodingStyle))
             } else {
-                Ok(styles.styles[usize::from(component)])
+                Ok(styles.raw_styles()[usize::from(component)])
             }
         };
         if let Some(Some(segment)) = segments.get(usize::from(component)) {
@@ -2437,7 +2420,7 @@ fn actual_main_component_factories_preserve_all_counts_defaults_and_storage() {
             let styles = styles.unwrap();
             let quantizations = quantizations.unwrap();
             assert_eq!(styles.components, components);
-            assert_eq!(styles.styles, [style; MAX_COMPONENTS]);
+            assert_eq!(styles.raw_styles(), [style; MAX_COMPONENTS]);
             assert_eq!(quantizations.components, components);
             assert_eq!(
                 quantizations.quantizations,
@@ -2668,11 +2651,11 @@ fn actual_main_component_quantizations_preserve_resolved_styles_slots_compatibil
     for components in [0, 1, 2, 63, 64, 65, u16::MAX] {
         for style_count in [0, 1, 2, 64, 65, u16::MAX] {
             for pattern in 0..8 {
-                let styles = ComponentCodingStyles {
-                    components: style_count,
-                    styles: core::array::from_fn(|i| raw_resolution_style((i % 3) as u8, pattern)),
-                };
-                let styles_before = styles;
+                let styles = ComponentCodingStyles::from_raw_array(
+                    style_count,
+                    core::array::from_fn(|i| raw_resolution_style((i % 3) as u8, pattern)),
+                );
+                let styles_before = styles.clone();
                 for kind in [
                     QuantizationStyle::None,
                     QuantizationStyle::ScalarDerived,
@@ -2771,7 +2754,7 @@ fn actual_main_component_finalizers_consume_real_header_reader_and_decomposition
         .unwrap();
     assert_eq!(styles, expected_styles);
     assert_ne!(
-        styles.styles[1].decomposition_directions,
+        styles.raw_styles()[1].decomposition_directions,
         default.decomposition_directions
     );
     let quantizations = parser
@@ -2840,14 +2823,14 @@ fn actual_main_component_finalizers_preserve_specific_raw_order_and_unused_paylo
     let styles = parser
         .finish_main_component_styles(2, default, &slots, &extensions)
         .unwrap();
-    assert_eq!(styles.styles[0].decomposition_levels, 1);
+    assert_eq!(styles.raw_styles()[0].decomposition_levels, 1);
     assert_eq!(
-        styles.styles[1].decomposition_levels,
+        styles.raw_styles()[1].decomposition_levels,
         default.decomposition_levels
     );
-    assert_eq!(styles.styles[2..], [default; MAX_COMPONENTS][2..]);
+    assert_eq!(styles.raw_styles()[2..], [default; MAX_COMPONENTS][2..]);
     assert_eq!(
-        styles.styles[1].decomposition_directions[..2],
+        styles.raw_styles()[1].decomposition_directions[..2],
         [DecompositionDirection::Horizontal; 2]
     );
     assert_eq!(
@@ -2868,7 +2851,7 @@ fn actual_main_component_finalizers_preserve_specific_raw_order_and_unused_paylo
     );
     let empty = ComponentCodingStyles {
         components: 0,
-        styles: styles.styles,
+        ..styles.clone()
     };
     let value = raw_subband_quantization(QuantizationStyle::ScalarDerived, 1, 7);
     // The style lookup precedes a present QCC parse, but not factory geometry.
@@ -3019,12 +3002,12 @@ fn reference_decomposition_owner(
 ) -> Result<(), DecodeError> {
     for index in 0..usize::from(owner.components) {
         let style = *owner
-            .styles
+            .raw_styles()
             .get(index)
             .ok_or_else(|| input_error_literal(0, MalformedKind::InvalidCodingStyle))?;
         if style.decomposition_structure.is_some() {
             let resolved = reference_decomposition_style(style, extensions)?;
-            owner.styles[index] = resolved;
+            owner.set_raw_slot(index, resolved);
         }
     }
     Ok(())
@@ -3191,10 +3174,7 @@ fn actual_decomposition_setter_preserves_raw_count_every_slot_and_unused_tail() 
                 for levels in [0, 1, 31, 32, 33, u8::MAX] {
                     let before =
                         core::array::from_fn(|index| raw_resolution_style(index as u8, index % 8));
-                    let mut owner = ComponentCodingStyles {
-                        components,
-                        styles: before,
-                    };
+                    let mut owner = ComponentCodingStyles::from_raw_array(components, before);
                     let style = raw_resolution_style(levels, pattern);
                     let mut expected = before;
                     let result = if component < components && usize::from(component) < before.len()
@@ -3205,7 +3185,10 @@ fn actual_decomposition_setter_preserves_raw_count_every_slot_and_unused_tail() 
                         Err(input_error_literal(0, MalformedKind::InvalidCodingStyle))
                     };
                     assert_eq!(owner.set(component, style), result);
-                    assert_eq!((owner.components, owner.styles), (components, expected));
+                    assert_eq!(
+                        (owner.components, owner.raw_styles()),
+                        (components, expected)
+                    );
                     cases += 1;
                 }
             }
@@ -3403,16 +3386,17 @@ fn actual_decomposition_owner_preserves_error_prefixes_all_slots_and_immutable_r
                                 header_bytes: parser.packet_length_bytes,
                                 packet_count: parser.packet_lengths,
                             };
-                            let mut actual = ComponentCodingStyles { components, styles };
-                            let mut expected = actual;
+                            let mut actual =
+                                ComponentCodingStyles::from_raw_array(components, styles);
+                            let mut expected = actual.clone();
                             let result = reference_decomposition_owner(&mut expected, &extensions);
                             assert_eq!(
                                 parser.resolve_decomposition_structures(&mut actual, &extensions),
                                 result
                             );
                             assert_eq!(
-                                (actual.components, actual.styles),
-                                (expected.components, expected.styles)
+                                (actual.components, actual.raw_styles()),
+                                (expected.components, expected.raw_styles())
                             );
                             assert_packet_admission_state(&parser, before, &input, &limits);
                             assert_eq!(extensions, extension_before);
@@ -3551,7 +3535,7 @@ fn actual_decomposition_resolution_consumes_real_dfs_ads_reader_producers() {
     ads_style.decomposition_structure = Some(7);
     let mut owner = ComponentCodingStyles::new(2, dfs_style).unwrap();
     owner.set(1, ads_style).unwrap();
-    let mut expected = owner;
+    let mut expected = owner.clone();
     reference_decomposition_owner(&mut expected, &extensions).unwrap();
     let before = PacketAdmissionState {
         position: parser.position,
@@ -3564,14 +3548,17 @@ fn actual_decomposition_resolution_consumes_real_dfs_ads_reader_producers() {
         .resolve_decomposition_structures(&mut owner, &extensions)
         .unwrap();
     assert_eq!(
-        (owner.components, owner.styles),
-        (expected.components, expected.styles)
+        (owner.components, owner.raw_styles()),
+        (expected.components, expected.raw_styles())
     );
-    assert_eq!(owner.styles[1], ads_style);
+    assert_eq!(owner.raw_styles()[1], ads_style);
     let directions = &extensions.decomposition_structures[0].directions;
-    assert_eq!(&owner.styles[0].decomposition_directions[..2], directions);
+    assert_eq!(
+        &owner.raw_styles()[0].decomposition_directions[..2],
+        directions
+    );
     assert!(
-        owner.styles[0].decomposition_directions[2..7]
+        owner.raw_styles()[0].decomposition_directions[2..7]
             .iter()
             .all(|direction| direction == directions.last().unwrap())
     );
@@ -3781,7 +3768,7 @@ fn reference_component_plan_metadata(
         return Err(invalid_style);
     }
     let style = *styles
-        .styles
+        .raw_styles()
         .get(usize::from(component))
         .ok_or(invalid_style)?;
     if selection.1 > style.decomposition_levels {
@@ -3914,10 +3901,10 @@ fn actual_component_plan_metadata_preserves_all_ordered_raw_admission_and_output
                                     style.code_block_width = 4;
                                     style.code_block_height = 4;
                                     style.precinct_exponents = [(0, 0); 33];
-                                    let styles = ComponentCodingStyles {
-                                        components: style_owner,
-                                        styles: [style; MAX_COMPONENTS],
-                                    };
+                                    let styles = ComponentCodingStyles::from_raw_array(
+                                        style_owner,
+                                        [style; MAX_COMPONENTS],
+                                    );
                                     for force in [false, true] {
                                         let expected = reference_component_plan_metadata(
                                             &size,
@@ -4384,7 +4371,8 @@ fn reference_tile_component_resolutions(
         if component >= styles.components {
             return Err(invalid);
         }
-        let style = styles.styles.get(usize::from(component)).ok_or(invalid)?;
+        let raw = styles.raw_styles();
+        let style = raw.get(usize::from(component)).ok_or(invalid)?;
         if let Some(discard) = discard {
             let maximum = style
                 .decomposition_directions
@@ -4455,10 +4443,10 @@ fn actual_tile_style_resolution_preparation_preserves_raw_modes_owners_and_arbit
                             ] {
                                 let mut style = raw_resolution_style(levels, pattern);
                                 style.transform = transform;
-                                let styles = ComponentCodingStyles {
-                                    components: logical,
-                                    styles: [style; MAX_COMPONENTS],
-                                };
+                                let styles = ComponentCodingStyles::from_raw_array(
+                                    logical,
+                                    [style; MAX_COMPONENTS],
+                                );
                                 for mode in modes {
                                     assert_eq!(
                                         crate::decode::prepare_tile_component_resolutions(
@@ -4565,10 +4553,11 @@ fn actual_tile_metadata_derives_first_payload_mct_kernel_and_ordered_style_resul
                                         pattern,
                                     );
                                     style.transform = transform;
-                                    first.component_coding_styles = ComponentCodingStyles {
-                                        components: logical,
-                                        styles: [style; MAX_COMPONENTS],
-                                    };
+                                    first.component_coding_styles =
+                                        ComponentCodingStyles::from_raw_array(
+                                            logical,
+                                            [style; MAX_COMPONENTS],
+                                        );
                                     let kernel = |reversible| ArbitraryKernel {
                                         index: 3,
                                         reversible,
@@ -4812,10 +4801,10 @@ fn raw_owned_tile_part_fixture(variant: usize) -> TilePartPayload<'static> {
         tile_part_count: 0,
         coding_style: style,
         quantization,
-        component_coding_styles: ComponentCodingStyles {
-            components: u16::MAX,
-            styles: [style; MAX_COMPONENTS],
-        },
+        component_coding_styles: ComponentCodingStyles::from_raw_array(
+            u16::MAX,
+            [style; MAX_COMPONENTS],
+        ),
         component_quantizations: ComponentQuantizations {
             components: u16::MAX,
             quantizations: vec![quantization; variant % 4],
@@ -5754,18 +5743,19 @@ fn reference_component_resolution_counts(
     let mut available = Vec::new();
     let mut selected = Vec::new();
     for component in 0..components {
-        if component >= styles.components || usize::from(component) >= styles.styles.len() {
+        if component >= styles.components || usize::from(component) >= MAX_COMPONENTS {
             return Err(DecodeError::MalformedInput {
                 offset: 0,
                 kind: MalformedKind::InvalidCodingStyle,
             });
         }
-        let count =
-            u8::try_from(u16::from(styles.styles[usize::from(component)].decomposition_levels) + 1)
-                .map_err(|_| DecodeError::MalformedInput {
-                    offset: 0,
-                    kind: MalformedKind::ArithmeticOverflow,
-                })?;
+        let count = u8::try_from(
+            u16::from(styles.raw_styles()[usize::from(component)].decomposition_levels) + 1,
+        )
+        .map_err(|_| DecodeError::MalformedInput {
+            offset: 0,
+            kind: MalformedKind::ArithmeticOverflow,
+        })?;
         maximum = maximum.max(count);
         available.push(count);
         if discard >= count {
@@ -5779,9 +5769,9 @@ fn reference_component_resolution_counts(
 }
 
 fn raw_grid_styles(components: u16, pattern: usize) -> ComponentCodingStyles {
-    ComponentCodingStyles {
+    ComponentCodingStyles::from_raw_array(
         components,
-        styles: core::array::from_fn(|index| {
+        core::array::from_fn(|index| {
             let levels = match pattern {
                 0 => 0,
                 1 => u8::try_from(index % 3).unwrap(),
@@ -5810,7 +5800,7 @@ fn raw_grid_styles(components: u16, pattern: usize) -> ComponentCodingStyles {
             style.precinct_exponents = [(0, 0); 33];
             style
         }),
-    }
+    )
 }
 
 #[test]
@@ -5875,7 +5865,7 @@ fn reference_component_packet_grid(
     let mut counts = Vec::new();
     let mut blocks = 0_u64;
     for component in 0..size.components {
-        let style = styles.styles[usize::from(component)];
+        let style = styles.raw_styles()[usize::from(component)];
         let available = resolutions[usize::from(component)];
         for resolution in 0..maximum {
             if resolution >= available {
@@ -6406,10 +6396,11 @@ fn actual_layout_execution_admission_preserves_raw_count_and_global_error_order(
                                 let (main_style, mut main) = fixture(main_mode);
                                 main.component_bit_depths = main_depths.clone();
                                 layout.info.image_size.components = count;
-                                layout.info.component_coding_styles = ComponentCodingStyles {
-                                    components: main_count,
-                                    styles: [main_style; MAX_COMPONENTS],
-                                };
+                                layout.info.component_coding_styles =
+                                    ComponentCodingStyles::from_raw_array(
+                                        main_count,
+                                        [main_style; MAX_COMPONENTS],
+                                    );
                                 layout.info.part2_extensions = main;
                                 let (first_style, mut first) = fixture(first_mode);
                                 first.component_bit_depths = match depth_mode {
@@ -6432,17 +6423,17 @@ fn actual_layout_execution_admission_preserves_raw_count_and_global_error_order(
                                     _ => vec![main_depths[0]],
                                 };
                                 layout.tile_parts[0].component_coding_styles =
-                                    ComponentCodingStyles {
-                                        components: tile_count,
-                                        styles: [first_style; MAX_COMPONENTS],
-                                    };
+                                    ComponentCodingStyles::from_raw_array(
+                                        tile_count,
+                                        [first_style; MAX_COMPONENTS],
+                                    );
                                 layout.tile_parts[0].part2_extensions = first;
                                 let (late_style, late) = fixture(late_mode);
                                 layout.tile_parts[1].component_coding_styles =
-                                    ComponentCodingStyles {
-                                        components: tile_count,
-                                        styles: [late_style; MAX_COMPONENTS],
-                                    };
+                                    ComponentCodingStyles::from_raw_array(
+                                        tile_count,
+                                        [late_style; MAX_COMPONENTS],
+                                    );
                                 layout.tile_parts[1].part2_extensions = late;
                                 let expected = (|| {
                                     for component in 0..count {
@@ -7322,10 +7313,7 @@ fn complete_packet_style_owners_preserve_raw_counts_styles_and_header_presence()
         code_block_style: u8::try_from(index).unwrap(),
         ..style
     });
-    let mut table = ComponentCodingStyles {
-        components: 0,
-        styles,
-    };
+    let mut table = ComponentCodingStyles::from_raw_array(0, styles);
     for count in 0..=u16::MAX {
         table.components = count;
         for index in [0, 1, 63, 64, 65, u16::MAX - 1, u16::MAX] {
@@ -8390,7 +8378,7 @@ fn fresh_progression_bitmap_refusal_restores_false_fill_and_all_borrowed_frames(
     parser.packet_length_bytes = 41;
     parser.packet_lengths = 43;
     let styles = raw_progression_styles(2, &[0, 1]);
-    let before = styles;
+    let before = styles.clone();
     let record = ProgressionChange {
         resolution_start: 0,
         resolution_end: 2,
@@ -16557,14 +16545,15 @@ fn raw_progression_styles(components: u16, depths: &[u8]) -> ComponentCodingStyl
     seed.decomposition_levels = u8::MAX;
     seed.code_block_width = 0;
     seed.code_block_style = u8::MAX;
-    let mut styles = ComponentCodingStyles {
-        components,
-        styles: [seed; MAX_COMPONENTS],
-    };
-    for index in 0..usize::from(components).min(MAX_COMPONENTS) {
-        styles.styles[index].decomposition_levels = depths[index % depths.len()];
+    let mut raw = [seed; MAX_COMPONENTS];
+    for (index, slot) in raw
+        .iter_mut()
+        .enumerate()
+        .take(usize::from(components).min(MAX_COMPONENTS))
+    {
+        slot.decomposition_levels = depths[index % depths.len()];
     }
-    styles
+    ComponentCodingStyles::from_raw_array(components, raw)
 }
 
 fn reference_progression_shape(
@@ -16578,14 +16567,12 @@ fn reference_progression_shape(
     };
     let mut active = 0_u128;
     let mut maximum = 0;
+    let raw = styles.raw_styles();
     for component in 0..usize::from(styles.components) {
-        let style = styles
-            .styles
-            .get(component)
-            .ok_or(DecodeError::MalformedInput {
-                offset: 0,
-                kind: MalformedKind::InvalidCodingStyle,
-            })?;
+        let style = raw.get(component).ok_or(DecodeError::MalformedInput {
+            offset: 0,
+            kind: MalformedKind::InvalidCodingStyle,
+        })?;
         if style.decomposition_levels == u8::MAX {
             return Err(overflow());
         }
@@ -16668,15 +16655,14 @@ fn reference_mark_progression_record(
     offset: usize,
 ) -> Result<bool, DecodeError> {
     let mut progress = (0, false);
+    let raw = styles.raw_styles();
     for component in 0..styles.components {
-        let style =
-            styles
-                .styles
-                .get(usize::from(component))
-                .ok_or(DecodeError::MalformedInput {
-                    offset: 0,
-                    kind: MalformedKind::InvalidCodingStyle,
-                })?;
+        let style = raw
+            .get(usize::from(component))
+            .ok_or(DecodeError::MalformedInput {
+                offset: 0,
+                kind: MalformedKind::InvalidCodingStyle,
+            })?;
         if style.decomposition_levels == u8::MAX {
             return Err(DecodeError::MalformedInput {
                 offset: offset as u64,
@@ -16724,9 +16710,10 @@ fn reference_progression_admission(
             actual: cost as u64,
         });
     }
+    let raw = styles.raw_styles();
     let coordinates: Vec<(u16, u16, u8)> = (0..styles.components)
         .flat_map(|component| {
-            let resolutions = styles.styles[usize::from(component)].decomposition_levels + 1;
+            let resolutions = raw[usize::from(component)].decomposition_levels + 1;
             (0..layers).flat_map(move |layer| {
                 (0..resolutions).map(move |resolution| (component, layer, resolution))
             })
@@ -22239,7 +22226,7 @@ fn index_cache_preserves_interleaved_latest_part_headers_and_unused_fields() {
             .unwrap()
             .tile_parts
             .iter()
-            .map(|part| part.component_coding_styles)
+            .map(|part| part.component_coding_styles.clone())
             .collect()
     });
     assert_eq!(layout.tile_parts.len(), 8);
@@ -22641,4 +22628,116 @@ fn rejects_invalid_coding_and_quantization_styles() {
             ..
         })
     ));
+}
+
+#[test]
+fn component_coding_styles_is_compact_off_stack_and_preserves_uniform_and_coc_overrides() {
+    assert!(core::mem::size_of::<ComponentCodingStyles>() <= 256);
+    assert!(core::mem::size_of::<TilePartPayload<'_>>() <= 1600);
+
+    let default = raw_resolution_style(3, 1);
+    let mut override_style = default;
+    override_style.decomposition_levels = 5;
+    override_style.code_block_width = 32;
+
+    let mut styles = ComponentCodingStyles::uniform(3, default).unwrap();
+    assert!(styles.overrides.is_none());
+    for component in 0..3 {
+        assert_eq!(styles.style(component), Ok(default));
+    }
+    assert!(styles.style(3).is_err());
+
+    // Setting the same default keeps uniform storage without allocating.
+    styles.set(1, default).unwrap();
+    assert!(styles.overrides.is_none());
+
+    // Setting a distinct override allocates off-stack storage and updates only component 1.
+    styles.set(1, override_style).unwrap();
+    assert!(styles.overrides.is_some());
+    assert_eq!(styles.style(0), Ok(default));
+    assert_eq!(styles.style(1), Ok(override_style));
+    assert_eq!(styles.style(2), Ok(default));
+
+    let cloned = styles.clone();
+    assert_eq!(cloned, styles);
+
+    // Reverting component 1 back to default canonicalizes back to uniform storage.
+    styles.set(1, default).unwrap();
+    assert!(styles.overrides.is_none());
+    assert_eq!(styles, ComponentCodingStyles::uniform(3, default).unwrap());
+
+    // Parse a codestream with and without a COC override.
+    let limits = ResourceLimits::default();
+    let cod = segment(COD, &[0, 0, 0, 1, 0, 0, 2, 2, 0, 1]);
+    let qcd = segment(QCD, &[0, 0]);
+    let uniform_bytes = codestream_with_headers(2, &[cod.clone(), qcd.clone()], &[], &[0]);
+    let uniform_layout = parse_layout(&uniform_bytes, &limits).unwrap();
+    assert!(
+        uniform_layout
+            .info
+            .component_coding_styles
+            .overrides
+            .is_none()
+    );
+    assert!(
+        uniform_layout.tile_parts[0]
+            .component_coding_styles
+            .overrides
+            .is_none()
+    );
+
+    let coc = segment(COC, &[1, 0, 1, 1, 1, 0, 1]);
+    let qcc = segment(QCC, &[1, 0, 0, 0, 0, 0]);
+    let coc_bytes = codestream_with_headers(2, &[cod, coc, qcd, qcc], &[], &[0]);
+    let coc_layout = parse_layout(&coc_bytes, &limits).unwrap();
+    assert!(coc_layout.info.component_coding_styles.overrides.is_some());
+    assert_eq!(
+        coc_layout
+            .info
+            .component_coding_styles
+            .style(0)
+            .unwrap()
+            .decomposition_levels,
+        0
+    );
+    assert_eq!(
+        coc_layout
+            .info
+            .component_coding_styles
+            .style(1)
+            .unwrap()
+            .decomposition_levels,
+        1
+    );
+    assert_eq!(
+        coc_layout.tile_parts[0].component_coding_styles,
+        coc_layout.info.component_coding_styles
+    );
+}
+
+#[test]
+fn tile_slots_single_and_many_parse_single_and_multi_tile_codestreams_identically() {
+    assert!(matches!(
+        super::layout::new_tile_slots::<u8>(1).unwrap(),
+        super::layout::TileSlots::Single([None])
+    ));
+    assert!(matches!(
+        super::layout::new_tile_slots::<u8>(2).unwrap(),
+        super::layout::TileSlots::Many(ref slots) if slots.len() == 2
+    ));
+
+    let limits = ResourceLimits::default();
+    let single_tile = codestream(&[0], false);
+    let expected_single = parse_layout(&single_tile, &limits).unwrap();
+    let heap_single =
+        crate::allocation::with_refusal(usize::MAX, || parse_layout(&single_tile, &limits))
+            .unwrap();
+    assert_eq!(expected_single, heap_single);
+
+    let (multi_tile, _) = persistent_tile_configuration::interleaved_persistent_parts(None);
+    let expected_multi = parse_layout(&multi_tile, &limits).unwrap();
+    let heap_multi =
+        crate::allocation::with_refusal(usize::MAX, || parse_layout(&multi_tile, &limits)).unwrap();
+    assert_eq!(expected_multi, heap_multi);
+    assert_eq!(expected_multi.tile_parts.len(), 6);
 }
