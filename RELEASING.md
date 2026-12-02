@@ -91,30 +91,34 @@ under its own exact authorization.
 
 The registry package is `jpeg2000-decoder`, imported in Rust as
 `jpeg2000_decoder`. Repository URLs remain `microsoft/jpeg2000_rs`.
-Experimental [version 0.1.0](https://crates.io/crates/jpeg2000-decoder/0.1.0)
-and bounded maintenance [version 0.1.1](https://crates.io/crates/jpeg2000-decoder/0.1.1)
-are published. Confirm current ownership and appropriate token or publisher
-permissions before preparing any subsequent version.
+Experimental [version 0.1.0](https://crates.io/crates/jpeg2000-decoder/0.1.0),
+bounded maintenance [version 0.1.1](https://crates.io/crates/jpeg2000-decoder/0.1.1),
+and the 0.2 release line through
+[version 0.2.3](https://crates.io/crates/jpeg2000-decoder/0.2.3) are published.
+Confirm current ownership and appropriate token or publisher permissions before
+preparing any subsequent version.
 
-## Unpublished 0.3 development and the 0.2 release line
+## Unpublished 0.4 development and the 0.3 release line
 
-The development manifest is version 0.3.0 with `publish = false`.
-The experimental 0.2 line is maintained separately on `release/0.2`. Both include
-the newer PDF recovery/centered-output APIs and default-off deadline,
-initial-MQ compatibility and buffered incremental profiles. None of those
-additions is implied by installing the bounded 0.1.1 maintenance crate.
-The default proof profile does not qualify the optional native coordinators;
-all [profile boundaries](SUPPORTED.md#build-and-runtime-profiles) remain.
+The development manifest on `main` is version 0.4.0 with `publish = false`.
+The 0.3 release line is maintained separately on `release/0.3` (and the
+earlier 0.2 line on `release/0.2`). Both 0.3 and 0.4 include the `CompactImage`
+/ `DecodedImageOutput` APIs, verified fast Mallat/Tier-1/DWT/HTJ2K pipelines,
+PDF recovery/centered-output APIs, and default-off deadline, initial-MQ
+compatibility and buffered incremental profiles. None of those additions is
+implied by installing the bounded 0.1.1 maintenance crate. The default proof
+profile does not qualify the optional native coordinators; all
+[profile boundaries](SUPPORTED.md#build-and-runtime-profiles) remain.
 
-The 0.2 release retains default-off initial-MQ compatibility while its
+Default-off initial zero-byte MQ compatibility remains unchanged while its
 independent standards-validity [investigation](https://github.com/microsoft/jpeg2000_rs/issues/293)
 remains open; strict decoding is unchanged. This is an experimental
 compatibility profile, not a normative-conformance claim.
 
-The separately authorized 0.2 publication candidate must be qualified on its
+The separately authorized 0.3 publication candidate must be qualified on its
 reviewed head and actual integrated release source/archive before separately
-approved tag and upload requests. Advancing `main` to 0.3 does not authorize a
-0.3 release, tag or upload; development publication remains disabled.
+approved tag and upload requests. Advancing `main` to 0.4 does not authorize a
+0.4 release, tag or upload; development publication remains disabled.
 
 ## Published bounded maintenance 0.1.1
 
