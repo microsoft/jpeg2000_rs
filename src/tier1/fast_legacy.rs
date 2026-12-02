@@ -318,20 +318,147 @@ pub(crate) enum FastLegacyDirectStatus {
     Overflow,
 }
 
+/// Inline `flags` capacity covering all standard `<= 64x64` code-blocks
+/// (`(64 + 2) * (64 / 4 + 2) = 66 * 18 = 1188` words, 9,504 bytes).
+const INLINE_FLAGS_CAP: usize = 1188;
+/// Inline `mag` capacity covering all `w * h <= 4096` code-blocks (16,384 bytes).
+const INLINE_MAG_CAP: usize = 4096;
+/// Inline sentinel-padded MQ payload capacity (`input.len() + 2 <= 4096` bytes).
+const INLINE_PADDED_CAP: usize = 4096;
+
 /// Reusable scratch buffers for the fast 4-row packed Legacy Tier-1 decoder.
 pub(crate) struct FastLegacyScratch {
+    flags_inline: [u64; INLINE_FLAGS_CAP],
+    mag_inline: [u32; INLINE_MAG_CAP],
+    padded_inline: [u8; INLINE_PADDED_CAP],
     flags: Vec<u64>,
     mag: Vec<u32>,
     padded: Vec<u8>,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl FastLegacyScratch {
+        closed spec fn use_inline_plane(w: usize, h: usize) -> bool {
+            let f_len = (w + 2) * ((h + 3) / 4 + 2);
+            let count = w * h;
+            f_len <= INLINE_FLAGS_CAP && count <= INLINE_MAG_CAP
+        }
+
+        closed spec fn active_flags(&self, w: usize, h: usize) -> Seq<u64> {
+            let f_len = (w + 2) * ((h + 3) / 4 + 2);
+            if Self::use_inline_plane(w, h) {
+                self.flags_inline@.subrange(0, f_len as int)
+            } else {
+                self.flags@
+            }
+        }
+
+        closed spec fn active_mag(&self, w: usize, h: usize) -> Seq<u32> {
+            let count = w * h;
+            if Self::use_inline_plane(w, h) {
+                self.mag_inline@.subrange(0, count as int)
+            } else {
+                self.mag@
+            }
+        }
+    }
+}
+
 impl FastLegacyScratch {
     pub(crate) fn new() -> Self {
         Self {
+            flags_inline: [0_u64; INLINE_FLAGS_CAP],
+            mag_inline: [0_u32; INLINE_MAG_CAP],
+            padded_inline: [0_u8; INLINE_PADDED_CAP],
             flags: Vec::new(),
             mag: Vec::new(),
             padded: Vec::new(),
         }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(ret =>
+        requires
+            w > 0 && h > 0 && w * h <= 4096,
+        ensures
+            ret@ == self.active_flags(w, h),
+    ))]
+    #[inline]
+    fn flags_slice(&self, w: usize, h: usize) -> &[u64] {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(w <= 4096 && h <= 4096) by (nonlinear_arith)
+                requires w > 0, h > 0, w * h <= 4096;
+        }
+        let fw = w + 2;
+        #[allow(clippy::manual_div_ceil)]
+        let fh = (h + 3) / 4 + 2;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(fw * fh <= 4098 * 1026) by (nonlinear_arith)
+                requires fw == w + 2, w <= 4096, fh == (h + 3) / 4 + 2, h <= 4096;
+        }
+        let f_len = fw * fh;
+        let count = w * h;
+        if f_len <= INLINE_FLAGS_CAP && count <= INLINE_MAG_CAP {
+            &self.flags_inline[..f_len]
+        } else {
+            &self.flags
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(ret =>
+        requires
+            w > 0 && h > 0 && w * h <= 4096,
+        ensures
+            ret@ == self.active_mag(w, h),
+    ))]
+    #[inline]
+    fn mag_slice(&self, w: usize, h: usize) -> &[u32] {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(w <= 4096 && h <= 4096) by (nonlinear_arith)
+                requires w > 0, h > 0, w * h <= 4096;
+        }
+        let fw = w + 2;
+        #[allow(clippy::manual_div_ceil)]
+        let fh = (h + 3) / 4 + 2;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(fw * fh <= 4098 * 1026) by (nonlinear_arith)
+                requires fw == w + 2, w <= 4096, fh == (h + 3) / 4 + 2, h <= 4096;
+        }
+        let f_len = fw * fh;
+        let count = w * h;
+        if f_len <= INLINE_FLAGS_CAP && count <= INLINE_MAG_CAP {
+            &self.mag_inline[..count]
+        } else {
+            &self.mag
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires
+        old(flags).len() >= f_len,
+    ensures
+        final(flags).len() == old(flags).len(),
+        forall|i: int| 0 <= i < f_len ==> #[trigger] final(flags)@[i] == 0u64,
+))]
+#[inline]
+fn zero_flags_prefix(flags: &mut [u64], f_len: usize) {
+    let mut fi = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            fi <= f_len,
+            flags@.len() == old(flags)@.len(),
+            flags@.len() >= f_len,
+            forall|i: int| 0 <= i < fi ==> #[trigger] flags@[i] == 0u64,
+        decreases f_len - fi,
+    ))]
+    while fi < f_len {
+        flags[fi] = 0;
+        fi += 1;
     }
 }
 
@@ -11475,8 +11602,8 @@ fn export_fast_legacy_9_7_to_i32_plane(
                 && crate::specs::fast_flags_match_plane(
                     width as usize,
                     height as usize,
-                    final(fast_scratch).flags@,
-                    final(fast_scratch).mag@,
+                    final(fast_scratch).active_flags(width as usize, height as usize),
+                    final(fast_scratch).active_mag(width as usize, height as usize),
                     seg.1.plane,
                 )
         },
@@ -11544,53 +11671,33 @@ fn try_decode_fast_legacy_into_scratch(
         Some(v) => v,
         None => return false,
     };
-    fast_scratch.padded.clear();
-    if crate::allocation::reserve_additional(&mut fast_scratch.padded, padded_len).is_err() {
-        return false;
-    }
-    fast_scratch.padded.extend_from_slice(input);
-    fast_scratch.padded.push(0xff);
-    fast_scratch.padded.push(0xff);
+    let padded_slice: &[u8] = if padded_len <= INLINE_PADDED_CAP {
+        fast_scratch.padded_inline[..input.len()].copy_from_slice(input);
+        fast_scratch.padded_inline[input.len()] = 0xff;
+        fast_scratch.padded_inline[input.len() + 1] = 0xff;
+        &fast_scratch.padded_inline[..padded_len]
+    } else {
+        fast_scratch.padded.clear();
+        if crate::allocation::reserve_additional(&mut fast_scratch.padded, padded_len).is_err() {
+            return false;
+        }
+        fast_scratch.padded.extend_from_slice(input);
+        fast_scratch.padded.push(0xff);
+        fast_scratch.padded.push(0xff);
+        &fast_scratch.padded
+    };
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(crate::specs::fast_mq_padded(fast_scratch.padded@, input@)) by {
-            assert(fast_scratch.padded@.len() == input@.len() + 2);
-            assert forall|i: int| 0 <= i < input@.len() implies fast_scratch.padded@[i] == input@[i] by {}
-            assert(fast_scratch.padded@[input@.len() as int] == 0xffu8);
-            assert(fast_scratch.padded@[(input@.len() + 1) as int] == 0xffu8);
+        assert(crate::specs::fast_mq_padded(padded_slice@, input@)) by {
+            assert(padded_slice@.len() == input@.len() + 2);
+            assert forall|i: int| 0 <= i < input@.len() implies padded_slice@[i] == input@[i] by {}
+            assert(padded_slice@[input@.len() as int] == 0xffu8);
+            assert(padded_slice@[(input@.len() + 1) as int] == 0xffu8);
         }
-    }
-
-    // Prepare flags (zeroing only the active prefix `..f_len`) and mag buffers.
-    if fast_scratch.flags.len() < f_len {
-        let extra = f_len - fast_scratch.flags.len();
-        if crate::allocation::reserve_additional(&mut fast_scratch.flags, extra).is_err() {
-            return false;
-        }
-        fast_scratch.flags.resize(f_len, 0);
-    }
-    let mut fi = 0_usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            fi <= f_len,
-            fast_scratch.flags@.len() >= f_len,
-            forall|i: int| 0 <= i < fi ==> #[trigger] fast_scratch.flags@[i] == 0u64,
-        decreases f_len - fi,
-    ))]
-    while fi < f_len {
-        fast_scratch.flags[fi] = 0;
-        fi += 1;
-    }
-    if fast_scratch.mag.len() < count {
-        let extra = count - fast_scratch.mag.len();
-        if crate::allocation::reserve_additional(&mut fast_scratch.mag, extra).is_err() {
-            return false;
-        }
-        fast_scratch.mag.resize(count, 0);
     }
 
     let mut mq = match fast_mq_init(
-        &fast_scratch.padded,
+        padded_slice,
         #[cfg(verus_keep_ghost)]
         verus_exec_expr!(Ghost(input@)),
         #[cfg(verus_keep_ghost)]
@@ -11631,25 +11738,69 @@ fn try_decode_fast_legacy_into_scratch(
         };
         let ghost mq_init = mq.ghost_mq@;
     }
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        mq.ghost_plane@ = crate::specs::private_legacy_empty_plane(width, height);
-        crate::specs::fast_initial_empty_plane(w, h, fast_scratch.flags@, fast_scratch.mag@);
-    }
 
-    let ok = decode_fast_legacy_core(
-        &mut mq,
-        &mut fast_scratch.flags,
-        &mut fast_scratch.mag,
-        w,
-        h,
-        effective_bitplanes,
-        passes,
-        orientation,
-        style.vertical_causal_context,
+    // Prepare flags (zeroing only the active prefix `..f_len`) and mag buffers,
+    // staying completely inline for standard `<= 64x64` code-blocks.
+    let ok = if f_len <= INLINE_FLAGS_CAP && count <= INLINE_MAG_CAP {
+        zero_flags_prefix(&mut fast_scratch.flags_inline[..f_len], f_len);
         #[cfg(verus_keep_ghost)]
-        verus_exec_expr!(Ghost(initial_state)),
-    );
+        proof! {
+            mq.ghost_plane@ = crate::specs::private_legacy_empty_plane(width, height);
+            crate::specs::fast_initial_empty_plane(
+                w,
+                h,
+                fast_scratch.flags_inline@.subrange(0, f_len as int),
+                fast_scratch.mag_inline@.subrange(0, count as int),
+            );
+        }
+        decode_fast_legacy_core(
+            &mut mq,
+            &mut fast_scratch.flags_inline[..f_len],
+            &mut fast_scratch.mag_inline[..count],
+            w,
+            h,
+            effective_bitplanes,
+            passes,
+            orientation,
+            style.vertical_causal_context,
+            #[cfg(verus_keep_ghost)]
+            verus_exec_expr!(Ghost(initial_state)),
+        )
+    } else {
+        if fast_scratch.flags.len() < f_len {
+            let extra = f_len - fast_scratch.flags.len();
+            if crate::allocation::reserve_additional(&mut fast_scratch.flags, extra).is_err() {
+                return false;
+            }
+            fast_scratch.flags.resize(f_len, 0);
+        }
+        zero_flags_prefix(&mut fast_scratch.flags, f_len);
+        if fast_scratch.mag.len() < count {
+            let extra = count - fast_scratch.mag.len();
+            if crate::allocation::reserve_additional(&mut fast_scratch.mag, extra).is_err() {
+                return false;
+            }
+            fast_scratch.mag.resize(count, 0);
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            mq.ghost_plane@ = crate::specs::private_legacy_empty_plane(width, height);
+            crate::specs::fast_initial_empty_plane(w, h, fast_scratch.flags@, fast_scratch.mag@);
+        }
+        decode_fast_legacy_core(
+            &mut mq,
+            &mut fast_scratch.flags,
+            &mut fast_scratch.mag,
+            w,
+            h,
+            effective_bitplanes,
+            passes,
+            orientation,
+            style.vertical_causal_context,
+            #[cfg(verus_keep_ghost)]
+            verus_exec_expr!(Ghost(initial_state)),
+        )
+    };
     if !ok {
         return false;
     }
@@ -11935,10 +12086,12 @@ pub(crate) fn try_decode_fast_legacy_to_i32_plane(
             crate::limits::resource_work_limit(limits),
         ).1.plane;
     }
+    let flags = fast_scratch.flags_slice(w, h);
+    let mag = fast_scratch.mag_slice(w, h);
     let placed = if reversible {
         export_fast_legacy_5_3_to_i32_plane(
-            &fast_scratch.flags,
-            &fast_scratch.mag,
+            flags,
+            mag,
             w,
             h,
             plane,
@@ -11952,8 +12105,8 @@ pub(crate) fn try_decode_fast_legacy_to_i32_plane(
         )
     } else {
         export_fast_legacy_9_7_to_i32_plane(
-            &fast_scratch.flags,
-            &fast_scratch.mag,
+            flags,
+            mag,
             w,
             h,
             plane,
@@ -12131,8 +12284,8 @@ pub(crate) fn try_decode_fast_legacy_scratch(
         ).1.plane;
     }
     export_compact_words(
-        &fast_scratch.flags,
-        &fast_scratch.mag,
+        fast_scratch.flags_slice(w, h),
+        fast_scratch.mag_slice(w, h),
         &mut scratch,
         w,
         h,
@@ -12849,5 +13002,209 @@ mod tests {
                 FastLegacyDirectStatus::Overflow
             );
         }
+    }
+
+    #[test]
+    fn fast_legacy_scratch_inline_zero_heap_and_heap_fallback_bit_exact() {
+        assert!(std::mem::size_of::<FastLegacyScratch>() <= 32_768);
+        let limits = ResourceLimits::default();
+        let style = Tier1CodingStyle::default();
+        let make_payload = |len: usize| -> Vec<u8> {
+            let pattern = [
+                0x84_u8, 0x3f, 0x00, 0xfe, 0x7f, 0x12, 0x55, 0xa9, 0x03, 0x7e, 0x19, 0x71,
+            ];
+            (0..len).map(|i| pattern[i % pattern.len()]).collect()
+        };
+
+        // 1. All standard <= 64x64 blocks (and exact inline padded boundary: 4094 + 2 == 4096)
+        // must perform zero heap allocations across all three FastLegacyScratch Vecs.
+        let mut inline_scratch = FastLegacyScratch::new();
+        let mut word_scratch = Vec::new();
+        let boundary_payload = make_payload(INLINE_PADDED_CAP - 2);
+        for &(w, h) in &[(1_u16, 1_u16), (16, 16), (32, 32), (64, 64), (32, 128)] {
+            let input = if (w, h) == (64, 64) {
+                boundary_payload.as_slice()
+            } else {
+                &boundary_payload[..64]
+            };
+            word_scratch = assert_matches_wide(
+                w,
+                h,
+                6,
+                SubbandOrientation::Hl,
+                false,
+                input,
+                10,
+                &mut inline_scratch,
+                word_scratch,
+                &limits,
+            );
+            let mut plane = vec![0_i32; usize::from(w) * usize::from(h)];
+            let mut nz = false;
+            assert_eq!(
+                try_decode_fast_legacy_to_i32_plane(
+                    w,
+                    h,
+                    6,
+                    0,
+                    false,
+                    74,
+                    SubbandOrientation::Hl,
+                    style,
+                    input,
+                    10,
+                    &mut inline_scratch,
+                    &mut plane,
+                    usize::from(w),
+                    0,
+                    0,
+                    usize::from(h),
+                    1,
+                    true,
+                    &mut nz,
+                    &limits,
+                ),
+                FastLegacyDirectStatus::Placed
+            );
+            assert!(try_decode_fast_legacy_discard(
+                w,
+                h,
+                6,
+                0,
+                false,
+                74,
+                SubbandOrientation::Hl,
+                style,
+                input,
+                10,
+                &mut inline_scratch,
+                &limits,
+            ));
+            assert_eq!(
+                inline_scratch.flags.capacity(),
+                0,
+                "unexpected flags heap alloc for {w}x{h}"
+            );
+            assert_eq!(
+                inline_scratch.mag.capacity(),
+                0,
+                "unexpected mag heap alloc for {w}x{h}"
+            );
+            assert_eq!(
+                inline_scratch.padded.capacity(),
+                0,
+                "unexpected padded heap alloc for {w}x{h}"
+            );
+        }
+
+        // 2. Wide blocks with f_len > INLINE_FLAGS_CAP (128x32: 130*10=1300, 256x16: 258*6=1548)
+        // fall back cleanly to heap flags/mag while keeping padded inline, with bit-exact parity.
+        let mut wide_scratch = FastLegacyScratch::new();
+        for &(w, h) in &[(128_u16, 32_u16), (256, 16)] {
+            word_scratch = assert_matches_wide(
+                w,
+                h,
+                6,
+                SubbandOrientation::Lh,
+                false,
+                &boundary_payload[..64],
+                10,
+                &mut wide_scratch,
+                word_scratch,
+                &limits,
+            );
+            let mut wide_ref =
+                Tier1CodeBlockDecoder::new(w, h, 6, SubbandOrientation::Lh, style).unwrap();
+            wide_ref
+                .decode_segment(&boundary_payload[..64], 10, &limits)
+                .unwrap();
+            let mut plane = vec![0_i32; usize::from(w) * usize::from(h)];
+            let mut nz = false;
+            assert_eq!(
+                try_decode_fast_legacy_to_i32_plane(
+                    w,
+                    h,
+                    6,
+                    0,
+                    false,
+                    74,
+                    SubbandOrientation::Lh,
+                    style,
+                    &boundary_payload[..64],
+                    10,
+                    &mut wide_scratch,
+                    &mut plane,
+                    usize::from(w),
+                    0,
+                    0,
+                    usize::from(h),
+                    1,
+                    true,
+                    &mut nz,
+                    &limits,
+                ),
+                FastLegacyDirectStatus::Placed
+            );
+            for (i, (&actual, coeff)) in plane
+                .iter()
+                .zip(wide_ref.plane().coefficients().iter())
+                .enumerate()
+            {
+                let expected = if !coeff.significant {
+                    0_i32
+                } else {
+                    let bp_last = coeff.legacy_bitplane.unwrap();
+                    let midpoint = if bp_last == 0 {
+                        0
+                    } else {
+                        1_u64 << (bp_last - 1)
+                    };
+                    crate::transform::quantize_bounded_magnitude(
+                        coeff.magnitude + midpoint,
+                        coeff.negative,
+                        1,
+                        true,
+                    ) as i32
+                };
+                assert_eq!(actual, expected, "direct i32 mismatch for {w}x{h} cell {i}");
+            }
+        }
+        assert!(wide_scratch.flags.capacity() >= 1548);
+        assert!(wide_scratch.mag.capacity() >= 4096);
+        assert_eq!(wide_scratch.padded.capacity(), 0);
+        // Reusing wide_scratch back on an inline 64x64 block stays bit-exact.
+        word_scratch = assert_matches_wide(
+            64,
+            64,
+            6,
+            SubbandOrientation::Hh,
+            true,
+            &boundary_payload[..64],
+            10,
+            &mut wide_scratch,
+            word_scratch,
+            &limits,
+        );
+
+        // 3. Oversized MQ payload (padded_len = INLINE_PADDED_CAP + 1) falls back cleanly to heap
+        // padded while keeping flags and mag completely inline.
+        let oversized_payload = make_payload(INLINE_PADDED_CAP - 1);
+        let mut padded_fallback = FastLegacyScratch::new();
+        word_scratch = assert_matches_wide(
+            64,
+            64,
+            6,
+            SubbandOrientation::Ll,
+            false,
+            &oversized_payload,
+            10,
+            &mut padded_fallback,
+            word_scratch,
+            &limits,
+        );
+        assert_eq!(padded_fallback.flags.capacity(), 0);
+        assert_eq!(padded_fallback.mag.capacity(), 0);
+        assert!(padded_fallback.padded.capacity() > INLINE_PADDED_CAP);
+        let _ = word_scratch;
     }
 }

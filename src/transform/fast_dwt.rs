@@ -4,6 +4,8 @@ use vstd::prelude::*;
 pub(crate) const MAX_5_3_1D_INPUT: i32 = 134_217_728;
 pub(crate) const MAX_9_7_1D_INPUT: i32 = 67_108_864;
 const STRIP_WIDTH: usize = 16;
+const INLINE_LINE_CAP: usize = 128;
+const INLINE_STRIP_CAP: usize = 128;
 
 const K_LOW: i32 = 80_621;
 const K_HIGH: i32 = 53_274;
@@ -28,6 +30,10 @@ verus! {
 }
 
 pub(crate) struct FastDwtScratch {
+    l_inline: [i32; INLINE_LINE_CAP],
+    h_inline: [i32; INLINE_LINE_CAP],
+    strip_l_inline: [[i32; STRIP_WIDTH]; INLINE_STRIP_CAP],
+    strip_h_inline: [[i32; STRIP_WIDTH]; INLINE_STRIP_CAP],
     l_buf: Vec<i32>,
     h_buf: Vec<i32>,
     strip_l: Vec<[i32; STRIP_WIDTH]>,
@@ -37,6 +43,10 @@ pub(crate) struct FastDwtScratch {
 impl FastDwtScratch {
     pub(crate) fn new() -> Self {
         Self {
+            l_inline: [0_i32; INLINE_LINE_CAP],
+            h_inline: [0_i32; INLINE_LINE_CAP],
+            strip_l_inline: [[0_i32; STRIP_WIDTH]; INLINE_STRIP_CAP],
+            strip_h_inline: [[0_i32; STRIP_WIDTH]; INLINE_STRIP_CAP],
             l_buf: Vec::new(),
             h_buf: Vec::new(),
             strip_l: Vec::new(),
@@ -4989,6 +4999,7 @@ proof fn dwt_zero_detail_5_3_post_proof(
         lw + hw == out_w && lh + hh == out_h,
         lw == crate::specs::part1_low_count(out_w as u32, low_pass_first_x) as nat,
         (out_h as nat) * (stride as nat) <= old(plane).len(),
+        old(l_buf).len() == lw && old(h_buf).len() == hw,
         !ll_nz ==> crate::specs::fast_dwt_region_zero(old(plane)@, stride as nat, 0, 0, lw as nat, lh as nat),
         !hl_nz ==> crate::specs::fast_dwt_region_zero(old(plane)@, stride as nat, lw as nat, 0, hw as nat, lh as nat),
         !lh_nz ==> crate::specs::fast_dwt_region_zero(old(plane)@, stride as nat, 0, lh as nat, lw as nat, hh as nat),
@@ -5014,7 +5025,7 @@ proof fn dwt_zero_detail_5_3_post_proof(
             })
         ),
 ))]
-fn dwt_horizontal_rows_i32(
+fn dwt_horizontal_rows_with_bufs_i32(
     plane: &mut [i32],
     stride: usize,
     lw: usize,
@@ -5029,14 +5040,12 @@ fn dwt_horizontal_rows_i32(
     hl_nz: bool,
     lh_nz: bool,
     hh_nz: bool,
-    scratch: &mut FastDwtScratch,
+    l_buf: &mut [i32],
+    h_buf: &mut [i32],
 ) -> bool {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost orig = plane@;
-    }
-    if !ensure_i32_len(&mut scratch.l_buf, lw) || !ensure_i32_len(&mut scratch.h_buf, hw) {
-        return false;
     }
     let top_nz = ll_nz || hl_nz;
     let bot_nz = lh_nz || hh_nz;
@@ -5062,7 +5071,7 @@ fn dwt_horizontal_rows_i32(
             lw == crate::specs::part1_low_count(out_w as u32, low_pass_first_x) as nat,
             (out_h as nat) * (stride as nat) <= plane.len(),
             plane.len() == orig.len() && orig.len() == old(plane).len(),
-            scratch.l_buf.len() == lw && scratch.h_buf.len() == hw,
+            l_buf.len() == lw && h_buf.len() == hw,
             top_nz == (ll_nz || hl_nz) && bot_nz == (lh_nz || hh_nz),
             !ll_nz ==> crate::specs::fast_dwt_region_zero(orig, stride as nat, 0, 0, lw as nat, lh as nat),
             !hl_nz ==> crate::specs::fast_dwt_region_zero(orig, stride as nat, lw as nat, 0, hw as nat, lh as nat),
@@ -5124,8 +5133,8 @@ fn dwt_horizontal_rows_i32(
                 low_pass_first_x,
                 irreversible,
                 high_nz,
-                &mut scratch.l_buf,
-                &mut scratch.h_buf,
+                l_buf,
+                h_buf,
             ) {
                 return false;
             }
@@ -5252,10 +5261,106 @@ fn dwt_horizontal_rows_i32(
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(result =>
     requires
         stride > 0,
+        out_w > 0 && out_h > 0 && out_w <= stride,
+        out_w <= u32::MAX && out_h <= u32::MAX,
+        lw + hw == out_w && lh + hh == out_h,
+        lw == crate::specs::part1_low_count(out_w as u32, low_pass_first_x) as nat,
+        (out_h as nat) * (stride as nat) <= old(plane).len(),
+        !ll_nz ==> crate::specs::fast_dwt_region_zero(old(plane)@, stride as nat, 0, 0, lw as nat, lh as nat),
+        !hl_nz ==> crate::specs::fast_dwt_region_zero(old(plane)@, stride as nat, lw as nat, 0, hw as nat, lh as nat),
+        !lh_nz ==> crate::specs::fast_dwt_region_zero(old(plane)@, stride as nat, 0, lh as nat, lw as nat, hh as nat),
+        !hh_nz ==> crate::specs::fast_dwt_region_zero(old(plane)@, stride as nat, lw as nat, lh as nat, hw as nat, hh as nat),
+    ensures
+        final(plane).len() == old(plane).len(),
+        result ==> (
+            (forall|row: int, c: int|
+                0 <= row && 0 <= c < stride && (row * (stride as int) + c) < old(plane).len()
+                    && (row >= out_h || c >= out_w) ==>
+                    #[trigger] final(plane)[row * (stride as int) + c] == old(plane)[row * (stride as int) + c])
+            && (!lh_nz && !hh_nz ==>
+                crate::specs::fast_dwt_region_zero(final(plane)@, stride as nat, 0, lh as nat, out_w as nat, hh as nat))
+            && (forall|row: int| 0 <= row < out_h ==> {
+                crate::specs::part1_inverse_sequence(
+                    #[trigger] crate::specs::fast_dwt_i32_row(old(plane)@, stride as nat, 0, lw as nat, row),
+                    crate::specs::fast_dwt_i32_row(old(plane)@, stride as nat, lw as nat, hw as nat, row),
+                    low_pass_first_x,
+                    irreversible,
+                ) == Ok::<Seq<i64>, crate::DecodeError>(
+                    crate::specs::fast_dwt_i32_row(final(plane)@, stride as nat, 0, out_w as nat, row)
+                )
+            })
+        ),
+))]
+fn dwt_horizontal_rows_i32(
+    plane: &mut [i32],
+    stride: usize,
+    lw: usize,
+    hw: usize,
+    lh: usize,
+    hh: usize,
+    out_w: usize,
+    out_h: usize,
+    low_pass_first_x: bool,
+    irreversible: bool,
+    ll_nz: bool,
+    hl_nz: bool,
+    lh_nz: bool,
+    hh_nz: bool,
+    scratch: &mut FastDwtScratch,
+) -> bool {
+    if lw <= INLINE_LINE_CAP && hw <= INLINE_LINE_CAP {
+        dwt_horizontal_rows_with_bufs_i32(
+            plane,
+            stride,
+            lw,
+            hw,
+            lh,
+            hh,
+            out_w,
+            out_h,
+            low_pass_first_x,
+            irreversible,
+            ll_nz,
+            hl_nz,
+            lh_nz,
+            hh_nz,
+            &mut scratch.l_inline[..lw],
+            &mut scratch.h_inline[..hw],
+        )
+    } else {
+        if !ensure_i32_len(&mut scratch.l_buf, lw) || !ensure_i32_len(&mut scratch.h_buf, hw) {
+            return false;
+        }
+        dwt_horizontal_rows_with_bufs_i32(
+            plane,
+            stride,
+            lw,
+            hw,
+            lh,
+            hh,
+            out_w,
+            out_h,
+            low_pass_first_x,
+            irreversible,
+            ll_nz,
+            hl_nz,
+            lh_nz,
+            hh_nz,
+            &mut scratch.l_buf,
+            &mut scratch.h_buf,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(result =>
+    requires
+        stride > 0,
         out_w > 0 && out_h >= 2 && out_w <= stride && out_h <= u32::MAX,
         lh + hh == out_h,
         lh == crate::specs::part1_low_count(out_h as u32, low_pass_first_y) as nat,
         (out_h as nat) * (stride as nat) <= old(plane).len(),
+        old(strip_l).len() == lh && old(strip_h).len() == hh,
         !high_nz ==> crate::specs::fast_dwt_region_zero(old(plane)@, stride as nat, 0, lh as nat, out_w as nat, hh as nat),
     ensures
         final(plane).len() == old(plane).len(),
@@ -5276,24 +5381,22 @@ fn dwt_horizontal_rows_i32(
             })
         ),
 ))]
-fn dwt_vertical_strips_i32(
+fn dwt_vertical_strips_with_bufs_i32(
     plane: &mut [i32],
     stride: usize,
     out_w: usize,
     #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] out_h: usize,
-    lh: usize,
-    hh: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] lh: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] hh: usize,
     low_pass_first_y: bool,
     irreversible: bool,
     high_nz: bool,
-    scratch: &mut FastDwtScratch,
+    strip_l: &mut [[i32; STRIP_WIDTH]],
+    strip_h: &mut [[i32; STRIP_WIDTH]],
 ) -> bool {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost after_h = plane@;
-    }
-    if !ensure_strip_len(&mut scratch.strip_l, lh) || !ensure_strip_len(&mut scratch.strip_h, hh) {
-        return false;
     }
     let mut x0 = 0_usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -5304,7 +5407,7 @@ fn dwt_vertical_strips_i32(
             lh == crate::specs::part1_low_count(out_h as u32, low_pass_first_y) as nat,
             (out_h as nat) * (stride as nat) <= plane.len(),
             plane.len() == after_h.len() && after_h.len() == old(plane).len(),
-            scratch.strip_l.len() == lh && scratch.strip_h.len() == hh,
+            strip_l.len() == lh && strip_h.len() == hh,
             !high_nz ==> crate::specs::fast_dwt_region_zero(after_h, stride as nat, 0, lh as nat, out_w as nat, hh as nat),
             forall|r: int, c: int|
                 0 <= r && 0 <= c < stride && (r * (stride as int) + c) < plane.len()
@@ -5350,8 +5453,8 @@ fn dwt_vertical_strips_i32(
             low_pass_first_y,
             irreversible,
             high_nz,
-            &mut scratch.strip_l,
-            &mut scratch.strip_h,
+            strip_l,
+            strip_h,
         ) {
             return false;
         }
@@ -5401,6 +5504,82 @@ fn dwt_vertical_strips_i32(
         x0 += sw;
     }
     true
+}
+
+#[allow(clippy::too_many_arguments)]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(result =>
+    requires
+        stride > 0,
+        out_w > 0 && out_h >= 2 && out_w <= stride && out_h <= u32::MAX,
+        lh + hh == out_h,
+        lh == crate::specs::part1_low_count(out_h as u32, low_pass_first_y) as nat,
+        (out_h as nat) * (stride as nat) <= old(plane).len(),
+        !high_nz ==> crate::specs::fast_dwt_region_zero(old(plane)@, stride as nat, 0, lh as nat, out_w as nat, hh as nat),
+    ensures
+        final(plane).len() == old(plane).len(),
+        result ==> (
+            (forall|r: int, c: int|
+                0 <= r && 0 <= c < stride && (r * (stride as int) + c) < old(plane).len()
+                    && (r >= out_h || c >= out_w) ==>
+                    #[trigger] final(plane)[r * (stride as int) + c] == old(plane)[r * (stride as int) + c])
+            && (forall|x: int| 0 <= x < out_w ==> {
+                crate::specs::part1_inverse_sequence(
+                    #[trigger] crate::specs::fast_dwt_i32_col(old(plane)@, stride as nat, 0, lh as nat, x),
+                    crate::specs::fast_dwt_i32_col(old(plane)@, stride as nat, lh as nat, hh as nat, x),
+                    low_pass_first_y,
+                    irreversible,
+                ) == Ok::<Seq<i64>, crate::DecodeError>(
+                    crate::specs::fast_dwt_i32_col(final(plane)@, stride as nat, 0, out_h as nat, x)
+                )
+            })
+        ),
+))]
+fn dwt_vertical_strips_i32(
+    plane: &mut [i32],
+    stride: usize,
+    out_w: usize,
+    out_h: usize,
+    lh: usize,
+    hh: usize,
+    low_pass_first_y: bool,
+    irreversible: bool,
+    high_nz: bool,
+    scratch: &mut FastDwtScratch,
+) -> bool {
+    if lh <= INLINE_STRIP_CAP && hh <= INLINE_STRIP_CAP {
+        dwt_vertical_strips_with_bufs_i32(
+            plane,
+            stride,
+            out_w,
+            out_h,
+            lh,
+            hh,
+            low_pass_first_y,
+            irreversible,
+            high_nz,
+            &mut scratch.strip_l_inline[..lh],
+            &mut scratch.strip_h_inline[..hh],
+        )
+    } else {
+        if !ensure_strip_len(&mut scratch.strip_l, lh)
+            || !ensure_strip_len(&mut scratch.strip_h, hh)
+        {
+            return false;
+        }
+        dwt_vertical_strips_with_bufs_i32(
+            plane,
+            stride,
+            out_w,
+            out_h,
+            lh,
+            hh,
+            low_pass_first_y,
+            irreversible,
+            high_nz,
+            &mut scratch.strip_l,
+            &mut scratch.strip_h,
+        )
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -6200,7 +6379,7 @@ mod tests {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn verify_level_bit_exact(
+    fn verify_level_bit_exact_with_scratch(
         out_w: usize,
         out_h: usize,
         stride: usize,
@@ -6212,6 +6391,7 @@ mod tests {
         lh_nz: bool,
         hh_nz: bool,
         scale: i32,
+        scratch: &mut FastDwtScratch,
     ) {
         let lw = low_count(out_w, low_pass_first_x);
         let lh = low_count(out_h, low_pass_first_y);
@@ -6280,7 +6460,6 @@ mod tests {
             inverse_level_9_7(level, &limits).unwrap()
         };
 
-        let mut scratch = FastDwtScratch::new();
         assert!(inverse_level_in_place_i32(
             &mut plane,
             stride,
@@ -6296,7 +6475,7 @@ mod tests {
             lh_nz,
             hh_nz,
             limits.maximum_decoded_bytes(),
-            &mut scratch,
+            scratch,
         ));
 
         for r in 0..total_h {
@@ -6316,6 +6495,37 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn verify_level_bit_exact(
+        out_w: usize,
+        out_h: usize,
+        stride: usize,
+        low_pass_first_x: bool,
+        low_pass_first_y: bool,
+        reversible: bool,
+        ll_nz: bool,
+        hl_nz: bool,
+        lh_nz: bool,
+        hh_nz: bool,
+        scale: i32,
+    ) {
+        let mut scratch = FastDwtScratch::new();
+        verify_level_bit_exact_with_scratch(
+            out_w,
+            out_h,
+            stride,
+            low_pass_first_x,
+            low_pass_first_y,
+            reversible,
+            ll_nz,
+            hl_nz,
+            lh_nz,
+            hh_nz,
+            scale,
+            &mut scratch,
+        );
     }
 
     #[test]
@@ -6501,5 +6711,187 @@ mod tests {
                 &mut scratch,
             ));
         }
+    }
+
+    #[test]
+    fn fast_dwt_scratch_inline_zero_heap_and_heap_fallback_bit_exact() {
+        assert!(std::mem::size_of::<FastDwtScratch>() <= 20_480);
+
+        // 1. All <= 256x256 levels (including exact 255/256 inline boundary, both 5/3 and 9/7,
+        // both low-pass parities) perform zero heap allocations across all four scratch Vecs.
+        let mut inline_scratch = FastDwtScratch::new();
+        for &(w, h) in &[(64, 64), (128, 256), (255, 255), (256, 256)] {
+            for &(lpx, lpy) in &[(true, true), (false, false)] {
+                verify_level_bit_exact_with_scratch(
+                    w,
+                    h,
+                    w + 3,
+                    lpx,
+                    lpy,
+                    true,
+                    true,
+                    true,
+                    true,
+                    true,
+                    17,
+                    &mut inline_scratch,
+                );
+                verify_level_bit_exact_with_scratch(
+                    w,
+                    h,
+                    w + 5,
+                    lpx,
+                    lpy,
+                    false,
+                    true,
+                    true,
+                    true,
+                    true,
+                    65_536,
+                    &mut inline_scratch,
+                );
+            }
+            assert_eq!(
+                inline_scratch.l_buf.capacity(),
+                0,
+                "unexpected l_buf heap alloc for {w}x{h}"
+            );
+            assert_eq!(
+                inline_scratch.h_buf.capacity(),
+                0,
+                "unexpected h_buf heap alloc for {w}x{h}"
+            );
+            assert_eq!(
+                inline_scratch.strip_l.capacity(),
+                0,
+                "unexpected strip_l heap alloc for {w}x{h}"
+            );
+            assert_eq!(
+                inline_scratch.strip_h.capacity(),
+                0,
+                "unexpected strip_h heap alloc for {w}x{h}"
+            );
+        }
+
+        // 2. Width > 256 (lw = 129 > 128) with height <= 256 allocates only horizontal Vecs.
+        let mut h_fallback = FastDwtScratch::new();
+        verify_level_bit_exact_with_scratch(
+            257,
+            256,
+            260,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            13,
+            &mut h_fallback,
+        );
+        verify_level_bit_exact_with_scratch(
+            257,
+            256,
+            260,
+            false,
+            false,
+            false,
+            true,
+            true,
+            true,
+            true,
+            65_536,
+            &mut h_fallback,
+        );
+        assert!(h_fallback.l_buf.capacity() >= 129);
+        assert!(h_fallback.h_buf.capacity() >= 129);
+        assert_eq!(h_fallback.strip_l.capacity(), 0);
+        assert_eq!(h_fallback.strip_h.capacity(), 0);
+
+        // 3. Height > 256 (lh = 129 > 128) with width <= 256 allocates only vertical strip Vecs.
+        let mut v_fallback = FastDwtScratch::new();
+        verify_level_bit_exact_with_scratch(
+            256,
+            257,
+            260,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            13,
+            &mut v_fallback,
+        );
+        verify_level_bit_exact_with_scratch(
+            256,
+            257,
+            260,
+            false,
+            false,
+            false,
+            true,
+            true,
+            true,
+            true,
+            65_536,
+            &mut v_fallback,
+        );
+        assert_eq!(v_fallback.l_buf.capacity(), 0);
+        assert_eq!(v_fallback.h_buf.capacity(), 0);
+        assert!(v_fallback.strip_l.capacity() >= 129);
+        assert!(v_fallback.strip_h.capacity() >= 129);
+
+        // 4. Both > 256 allocates both pairs, and reusing the same scratch back on <= 256 stays bit-exact.
+        let mut full_fallback = FastDwtScratch::new();
+        for &(w, h) in &[(257, 257), (300, 280)] {
+            verify_level_bit_exact_with_scratch(
+                w,
+                h,
+                w + 4,
+                true,
+                false,
+                true,
+                true,
+                true,
+                true,
+                true,
+                19,
+                &mut full_fallback,
+            );
+            verify_level_bit_exact_with_scratch(
+                w,
+                h,
+                w + 4,
+                false,
+                true,
+                false,
+                true,
+                true,
+                true,
+                true,
+                65_536,
+                &mut full_fallback,
+            );
+        }
+        assert!(full_fallback.l_buf.capacity() >= 150);
+        assert!(full_fallback.h_buf.capacity() >= 150);
+        assert!(full_fallback.strip_l.capacity() >= 140);
+        assert!(full_fallback.strip_h.capacity() >= 140);
+        verify_level_bit_exact_with_scratch(
+            256,
+            256,
+            260,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            11,
+            &mut full_fallback,
+        );
     }
 }
