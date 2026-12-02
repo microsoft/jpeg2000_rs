@@ -8,16 +8,17 @@ production implementation.
 The Cargo package is `jpeg2000-decoder`; Rust code imports it as
 `jpeg2000_decoder`. The repository is
 [`microsoft/jpeg2000_rs`](https://github.com/microsoft/jpeg2000_rs).
-This `main` branch is the **pre-release `0.3.0` line**, validated for
-bit-exact functional parity and competitive single-threaded performance
-against OpenJPEG2 across legacy Part 1, multi-layer, reduced-resolution,
-palette, lenient PDF, and HTJ2K workloads. Earlier maintenance
+This `release/0.3` branch is the **0.3 release line**, validated for bit-exact
+functional parity and single-threaded performance against OpenJPEG2 across
+legacy Part 1, multi-layer, reduced-resolution, palette, lenient PDF, and HTJ2K
+workloads. Earlier maintenance
 [version 0.1.1](https://crates.io/crates/jpeg2000-decoder/0.1.1) and the
-`release/0.2` branch are maintained separately (the PDF recovery, compact
-`i32` output, centered-output, deadline, MQ, and buffered incremental APIs are
-not part of `0.1.1`). Registry publication remains disabled here (`publish =
-false`); every release requires separate exact-candidate authorization and
-qualification.
+[0.2 release line](https://crates.io/crates/jpeg2000-decoder/0.2.3) are
+maintained separately (the PDF recovery, compact `i32` output, centered-output,
+deadline, MQ, and buffered incremental APIs are not part of `0.1.1`). The
+decoder manifest on this release branch permits only crates.io publication
+(`publish = ["crates-io"]`); `main` remains unpublished (`publish = false`) and
+each release uses the [controlled publication workflow](RELEASING.md).
 
 The library decodes raw codestreams and JP2/JPH containers, provides explicit
 JPX codestream and frame selection, and supports bounded JPIP databin
@@ -57,7 +58,8 @@ code. The optional `verus` feature enables the pinned verification library;
 it does not install or run the verifier. That feature is outside the runtime
 minimum-version guarantee and uses its own toolchain.
 See the [Cargo-Verus instructions](PROOFS.md#reproduce-verification).
-Package publication from `main` remains disabled until release authorization.
+Package publication from `main` remains disabled; this release line uses the
+[controlled publication workflow](RELEASING.md).
 
 ## Workspace adapters
 
