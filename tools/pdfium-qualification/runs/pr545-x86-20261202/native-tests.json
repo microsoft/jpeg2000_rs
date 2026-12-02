@@ -1,0 +1,79 @@
+{
+  "total": 46,
+  "consumers": {
+    "BaseShim": {
+      "tests": 17,
+      "failures": 0,
+      "binary_sha256": "48c3633f41acc258f930e8ab0b0f1dbdc463aa784be23bb46c1d6fcef25b4f68",
+      "cases": [
+        "JpxDecoderTest.DecodesRgbIntoPitchedBgrRows",
+        "JpxDecoderTest.RejectsEmptyAndShortInput",
+        "JpxDecoderTest.RejectsTruncatedImageData",
+        "fxcodec.DecodeDataNullDecodeData",
+        "fxcodec.DecodeDataNullStream",
+        "fxcodec.DecodeDataZeroSize",
+        "fxcodec.DecodeDataReadInBounds",
+        "fxcodec.DecodeDataReadBeyondBounds",
+        "fxcodec.DecodeDataSkip",
+        "fxcodec.DecodeDataSeek",
+        "fxcodec.YUV420ToRGB",
+        "fxcodec.YUV422ToRGB",
+        "fxcodec.YUV444ToRGB",
+        "fxcodec.ColorSyccToRGB",
+        "SamplingLayouts/JpxSyccDecoderTest.ConvertsToFullSizeRgb/0",
+        "SamplingLayouts/JpxSyccDecoderTest.ConvertsToFullSizeRgb/1",
+        "SamplingLayouts/JpxSyccDecoderTest.ConvertsToFullSizeRgb/2"
+      ]
+    },
+    "BaseFfi": {
+      "tests": 6,
+      "failures": 0,
+      "binary_sha256": "f5d46be45ad4692a6a9eb0a1e9411d2e6195ee51f86ff20c4887e3bd223a16cf",
+      "cases": [
+        "JpxDecoderTest.DecodesRgbIntoPitchedBgrRows",
+        "JpxDecoderTest.RejectsEmptyAndShortInput",
+        "JpxDecoderTest.RejectsTruncatedImageData",
+        "SamplingLayouts/JpxSyccDecoderTest.ConvertsToFullSizeRgb/0",
+        "SamplingLayouts/JpxSyccDecoderTest.ConvertsToFullSizeRgb/1",
+        "SamplingLayouts/JpxSyccDecoderTest.ConvertsToFullSizeRgb/2"
+      ]
+    },
+    "PR545Shim": {
+      "tests": 17,
+      "failures": 0,
+      "binary_sha256": "4b59db63ab870bc293d794e09793698376a6936c0aba16dfb4571f69bd131efe",
+      "cases": [
+        "JpxDecoderTest.DecodesRgbIntoPitchedBgrRows",
+        "JpxDecoderTest.RejectsEmptyAndShortInput",
+        "JpxDecoderTest.RejectsTruncatedImageData",
+        "fxcodec.DecodeDataNullDecodeData",
+        "fxcodec.DecodeDataNullStream",
+        "fxcodec.DecodeDataZeroSize",
+        "fxcodec.DecodeDataReadInBounds",
+        "fxcodec.DecodeDataReadBeyondBounds",
+        "fxcodec.DecodeDataSkip",
+        "fxcodec.DecodeDataSeek",
+        "fxcodec.YUV420ToRGB",
+        "fxcodec.YUV422ToRGB",
+        "fxcodec.YUV444ToRGB",
+        "fxcodec.ColorSyccToRGB",
+        "SamplingLayouts/JpxSyccDecoderTest.ConvertsToFullSizeRgb/0",
+        "SamplingLayouts/JpxSyccDecoderTest.ConvertsToFullSizeRgb/1",
+        "SamplingLayouts/JpxSyccDecoderTest.ConvertsToFullSizeRgb/2"
+      ]
+    },
+    "PR545Ffi": {
+      "tests": 6,
+      "failures": 0,
+      "binary_sha256": "a6cb55e7f2fcc7ca9043a4f522f272eaff8123d1fbf6800ba46d5906e9e0bfb5",
+      "cases": [
+        "JpxDecoderTest.DecodesRgbIntoPitchedBgrRows",
+        "JpxDecoderTest.RejectsEmptyAndShortInput",
+        "JpxDecoderTest.RejectsTruncatedImageData",
+        "SamplingLayouts/JpxSyccDecoderTest.ConvertsToFullSizeRgb/0",
+        "SamplingLayouts/JpxSyccDecoderTest.ConvertsToFullSizeRgb/1",
+        "SamplingLayouts/JpxSyccDecoderTest.ConvertsToFullSizeRgb/2"
+      ]
+    }
+  }
+}

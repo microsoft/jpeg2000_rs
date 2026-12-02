@@ -1,0 +1,13 @@
+{
+  "result": "PASS",
+  "image_requests": 310,
+  "pdfs": 41,
+  "exact_configurations": 2521,
+  "portable_cohort_sha256": "b69ec989c2741b39f751c672241581b17bb1504d20340728e1ed15318c109987",
+  "images_verified": 310,
+  "pdfs_verified": 41,
+  "total_inputs_verified": 351,
+  "consumer_sha256": "2b5178b4f15f8d4abc8caa51f9bdfb200895d023bb109f51031ca70290aee0ca",
+  "harness_commit": "90dd9f013c35739a7d67de869180b62a08bcea23",
+  "harness_tree": "d1d1faba3cb0e6b11cdbc49e8ee602c6799ffd50"
+}

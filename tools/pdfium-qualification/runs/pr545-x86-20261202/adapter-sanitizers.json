@@ -1,0 +1,20 @@
+{
+  "Base": {
+    "result": "PASS",
+    "output": "28 OpenJPEG adapter regression cases passed\n",
+    "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=1",
+    "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1",
+    "rust_toolchain": "1.88.0",
+    "separate_from_timed_binaries": true,
+    "scope": "C shim ASan/UBSan; process-wide LSan; Rust library not ASan-instrumented"
+  },
+  "PR545": {
+    "result": "PASS",
+    "output": "28 OpenJPEG adapter regression cases passed\n",
+    "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=1",
+    "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1",
+    "rust_toolchain": "1.88.0",
+    "separate_from_timed_binaries": true,
+    "scope": "C shim ASan/UBSan; process-wide LSan; Rust library not ASan-instrumented"
+  }
+}
