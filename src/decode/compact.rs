@@ -22,7 +22,8 @@ use super::selection::validate_selection;
 #[cfg(verus_keep_ghost)]
 use super::tile_part_index::optional_index_matches;
 use super::tile_part_index::{
-    collect_tile_parts_with_index, prepare_tile_part_index, tile_index_slots,
+    collect_tile_parts_with_index, collect_tile_parts_with_index_into, prepare_tile_part_index,
+    tile_index_slots,
 };
 use super::{codestream, jp2, registered_ceil_div_u32};
 use crate::codestream::{CodestreamLayout, ComponentInfo, ImageSize};
@@ -2713,7 +2714,7 @@ fn finalize_prepared_tile_to_i32(
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec())]
-fn recycle_tile_planes(tile_scratch: &mut CompactTileScratch, mut planes: Vec<MallatPlaneI32>) {
+fn recycle_tile_planes(tile_scratch: &mut CompactTileScratch<'_>, mut planes: Vec<MallatPlaneI32>) {
     let n = planes.len();
     let mut i = 0_usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -2771,13 +2772,13 @@ type CompactTileOutput = (Vec<MallatPlaneI32>, (u64, u64, u64), u64);
         },
     },
 ))]
-fn try_decode_one_tile_compact(
+fn try_decode_one_tile_compact<'data>(
     size: &ImageSize,
     tile_index: u16,
-    tile_parts: &[codestream::TilePartPayload<'_>],
+    tile_parts: &[codestream::TilePartPayload<'data>],
     profile: &codestream::CodestreamProfile,
     discard_levels: u8,
-    tile_scratch: &mut CompactTileScratch,
+    tile_scratch: &mut CompactTileScratch<'data>,
     limits: &ResourceLimits,
     counters: (u64, u64, u64),
     mct_work: u64,
@@ -4477,8 +4478,8 @@ spec fn multi_tile_comp_state_ok(
         },
     },
 ))]
-fn try_decode_multi_tile_compact(
-    layout: &CodestreamLayout<'_>,
+fn try_decode_multi_tile_compact<'data>(
+    layout: &CodestreamLayout<'data>,
     selection: &super::ValidatedSelection,
     header: (u32, u32, u32, u32, u32),
     comp_plans: &[CompactComponentPlan],
@@ -4580,6 +4581,7 @@ fn try_decode_multi_tile_compact(
         ci += 1;
     }
 
+    let mut tile_parts_buf: Vec<codestream::TilePartPayload<'data>> = Vec::new();
     let mut tile_scratch = CompactTileScratch::new();
     let mut counters = (0_u64, 0_u64, 0_u64);
     let mut mct_work = 0_u64;
@@ -4672,8 +4674,13 @@ fn try_decode_multi_tile_compact(
     ))]
     while selected_tile < selection.tiles.len() {
         let tile_index = selection.tiles[selected_tile];
-        let tile_parts =
-            collect_tile_parts_with_index(&layout.tile_parts, tile_index, index).ok()?;
+        collect_tile_parts_with_index_into(
+            &layout.tile_parts,
+            tile_index,
+            index,
+            &mut tile_parts_buf,
+        )
+        .ok()?;
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|ci: int| 0 <= ci < size.components implies {
@@ -4690,7 +4697,7 @@ fn try_decode_multi_tile_compact(
         let (final_planes, next_counters, next_work) = try_decode_one_tile_compact(
             size,
             tile_index,
-            &tile_parts,
+            &tile_parts_buf,
             &layout.info.profile,
             selection.discard_levels,
             &mut tile_scratch,
@@ -4704,7 +4711,7 @@ fn try_decode_multi_tile_compact(
             let ghost tile_res = crate::specs::part2_decode_tile_parts_owned(
                 size,
                 tile_index,
-                codestream::tile_parts_owned_view(tile_parts@),
+                codestream::tile_parts_owned_view(tile_parts_buf@),
                 codestream::codestream_profile_capabilities(&layout.info.profile),
                 Some(selection.discard_levels),
                 limits,
@@ -4721,7 +4728,7 @@ fn try_decode_multi_tile_compact(
             lemma_decode_tile_prepend_and_trailer(
                 size,
                 tile_index,
-                codestream::tile_parts_owned_view(tile_parts@),
+                codestream::tile_parts_owned_view(tile_parts_buf@),
                 codestream::codestream_profile_capabilities(&layout.info.profile),
                 selection.discard_levels,
                 limits,
@@ -6462,21 +6469,135 @@ mod tests {
                     .expect("tiled RGB stream must use compact path");
                 assert_compact_matches_typed(compact, &wide);
 
-                // Verify backing Vec<i32> plane buffers are reused without reallocation across tiles.
+                // Verify backing Vec<i32> plane buffers, tile_parts_buf, plan_precincts,
+                // plan_blocks, and contributions_buf are reused without reallocation across tiles.
                 let layout = codestream::parse_layout(&stream, limits).unwrap();
                 let size = &layout.info.image_size;
-                let mut tile_scratch = CompactTileScratch::new();
-                let mut first_ptrs: [Option<*const i32>; 3] = [None; 3];
-                let mut first_caps = [0_usize; 3];
-                for tile_idx in 0_u16..4 {
-                    let tile_parts =
-                        collect_tile_parts_with_index(&layout.tile_parts, tile_idx, &None).unwrap();
-                    let meta = prepare_tile_decode_metadata(&tile_parts, size.components, Some(0))
+                let slots = tile_index_slots(size);
+                let index = prepare_tile_part_index(&layout.tile_parts, slots, 4).unwrap();
+                assert!(index.is_some());
+                for use_index in [true, false] {
+                    let active_index = if use_index { &index } else { &None };
+                    let mut tile_parts_buf = Vec::new();
+                    let mut tile_scratch = CompactTileScratch::new();
+                    let mut first_ptrs: [Option<*const i32>; 3] = [None; 3];
+                    let mut first_caps = [0_usize; 3];
+                    let mut tile_parts_ptr = None;
+                    let mut tile_parts_cap = 0_usize;
+                    let mut precincts_ptr = None;
+                    let mut precincts_cap = 0_usize;
+                    let mut blocks_ptr = None;
+                    let mut blocks_cap = 0_usize;
+                    let mut contrib_ptr = None;
+                    let mut contrib_cap = 0_usize;
+                    for tile_idx in 0_u16..4 {
+                        collect_tile_parts_with_index_into(
+                            &layout.tile_parts,
+                            tile_idx,
+                            active_index,
+                            &mut tile_parts_buf,
+                        )
                         .unwrap();
-                    let decoded = try_decode_tile_i32_into(
+                        let meta =
+                            prepare_tile_decode_metadata(&tile_parts_buf, size.components, Some(0))
+                                .unwrap();
+                        let decoded = try_decode_tile_i32_into(
+                            size,
+                            tile_idx,
+                            &tile_parts_buf,
+                            &layout.info.profile,
+                            Some(0),
+                            &meta,
+                            &mut tile_scratch,
+                            limits,
+                            (0, 0, 0),
+                        )
+                        .unwrap_or_else(|| {
+                            panic!("try_decode_tile_i32_into returned None for reversible={reversible} s_byte={s_byte:#x} tile={tile_idx}")
+                        });
+                        if tile_idx == 0 {
+                            tile_parts_ptr = Some(tile_parts_buf.as_ptr());
+                            tile_parts_cap = tile_parts_buf.capacity();
+                            assert!(tile_parts_cap >= 1);
+                            precincts_ptr = Some(tile_scratch.plan_precincts.as_ptr());
+                            precincts_cap = tile_scratch.plan_precincts.capacity();
+                            assert!(precincts_cap >= 1);
+                            blocks_ptr = Some(tile_scratch.plan_blocks.as_ptr());
+                            blocks_cap = tile_scratch.plan_blocks.capacity();
+                            assert!(blocks_cap >= 1);
+                            contrib_ptr = Some(tile_scratch.contributions_buf.as_ptr());
+                            contrib_cap = tile_scratch.contributions_buf.capacity();
+                            assert!(contrib_cap >= 1);
+                        } else {
+                            assert_eq!(Some(tile_parts_buf.as_ptr()), tile_parts_ptr);
+                            assert_eq!(tile_parts_buf.capacity(), tile_parts_cap);
+                            assert_eq!(Some(tile_scratch.plan_precincts.as_ptr()), precincts_ptr);
+                            assert_eq!(tile_scratch.plan_precincts.capacity(), precincts_cap);
+                            assert_eq!(Some(tile_scratch.plan_blocks.as_ptr()), blocks_ptr);
+                            assert_eq!(tile_scratch.plan_blocks.capacity(), blocks_cap);
+                            assert_eq!(Some(tile_scratch.contributions_buf.as_ptr()), contrib_ptr);
+                            assert_eq!(tile_scratch.contributions_buf.capacity(), contrib_cap);
+                        }
+                        let mut planes = decoded.planes;
+                        assert!(finalize_tile_planes_in_place(
+                            &mut planes,
+                            size,
+                            decoded.standard
+                        ));
+                        assert_eq!(planes.len(), 3);
+                        for c in 0..3 {
+                            if tile_idx == 0 {
+                                first_ptrs[c] = Some(planes[c].samples.as_ptr());
+                                first_caps[c] = planes[c].samples.capacity();
+                                assert!(first_caps[c] >= 32 * 32);
+                            } else {
+                                assert_eq!(
+                                    Some(planes[c].samples.as_ptr()),
+                                    first_ptrs[c],
+                                    "ptr changed for reversible={reversible} s_byte={s_byte:#x} tile={tile_idx} comp={c} cap={} first_cap={}",
+                                    planes[c].samples.capacity(),
+                                    first_caps[c]
+                                );
+                                assert_eq!(planes[c].samples.capacity(), first_caps[c]);
+                            }
+                        }
+                        recycle_tile_planes(&mut tile_scratch, planes);
+                    }
+                    // Verify early None return after planning preserves scratch capacities for subsequent tiles.
+                    collect_tile_parts_with_index_into(
+                        &layout.tile_parts,
+                        0,
+                        active_index,
+                        &mut tile_parts_buf,
+                    )
+                    .unwrap();
+                    let meta =
+                        prepare_tile_decode_metadata(&tile_parts_buf, size.components, Some(0))
+                            .unwrap();
+                    assert!(
+                        try_decode_tile_i32_into(
+                            size,
+                            0,
+                            &tile_parts_buf,
+                            &layout.info.profile,
+                            Some(0),
+                            &meta,
+                            &mut tile_scratch,
+                            limits,
+                            (limits.maximum_packets(), 0, 0),
+                        )
+                        .is_none()
+                    );
+                    assert_eq!(Some(tile_scratch.plan_precincts.as_ptr()), precincts_ptr);
+                    assert_eq!(tile_scratch.plan_precincts.capacity(), precincts_cap);
+                    assert_eq!(Some(tile_scratch.plan_blocks.as_ptr()), blocks_ptr);
+                    assert_eq!(tile_scratch.plan_blocks.capacity(), blocks_cap);
+                    assert_eq!(Some(tile_scratch.contributions_buf.as_ptr()), contrib_ptr);
+                    assert_eq!(tile_scratch.contributions_buf.capacity(), contrib_cap);
+                    let recovered = try_decode_tile_i32_into(
                         size,
-                        tile_idx,
-                        &tile_parts,
+                        0,
+                        &tile_parts_buf,
                         &layout.info.profile,
                         Some(0),
                         &meta,
@@ -6484,33 +6605,14 @@ mod tests {
                         limits,
                         (0, 0, 0),
                     )
-                    .unwrap_or_else(|| {
-                        panic!("try_decode_tile_i32_into returned None for reversible={reversible} s_byte={s_byte:#x} tile={tile_idx}")
-                    });
-                    let mut planes = decoded.planes;
-                    assert!(finalize_tile_planes_in_place(
-                        &mut planes,
-                        size,
-                        decoded.standard
-                    ));
-                    assert_eq!(planes.len(), 3);
-                    for c in 0..3 {
-                        if tile_idx == 0 {
-                            first_ptrs[c] = Some(planes[c].samples.as_ptr());
-                            first_caps[c] = planes[c].samples.capacity();
-                            assert!(first_caps[c] >= 32 * 32);
-                        } else {
-                            assert_eq!(
-                                Some(planes[c].samples.as_ptr()),
-                                first_ptrs[c],
-                                "ptr changed for reversible={reversible} s_byte={s_byte:#x} tile={tile_idx} comp={c} cap={} first_cap={}",
-                                planes[c].samples.capacity(),
-                                first_caps[c]
-                            );
-                            assert_eq!(planes[c].samples.capacity(), first_caps[c]);
-                        }
-                    }
-                    recycle_tile_planes(&mut tile_scratch, planes);
+                    .expect("subsequent decode after early None must succeed");
+                    assert_eq!(Some(tile_scratch.plan_precincts.as_ptr()), precincts_ptr);
+                    assert_eq!(tile_scratch.plan_precincts.capacity(), precincts_cap);
+                    assert_eq!(Some(tile_scratch.plan_blocks.as_ptr()), blocks_ptr);
+                    assert_eq!(tile_scratch.plan_blocks.capacity(), blocks_cap);
+                    assert_eq!(Some(tile_scratch.contributions_buf.as_ptr()), contrib_ptr);
+                    assert_eq!(tile_scratch.contributions_buf.capacity(), contrib_cap);
+                    recycle_tile_planes(&mut tile_scratch, recovered.planes);
                 }
             }
         }
