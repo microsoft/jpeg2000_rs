@@ -3656,6 +3656,476 @@ proof fn fast_magref_preserves_vis_state(
 
 } // verus!
 
+/// Interrupted run-mode prefix for Pass-0 non-causal Cleanup: decodes `r0` and sign+mark.
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verifier::rlimit(20))]
+#[cfg_attr(verus_keep_ghost, verus_spec(r0 =>
+    requires
+        old(mq).mq_ok(),
+        crate::specs::fast_flags_match_plane(w, h, old(flags)@, old(mag)@, old(mq).ghost_plane@),
+        crate::specs::fast_vis_all_zero(w, h, old(flags)@),
+        fast_pass0_future_insig(w, h, old(mq).ghost_plane@, s as int, x as int, 0),
+        x < w && 4 * s + 4 <= h && fw == w + 2 && idx == (s + 1) * fw + (x + 1),
+        old(flags)@[idx as int] == 0u64,
+        old(mq).ghost_bp@.width == w as u16 && old(mq).ghost_bp@.height == h as u16,
+        old(mq).ghost_bp@.significant_before.len() == w * h
+            && old(mq).ghost_bp@.significance_visited.len() == w * h,
+        forall|i: int| 0 <= i < (w * h) as int ==> !old(mq).ghost_bp@.significance_visited[i],
+        old(mq).ghost_bp@.bitplane < 31u16,
+        oneplushalf == (((1u32 << (old(mq).ghost_bp@.bitplane as u32)) << 1u32) | (1u32 << (old(mq).ghost_bp@.bitplane as u32))),
+        old(mq).ov_mask == 0u32 ==> (
+            (old(mq).ghost_mq@.work_units as nat + 22nat) <= old(mq).ghost_mq@.maximum_work_units as nat
+            && (old(mq).ghost_mq@.work_units as nat + 22nat) < u64::MAX
+            && (old(mq).ghost_stats@.coding_symbols as nat + 3nat) <= u32::MAX
+            && (old(mq).ghost_stats@.newly_significant as nat + 1nat) <= u32::MAX
+        ),
+    ensures
+        r0 < 4,
+        final(mq).mq_ok(),
+        final(mq).padded@ == old(mq).padded@,
+        final(mq).ghost_mq@.input == old(mq).ghost_mq@.input,
+        final(mq).ghost_mq@.maximum_work_units == old(mq).ghost_mq@.maximum_work_units,
+        final(mq).ghost_bp@ == old(mq).ghost_bp@,
+        final(flags)@.len() == old(flags)@.len(),
+        final(mag)@.len() == old(mag)@.len(),
+        crate::specs::fast_flags_match_plane(w, h, final(flags)@, final(mag)@, final(mq).ghost_plane@),
+        crate::specs::fast_vis_all_zero(w, h, final(flags)@),
+        fast_pass0_future_insig(w, h, final(mq).ghost_plane@, s as int, x as int, (r0 + 1) as int),
+        old(mq).ov_mask != 0u32 ==> final(mq).ov_mask != 0u32,
+        final(mq).ov_mask == 0u32 ==> ({
+            let pre_frame = crate::specs::Part1LegacyFrame {
+                plane: old(mq).ghost_plane@,
+                state: old(mq).ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(old(mq).ghost_mq@),
+                statistics: old(mq).ghost_stats@,
+            };
+            let post_frame = crate::specs::Part1LegacyFrame {
+                plane: final(mq).ghost_plane@,
+                state: final(mq).ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(final(mq).ghost_mq@),
+                statistics: final(mq).ghost_stats@,
+            };
+            crate::specs::part1_legacy_cleanup_interrupt(pre_frame, x as u16, (4 * s) as u16, orientation, false)
+                == crate::specs::part1_legacy_cleanup_rows(post_frame, x as u16, (4 * s) as u16, (r0 + 1) as nat, 4, orientation, false)
+                && final(mq).ghost_stats@.coefficients_scanned == old(mq).ghost_stats@.coefficients_scanned
+                && final(mq).ghost_stats@.coding_symbols == (old(mq).ghost_stats@.coding_symbols + 3u32) as u32
+                && final(mq).ghost_stats@.newly_significant == (old(mq).ghost_stats@.newly_significant + 1u32) as u32
+                && final(mq).ghost_stats@.refined_coefficients == old(mq).ghost_stats@.refined_coefficients
+                && final(mq).ghost_stats@.run_mode_columns == old(mq).ghost_stats@.run_mode_columns
+                && final(mq).ghost_mq@.work_units <= old(mq).ghost_mq@.work_units + 22u64
+        }),
+))]
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn cleanup_first_run_prefix(
+    mq: &mut FastMq<'_>,
+    flags: &mut [u64],
+    mag: &mut [u32],
+    fw: usize,
+    idx: usize,
+    x: usize,
+    s: usize,
+    w: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] orientation: SubbandOrientation,
+    oneplushalf: u32,
+    #[cfg(verus_keep_ghost)] h: usize,
+) -> usize {
+    let y0 = 4 * s;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost frame_after_run = crate::specs::Part1LegacyFrame {
+            plane: mq.ghost_plane@,
+            state: mq.ghost_bp@,
+            symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+            statistics: mq.ghost_stats@,
+        };
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::fast_idx_bounds(w, h, x, s);
+    }
+    let hi = mq.decode_uniform();
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost mq_after_hi = mq.ghost_mq@;
+        let ghost ov_after_hi = mq.ov_mask;
+    }
+    let lo = mq.decode_uniform();
+    let r0 = (if hi { 2_usize } else { 0_usize }) + (if lo { 1_usize } else { 0_usize });
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost mid_ov = mq.ov_mask;
+        let ghost pre_sign_flags = flags@;
+        let ghost mq_after_lo = mq.ghost_mq@;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if mq.ov_mask == 0u32 {
+            mq.ghost_stats@ = Tier1PassStatistics {
+                coding_symbols: (mq.ghost_stats@.coding_symbols + 2u32) as u32,
+                ..mq.ghost_stats@
+            };
+        }
+        assert(fast_pass0_future_insig(w, h, mq.ghost_plane@, s as int, x as int, r0 as int));
+    }
+    decode_sign_and_mark_first_noncausal(
+        mq,
+        flags,
+        mag,
+        fw,
+        idx,
+        r0,
+        x,
+        y0 + r0,
+        w,
+        oneplushalf,
+        #[cfg(verus_keep_ghost)]
+        h,
+    );
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        fast_mark_preserves_vis_all_zero(w, h, pre_sign_flags, flags@);
+        if mq.ov_mask == 0u32 {
+            assert(mid_ov == 0u32 && ov_after_hi == 0u32);
+            let frame_after_sign = crate::specs::Part1LegacyFrame {
+                plane: mq.ghost_plane@,
+                state: mq.ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                statistics: mq.ghost_stats@,
+            };
+            fast_cleanup_interrupt_prefix(
+                frame_after_run, mq_after_hi, mq_after_lo, frame_after_sign,
+                x, s, orientation, false, hi, lo,
+            );
+        }
+    }
+    r0
+}
+
+/// Single-row helper for the interrupted run-mode tail in Pass-0 non-causal Cleanup.
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires
+        r < 4,
+        x < w && 4 * s + 4 <= h && fw == w + 2 && idx == (s + 1) * fw + (x + 1),
+        zero_lut@ == match orientation {
+            SubbandOrientation::Ll | SubbandOrientation::Lh => ZERO_NORMAL@,
+            SubbandOrientation::Hl => ZERO_HL@,
+            SubbandOrientation::Hh => ZERO_HH@,
+        },
+        old(mq).mq_ok(),
+        old(mq).ghost_bp@.width == w as u16 && old(mq).ghost_bp@.height == h as u16,
+        old(mq).ghost_bp@.significant_before.len() == w * h
+            && old(mq).ghost_bp@.significance_visited.len() == w * h,
+        forall|i: int| 0 <= i < (w * h) as int ==> !old(mq).ghost_bp@.significance_visited[i],
+        old(mq).ghost_bp@.bitplane < 31u16,
+        oneplushalf == (((1u32 << (old(mq).ghost_bp@.bitplane as u32)) << 1u32) | (1u32 << (old(mq).ghost_bp@.bitplane as u32))),
+        crate::specs::fast_flags_match_plane(w, h, old(flags)@, old(mag)@, old(mq).ghost_plane@),
+        crate::specs::fast_vis_all_zero(w, h, old(flags)@),
+        fast_pass0_future_insig(w, h, old(mq).ghost_plane@, s as int, x as int, r as int),
+        old(mq).ov_mask == 0u32 ==> (
+            (old(mq).ghost_mq@.work_units as nat + 32nat) <= old(mq).ghost_mq@.maximum_work_units as nat
+            && (old(mq).ghost_mq@.work_units as nat + 32nat) < u64::MAX
+            && (old(mq).ghost_stats@.coding_symbols as nat + 2nat) <= u32::MAX
+            && (old(mq).ghost_stats@.newly_significant as nat + 1nat) <= u32::MAX
+        ),
+    ensures
+        final(mq).mq_ok(),
+        final(mq).padded@ == old(mq).padded@,
+        final(mq).ghost_mq@.input == old(mq).ghost_mq@.input,
+        final(mq).ghost_mq@.maximum_work_units == old(mq).ghost_mq@.maximum_work_units,
+        final(mq).ghost_bp@ == old(mq).ghost_bp@,
+        final(flags)@.len() == old(flags)@.len(),
+        final(mag)@.len() == old(mag)@.len(),
+        crate::specs::fast_flags_match_plane(w, h, final(flags)@, final(mag)@, final(mq).ghost_plane@),
+        crate::specs::fast_vis_all_zero(w, h, final(flags)@),
+        fast_pass0_future_insig(w, h, final(mq).ghost_plane@, s as int, x as int, (r + 1) as int),
+        old(mq).ov_mask != 0u32 ==> final(mq).ov_mask != 0u32,
+        final(mq).ov_mask == 0u32 ==> ({
+            let pre_frame = crate::specs::Part1LegacyFrame {
+                plane: old(mq).ghost_plane@,
+                state: old(mq).ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(old(mq).ghost_mq@),
+                statistics: old(mq).ghost_stats@,
+            };
+            let post_frame = crate::specs::Part1LegacyFrame {
+                plane: final(mq).ghost_plane@,
+                state: final(mq).ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(final(mq).ghost_mq@),
+                statistics: final(mq).ghost_stats@,
+            };
+            crate::specs::part1_legacy_cleanup_rows(pre_frame, x as u16, (4 * s) as u16, r as nat, 4, orientation, false)
+                == crate::specs::part1_legacy_cleanup_rows(post_frame, x as u16, (4 * s) as u16, (r + 1) as nat, 4, orientation, false)
+                && final(mq).ghost_stats@.coefficients_scanned == old(mq).ghost_stats@.coefficients_scanned
+                && final(mq).ghost_stats@.coding_symbols as nat <= old(mq).ghost_stats@.coding_symbols as nat + 2nat
+                && final(mq).ghost_stats@.newly_significant as nat <= old(mq).ghost_stats@.newly_significant as nat + 1nat
+                && final(mq).ghost_stats@.refined_coefficients == old(mq).ghost_stats@.refined_coefficients
+                && final(mq).ghost_stats@.run_mode_columns == old(mq).ghost_stats@.run_mode_columns
+                && final(mq).ghost_mq@.work_units <= old(mq).ghost_mq@.work_units + 32u64
+        }),
+))]
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn cleanup_first_tail_row(
+    mq: &mut FastMq<'_>,
+    flags: &mut [u64],
+    mag: &mut [u32],
+    zero_lut: &[u8; 256],
+    fw: usize,
+    idx: usize,
+    x: usize,
+    s: usize,
+    r: usize,
+    w: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] orientation: SubbandOrientation,
+    oneplushalf: u32,
+    #[cfg(verus_keep_ghost)] h: usize,
+) {
+    let y0 = 4 * s;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::fast_idx_bounds(w, h, x, s);
+    }
+    let zc_bits = ((flags[idx] >> (16 + 8 * r)) & 0xff) as u8;
+    let cx = usize::from(zero_lut[usize::from(zc_bits)]);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost cell_frame = crate::specs::Part1LegacyFrame {
+            plane: mq.ghost_plane@,
+            state: mq.ghost_bp@,
+            symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+            statistics: mq.ghost_stats@,
+        };
+        let ghost pre_cell_flags = flags@;
+        let ghost pre_cell_mag = mag@;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        fast_zero_lut_matches(orientation, zc_bits);
+        assert(cx < 18usize);
+    }
+    let sig = mq.decode_fast_mps(cx);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost mid_mq = mq.ghost_mq@; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if mq.ov_mask == 0u32 {
+            mq.ghost_stats@ = Tier1PassStatistics {
+                coding_symbols: (cell_frame.statistics.coding_symbols + 1u32) as u32,
+                ..cell_frame.statistics
+            };
+        }
+    }
+    if sig {
+        decode_sign_and_mark_first_noncausal(
+            mq,
+            flags,
+            mag,
+            fw,
+            idx,
+            r,
+            x,
+            y0 + r,
+            w,
+            oneplushalf,
+            #[cfg(verus_keep_ghost)]
+            h,
+        );
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            fast_mark_preserves_vis_all_zero(w, h, pre_cell_flags, flags@);
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(fast_pass0_future_insig(w, h, mq.ghost_plane@, s as int, x as int, (r + 1) as int));
+        if mq.ov_mask == 0u32 {
+            fast_vis_all_zero_to_cleanup(w, h, pre_cell_flags, cell_frame.state, s as int, x as int);
+            let f_cell = pre_cell_flags[crate::specs::fast_flag_idx(fw as int, x as int, s as int)];
+            assert((zc_bits & 0xffu8) == zc_bits) by (bit_vector);
+            assert((y0 + r) * w + x < w * h) by (nonlinear_arith) requires x < w, y0 + r < h;
+            let _c = cell_frame.plane.coefficients[((y0 + r) * w + x) as int];
+            assert(!crate::specs::fast_sig_bit(f_cell, r as int));
+            assert(!crate::specs::fast_vis_bit(f_cell, r as int)) by (bit_vector)
+                requires (r as u64) < 4u64, (f_cell & 0xf0u64) == 0u64;
+            let post_frame = crate::specs::Part1LegacyFrame {
+                plane: mq.ghost_plane@,
+                state: mq.ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                statistics: mq.ghost_stats@,
+            };
+            fast_cleanup_cell_step(
+                w, h, pre_cell_flags, pre_cell_mag, cell_frame, post_frame,
+                x, (y0 + r) as usize, orientation, false, true, sig, mid_mq, false,
+            );
+            reveal_with_fuel(crate::specs::part1_legacy_cleanup_rows, 2);
+        }
+    }
+}
+
+/// Single-row helper for non-run-mode columns in Pass-0 non-causal Cleanup (full 4-row stripe).
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires
+        r < 4,
+        x < w && 4 * s + 4 <= h && fw == w + 2 && idx == (s + 1) * fw + (x + 1),
+        zero_lut@ == match orientation {
+            SubbandOrientation::Ll | SubbandOrientation::Lh => ZERO_NORMAL@,
+            SubbandOrientation::Hl => ZERO_HL@,
+            SubbandOrientation::Hh => ZERO_HH@,
+        },
+        old(mq).mq_ok(),
+        old(mq).ghost_bp@.width == w as u16 && old(mq).ghost_bp@.height == h as u16,
+        old(mq).ghost_bp@.significant_before.len() == w * h
+            && old(mq).ghost_bp@.significance_visited.len() == w * h,
+        forall|i: int| 0 <= i < (w * h) as int ==> !old(mq).ghost_bp@.significance_visited[i],
+        old(mq).ghost_bp@.bitplane < 31u16,
+        oneplushalf == (((1u32 << (old(mq).ghost_bp@.bitplane as u32)) << 1u32) | (1u32 << (old(mq).ghost_bp@.bitplane as u32))),
+        crate::specs::fast_flags_match_plane(w, h, old(flags)@, old(mag)@, old(mq).ghost_plane@),
+        crate::specs::fast_vis_all_zero(w, h, old(flags)@),
+        fast_pass0_future_insig(w, h, old(mq).ghost_plane@, s as int, x as int, r as int),
+        old(mq).ov_mask == 0u32 ==> (
+            (old(mq).ghost_mq@.work_units as nat + 34nat) <= old(mq).ghost_mq@.maximum_work_units as nat
+            && (old(mq).ghost_mq@.work_units as nat + 34nat) < u64::MAX
+            && (old(mq).ghost_stats@.coefficients_scanned as nat + 1nat) <= u32::MAX
+            && (old(mq).ghost_stats@.coding_symbols as nat + 2nat) <= u32::MAX
+            && (old(mq).ghost_stats@.newly_significant as nat + 1nat) <= u32::MAX
+        ),
+    ensures
+        final(mq).mq_ok(),
+        final(mq).padded@ == old(mq).padded@,
+        final(mq).ghost_mq@.input == old(mq).ghost_mq@.input,
+        final(mq).ghost_mq@.maximum_work_units == old(mq).ghost_mq@.maximum_work_units,
+        final(mq).ghost_bp@ == old(mq).ghost_bp@,
+        final(flags)@.len() == old(flags)@.len(),
+        final(mag)@.len() == old(mag)@.len(),
+        crate::specs::fast_flags_match_plane(w, h, final(flags)@, final(mag)@, final(mq).ghost_plane@),
+        crate::specs::fast_vis_all_zero(w, h, final(flags)@),
+        fast_pass0_future_insig(w, h, final(mq).ghost_plane@, s as int, x as int, (r + 1) as int),
+        old(mq).ov_mask != 0u32 ==> final(mq).ov_mask != 0u32,
+        final(mq).ov_mask == 0u32 ==> ({
+            let pre_frame = crate::specs::Part1LegacyFrame {
+                plane: old(mq).ghost_plane@,
+                state: old(mq).ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(old(mq).ghost_mq@),
+                statistics: old(mq).ghost_stats@,
+            };
+            let post_frame = crate::specs::Part1LegacyFrame {
+                plane: final(mq).ghost_plane@,
+                state: final(mq).ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(final(mq).ghost_mq@),
+                statistics: final(mq).ghost_stats@,
+            };
+            crate::specs::part1_legacy_rows(pre_frame, x as u16, (4 * s) as u16, r as nat, 4, orientation, false, 2u8)
+                == crate::specs::part1_legacy_rows(post_frame, x as u16, (4 * s) as u16, (r + 1) as nat, 4, orientation, false, 2u8)
+                && final(mq).ghost_stats@.coefficients_scanned == (old(mq).ghost_stats@.coefficients_scanned + 1u32) as u32
+                && final(mq).ghost_stats@.coding_symbols as nat <= old(mq).ghost_stats@.coding_symbols as nat + 2nat
+                && final(mq).ghost_stats@.newly_significant as nat <= old(mq).ghost_stats@.newly_significant as nat + 1nat
+                && final(mq).ghost_stats@.refined_coefficients == old(mq).ghost_stats@.refined_coefficients
+                && final(mq).ghost_stats@.run_mode_columns == old(mq).ghost_stats@.run_mode_columns
+                && final(mq).ghost_mq@.work_units <= old(mq).ghost_mq@.work_units + 34u64
+        }),
+))]
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn cleanup_first_plain_row(
+    mq: &mut FastMq<'_>,
+    flags: &mut [u64],
+    mag: &mut [u32],
+    zero_lut: &[u8; 256],
+    fw: usize,
+    idx: usize,
+    x: usize,
+    s: usize,
+    r: usize,
+    w: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] orientation: SubbandOrientation,
+    oneplushalf: u32,
+    #[cfg(verus_keep_ghost)] h: usize,
+) {
+    let y0 = 4 * s;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::fast_idx_bounds(w, h, x, s);
+    }
+    let zc_bits = ((flags[idx] >> (16 + 8 * r)) & 0xff) as u8;
+    let cx = usize::from(zero_lut[usize::from(zc_bits)]);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost cell_frame = crate::specs::Part1LegacyFrame {
+            plane: mq.ghost_plane@,
+            state: mq.ghost_bp@,
+            symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+            statistics: mq.ghost_stats@,
+        };
+        let ghost pre_cell_flags = flags@;
+        let ghost pre_cell_mag = mag@;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        fast_zero_lut_matches(orientation, zc_bits);
+        assert(cx < 18usize);
+    }
+    let sig = mq.decode_fast_mps(cx);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost mid_mq = mq.ghost_mq@; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if mq.ov_mask == 0u32 {
+            mq.ghost_stats@ = Tier1PassStatistics {
+                coefficients_scanned: (cell_frame.statistics.coefficients_scanned + 1u32) as u32,
+                coding_symbols: (cell_frame.statistics.coding_symbols + 1u32) as u32,
+                ..cell_frame.statistics
+            };
+        }
+    }
+    if sig {
+        decode_sign_and_mark_first_noncausal(
+            mq,
+            flags,
+            mag,
+            fw,
+            idx,
+            r,
+            x,
+            y0 + r,
+            w,
+            oneplushalf,
+            #[cfg(verus_keep_ghost)]
+            h,
+        );
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            fast_mark_preserves_vis_all_zero(w, h, pre_cell_flags, flags@);
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(fast_pass0_future_insig(w, h, mq.ghost_plane@, s as int, x as int, (r + 1) as int));
+        if mq.ov_mask == 0u32 {
+            fast_vis_all_zero_to_cleanup(w, h, pre_cell_flags, cell_frame.state, s as int, x as int);
+            let f_cell = pre_cell_flags[crate::specs::fast_flag_idx(fw as int, x as int, s as int)];
+            assert((zc_bits & 0xffu8) == zc_bits) by (bit_vector);
+            assert((y0 + r) * w + x < w * h) by (nonlinear_arith) requires x < w, y0 + r < h;
+            let _c = cell_frame.plane.coefficients[((y0 + r) * w + x) as int];
+            assert(!crate::specs::fast_sig_bit(f_cell, r as int));
+            assert(!crate::specs::fast_vis_bit(f_cell, r as int)) by (bit_vector)
+                requires (r as u64) < 4u64, (f_cell & 0xf0u64) == 0u64;
+            let post_frame = crate::specs::Part1LegacyFrame {
+                plane: mq.ghost_plane@,
+                state: mq.ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                statistics: mq.ghost_stats@,
+            };
+            fast_cleanup_cell_step(
+                w, h, pre_cell_flags, pre_cell_mag, cell_frame, post_frame,
+                x, (y0 + r) as usize, orientation, false, true, sig, mid_mq, true,
+            );
+            reveal_with_fuel(crate::specs::part1_legacy_rows, 2);
+        }
+    }
+}
+
 /// Dedicated Pass-0 non-causal Cleanup pass exploiting zero VIS/East/South invariants.
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -3720,6 +4190,7 @@ fn pass_cleanup_first_noncausal(
     let mut mq = *mq_out;
     let zero_lut = zero_lut_for_orientation(orientation);
     let fw = w + 2;
+    let full_stripes = h / 4;
     #[allow(clippy::manual_div_ceil)]
     let sh = (h + 3) / 4;
     #[cfg(verus_keep_ghost)]
@@ -3736,7 +4207,347 @@ fn pass_cleanup_first_noncausal(
     let mut s = 0_usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            s <= sh,
+            s <= full_stripes,
+            full_stripes == h / 4,
+            sh == (h + 3) / 4,
+            fw == w + 2,
+            zero_lut@ == match orientation {
+                SubbandOrientation::Ll | SubbandOrientation::Lh => ZERO_NORMAL@,
+                SubbandOrientation::Hl => ZERO_HL@,
+                SubbandOrientation::Hh => ZERO_HH@,
+            },
+            mq.mq_ok(),
+            mq.padded@ == old(mq_out).padded@,
+            mq.ghost_mq@.input == init_mq.input,
+            mq.ghost_mq@.maximum_work_units == init_mq.maximum_work_units,
+            mq.ghost_bp@ == old(mq_out).ghost_bp@,
+            mq.ghost_bp@.width == w as u16 && mq.ghost_bp@.height == h as u16,
+            mq.ghost_bp@.significant_before.len() == w * h && mq.ghost_bp@.significance_visited.len() == w * h,
+            forall|i: int| 0 <= i < (w * h) as int ==> !mq.ghost_bp@.significance_visited[i],
+            mq.ghost_bp@.bitplane < 31u16,
+            oneplushalf == (((1u32 << (mq.ghost_bp@.bitplane as u32)) << 1u32) | (1u32 << (mq.ghost_bp@.bitplane as u32))),
+            flags@.len() == old(flags)@.len(),
+            mag@.len() == old(mag)@.len(),
+            crate::specs::fast_flags_match_plane(w, h, flags@, mag@, mq.ghost_plane@),
+            crate::specs::fast_vis_all_zero(w, h, flags@),
+            fast_pass0_future_insig(w, h, mq.ghost_plane@, s as int, 0, 0),
+            init_ov != 0u32 ==> mq.ov_mask != 0u32,
+            init_ov == 0u32 ==> (
+                (init_mq.work_units as nat + (w * h) as nat * 34nat) <= init_mq.maximum_work_units as nat
+                && (init_mq.work_units as nat + (w * h) as nat * 34nat) < u64::MAX
+            ),
+            mq.ov_mask == 0u32 ==> ({
+                let done_rows: nat = (4 * s) as nat;
+                let cur_frame = crate::specs::Part1LegacyFrame {
+                    plane: mq.ghost_plane@,
+                    state: mq.ghost_bp@,
+                    symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                    statistics: mq.ghost_stats@,
+                };
+                crate::specs::part1_legacy_stripes(init_frame, 0, w as u16, h as u16, orientation, false, 2u8)
+                    == crate::specs::part1_legacy_stripes(cur_frame, done_rows, w as u16, h as u16, orientation, false, 2u8)
+                    && fast_stats_bounded(mq.ghost_stats@, done_rows * (w as nat))
+                    && mq.ghost_mq@.work_units as nat <= init_mq.work_units as nat + done_rows * (w as nat) * 34nat
+            }),
+        decreases full_stripes - s,
+    ))]
+    while s < full_stripes {
+        #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))]
+        let y0 = 4 * s;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert((s + 1) * fw <= 1025 * 4098) by (nonlinear_arith)
+                requires s < full_stripes, full_stripes == h / 4, h <= 4096, fw == w + 2, w <= 4096;
+        }
+        let row_base = (s + 1) * fw + 1;
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost stripe_ov = mq.ov_mask;
+            let ghost stripe_frame = crate::specs::Part1LegacyFrame {
+                plane: mq.ghost_plane@,
+                state: mq.ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                statistics: mq.ghost_stats@,
+            };
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(y0 + 4 <= h);
+            assert((y0 * w) as nat + (w * 4) as nat == ((y0 + 4) * w) as nat) by (nonlinear_arith);
+            assert(((y0 + 4) * w) as nat <= (w * h) as nat) by (nonlinear_arith) requires y0 + 4 <= h;
+        }
+        let mut x = 0_usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                s < full_stripes,
+                full_stripes == h / 4,
+                x <= w,
+                y0 == 4 * s,
+                y0 + 4 <= h,
+                row_base == (s + 1) * fw + 1,
+                fw == w + 2,
+                zero_lut@ == match orientation {
+                    SubbandOrientation::Ll | SubbandOrientation::Lh => ZERO_NORMAL@,
+                    SubbandOrientation::Hl => ZERO_HL@,
+                    SubbandOrientation::Hh => ZERO_HH@,
+                },
+                mq.mq_ok(),
+                mq.padded@ == old(mq_out).padded@,
+                mq.ghost_mq@.input == init_mq.input,
+                mq.ghost_mq@.maximum_work_units == init_mq.maximum_work_units,
+                mq.ghost_bp@ == old(mq_out).ghost_bp@,
+                mq.ghost_bp@.width == w as u16 && mq.ghost_bp@.height == h as u16,
+                mq.ghost_bp@.significant_before.len() == w * h && mq.ghost_bp@.significance_visited.len() == w * h,
+                forall|i: int| 0 <= i < (w * h) as int ==> !mq.ghost_bp@.significance_visited[i],
+                mq.ghost_bp@.bitplane < 31u16,
+                oneplushalf == (((1u32 << (mq.ghost_bp@.bitplane as u32)) << 1u32) | (1u32 << (mq.ghost_bp@.bitplane as u32))),
+                flags@.len() == old(flags)@.len(),
+                mag@.len() == old(mag)@.len(),
+                crate::specs::fast_flags_match_plane(w, h, flags@, mag@, mq.ghost_plane@),
+                crate::specs::fast_vis_all_zero(w, h, flags@),
+                fast_pass0_future_insig(w, h, mq.ghost_plane@, s as int, x as int, 0),
+                init_ov != 0u32 ==> mq.ov_mask != 0u32,
+                stripe_ov != 0u32 ==> mq.ov_mask != 0u32,
+                init_ov == 0u32 ==> (
+                    (init_mq.work_units as nat + (w * h) as nat * 34nat) <= init_mq.maximum_work_units as nat
+                    && (init_mq.work_units as nat + (w * h) as nat * 34nat) < u64::MAX
+                ),
+                mq.ov_mask == 0u32 ==> ({
+                    let scanned: nat = (y0 * w) as nat + (x * 4) as nat;
+                    let cur_frame = crate::specs::Part1LegacyFrame {
+                        plane: mq.ghost_plane@,
+                        state: mq.ghost_bp@,
+                        symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                        statistics: mq.ghost_stats@,
+                    };
+                    crate::specs::part1_legacy_columns(stripe_frame, 0, y0 as u16, 4, w as u16, orientation, false, 2u8)
+                        == crate::specs::part1_legacy_columns(cur_frame, x as nat, y0 as u16, 4, w as u16, orientation, false, 2u8)
+                        && fast_stats_bounded(mq.ghost_stats@, scanned)
+                        && mq.ghost_mq@.work_units as nat <= init_mq.work_units as nat + scanned * 34nat
+                }),
+            decreases w - x,
+        ))]
+        while x < w {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                crate::specs::fast_idx_bounds(w, h, x, s);
+                assert(row_base + x == (s + 1) * fw + (x + 1));
+            }
+            let idx = row_base + x;
+            #[cfg(verus_keep_ghost)]
+            proof_decl! {
+                let ghost col_frame = crate::specs::Part1LegacyFrame {
+                    plane: mq.ghost_plane@,
+                    state: mq.ghost_bp@,
+                    symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                    statistics: mq.ghost_stats@,
+                };
+                let ghost col_scanned: nat = (y0 * w) as nat + (x * 4) as nat;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(col_scanned + 4nat == (y0 * w) as nat + ((x + 1) * 4) as nat) by (nonlinear_arith)
+                    requires col_scanned == (y0 * w) as nat + (x * 4) as nat;
+                assert(col_scanned + 4nat <= (w * h) as nat) by (nonlinear_arith)
+                    requires x < w, y0 + 4 <= h, col_scanned == (y0 * w) as nat + (x * 4) as nat;
+            }
+            if flags[idx] == 0 {
+                #[cfg(verus_keep_ghost)]
+                proof_decl! {
+                    let ghost pre_run_ov = mq.ov_mask;
+                }
+                let interrupted = mq.decode_fast_mps(17);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    if mq.ov_mask == 0u32 {
+                        assert(pre_run_ov == 0u32);
+                        fast_vis_all_zero_to_cleanup(w, h, flags@, mq.ghost_bp@, s as int, x as int);
+                        let _f = flags@[crate::specs::fast_flag_idx(fw as int, x as int, s as int)];
+                        fast_cleanup_run_col_step(w, h, flags@, mag@, col_frame, mq.ghost_mq@, x, s, orientation, false, interrupted);
+                        mq.ghost_stats@ = Tier1PassStatistics {
+                            coefficients_scanned: (col_frame.statistics.coefficients_scanned + 4u32) as u32,
+                            coding_symbols: (col_frame.statistics.coding_symbols + 1u32) as u32,
+                            run_mode_columns: (col_frame.statistics.run_mode_columns + 1u32) as u32,
+                            ..col_frame.statistics
+                        };
+                    }
+                }
+                if interrupted {
+                    let r0 = cleanup_first_run_prefix(
+                        &mut mq,
+                        flags,
+                        mag,
+                        fw,
+                        idx,
+                        x,
+                        s,
+                        w,
+                        orientation,
+                        oneplushalf,
+                        #[cfg(verus_keep_ghost)]
+                        h,
+                    );
+                    if r0 < 1 {
+                        cleanup_first_tail_row(
+                            &mut mq,
+                            flags,
+                            mag,
+                            zero_lut,
+                            fw,
+                            idx,
+                            x,
+                            s,
+                            1,
+                            w,
+                            orientation,
+                            oneplushalf,
+                            #[cfg(verus_keep_ghost)]
+                            h,
+                        );
+                    }
+                    if r0 < 2 {
+                        cleanup_first_tail_row(
+                            &mut mq,
+                            flags,
+                            mag,
+                            zero_lut,
+                            fw,
+                            idx,
+                            x,
+                            s,
+                            2,
+                            w,
+                            orientation,
+                            oneplushalf,
+                            #[cfg(verus_keep_ghost)]
+                            h,
+                        );
+                    }
+                    if r0 < 3 {
+                        cleanup_first_tail_row(
+                            &mut mq,
+                            flags,
+                            mag,
+                            zero_lut,
+                            fw,
+                            idx,
+                            x,
+                            s,
+                            3,
+                            w,
+                            orientation,
+                            oneplushalf,
+                            #[cfg(verus_keep_ghost)]
+                            h,
+                        );
+                    }
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(fast_pass0_future_insig(w, h, mq.ghost_plane@, s as int, (x + 1) as int, 0));
+                }
+            } else {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    if mq.ov_mask == 0u32 {
+                        fast_vis_all_zero_to_cleanup(w, h, flags@, mq.ghost_bp@, s as int, x as int);
+                        crate::specs::fast_cleanup_run_check_equiv(w, h, flags@, mag@, mq.ghost_plane@, mq.ghost_bp@, x, s, false);
+                        reveal(crate::specs::part1_legacy_cleanup_column);
+                    }
+                }
+                cleanup_first_plain_row(
+                    &mut mq,
+                    flags,
+                    mag,
+                    zero_lut,
+                    fw,
+                    idx,
+                    x,
+                    s,
+                    0,
+                    w,
+                    orientation,
+                    oneplushalf,
+                    #[cfg(verus_keep_ghost)]
+                    h,
+                );
+                cleanup_first_plain_row(
+                    &mut mq,
+                    flags,
+                    mag,
+                    zero_lut,
+                    fw,
+                    idx,
+                    x,
+                    s,
+                    1,
+                    w,
+                    orientation,
+                    oneplushalf,
+                    #[cfg(verus_keep_ghost)]
+                    h,
+                );
+                cleanup_first_plain_row(
+                    &mut mq,
+                    flags,
+                    mag,
+                    zero_lut,
+                    fw,
+                    idx,
+                    x,
+                    s,
+                    2,
+                    w,
+                    orientation,
+                    oneplushalf,
+                    #[cfg(verus_keep_ghost)]
+                    h,
+                );
+                cleanup_first_plain_row(
+                    &mut mq,
+                    flags,
+                    mag,
+                    zero_lut,
+                    fw,
+                    idx,
+                    x,
+                    s,
+                    3,
+                    w,
+                    orientation,
+                    oneplushalf,
+                    #[cfg(verus_keep_ghost)]
+                    h,
+                );
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(fast_pass0_future_insig(w, h, mq.ghost_plane@, s as int, (x + 1) as int, 0));
+                }
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                reveal_with_fuel(crate::specs::part1_legacy_columns, 2);
+                reveal_with_fuel(crate::specs::part1_legacy_rows, 2);
+                reveal_with_fuel(crate::specs::part1_legacy_cleanup_rows, 2);
+            }
+            x += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(fast_pass0_future_insig(w, h, mq.ghost_plane@, (s + 1) as int, 0, 0));
+            if mq.ov_mask == 0u32 {
+                assert((y0 * w) as nat + (w * 4) as nat == (4 * (s + 1)) as nat * (w as nat)) by (nonlinear_arith)
+                    requires y0 == 4 * s;
+            }
+            reveal_with_fuel(crate::specs::part1_legacy_stripes, 2);
+            reveal_with_fuel(crate::specs::part1_legacy_columns, 2);
+        }
+        s += 1;
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            full_stripes <= s && s <= sh,
+            full_stripes == h / 4,
             sh == (h + 3) / 4,
             fw == w + 2,
             zero_lut@ == match orientation {
@@ -3781,8 +4592,7 @@ fn pass_cleanup_first_noncausal(
     ))]
     while s < sh {
         let y0 = 4 * s;
-        let rem = h - y0;
-        let rows = if rem < 4 { rem } else { 4 };
+        let rows = h - y0;
         #[cfg(verus_keep_ghost)]
         proof! {
             assert((s + 1) * fw <= 1025 * 4098) by (nonlinear_arith)
@@ -3808,11 +4618,11 @@ fn pass_cleanup_first_noncausal(
         let mut x = 0_usize;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                s < sh,
+                s == full_stripes && s < sh && full_stripes == h / 4,
                 x <= w,
                 y0 == 4 * s,
-                rows == if h - y0 < 4 { h - y0 } else { 4 },
-                0 < rows && rows <= 4 && y0 + rows <= h,
+                rows == h - y0,
+                0 < rows && rows < 4 && y0 + rows <= h,
                 row_base == (s + 1) * fw + 1,
                 fw == w + 2,
                 zero_lut@ == match orientation {
@@ -3880,68 +4690,106 @@ fn pass_cleanup_first_noncausal(
                 assert(col_scanned + rows as nat == (y0 * w) as nat + ((x + 1) * rows) as nat) by (nonlinear_arith) requires col_scanned == (y0 * w) as nat + (x * rows) as nat;
                 assert(col_scanned + rows as nat <= (w * h) as nat) by (nonlinear_arith)
                     requires x < w, y0 + rows <= h, col_scanned == (y0 * w) as nat + (x * rows) as nat;
+                if mq.ov_mask == 0u32 {
+                    fast_vis_all_zero_to_cleanup(w, h, flags@, mq.ghost_bp@, s as int, x as int);
+                    reveal(crate::specs::part1_legacy_cleanup_run);
+                    reveal(crate::specs::part1_legacy_cleanup_column);
+                }
             }
-            if rows == 4 && flags[idx] == 0 {
-                #[cfg(verus_keep_ghost)]
-                proof_decl! {
-                    let ghost pre_run_ov = mq.ov_mask;
-                    let ghost pre_run_mq = mq.ghost_mq@;
-                }
-                let interrupted = mq.decode_fast_mps(17);
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    if mq.ov_mask == 0u32 {
-                        assert(pre_run_ov == 0u32);
-                        fast_vis_all_zero_to_cleanup(w, h, flags@, mq.ghost_bp@, s as int, x as int);
-                        let _f = flags@[crate::specs::fast_flag_idx(fw as int, x as int, s as int)];
-                        fast_cleanup_run_col_step(w, h, flags@, mag@, col_frame, mq.ghost_mq@, x, s, orientation, false, interrupted);
-                        mq.ghost_stats@ = Tier1PassStatistics {
-                            coefficients_scanned: (col_frame.statistics.coefficients_scanned + 4u32) as u32,
-                            coding_symbols: (col_frame.statistics.coding_symbols + 1u32) as u32,
-                            run_mode_columns: (col_frame.statistics.run_mode_columns + 1u32) as u32,
-                            ..col_frame.statistics
-                        };
-                    }
-                }
-                if interrupted {
-                    #[cfg(verus_keep_ghost)]
-                    proof_decl! {
-                        let ghost frame_after_run = crate::specs::Part1LegacyFrame {
+            let mut r = 0_usize;
+            #[cfg_attr(verus_keep_ghost, verus_spec(
+                invariant
+                    r <= rows,
+                    s == full_stripes && s < sh && full_stripes == h / 4,
+                    x < w && y0 == 4 * s && 0 < rows && rows < 4 && y0 + rows <= h,
+                    idx == (s + 1) * fw + (x + 1),
+                    idx < flags@.len(),
+                    fw == w + 2,
+                    col_scanned == (y0 * w) as nat + (x * rows) as nat,
+                    col_scanned + rows as nat <= (w * h) as nat,
+                    zero_lut@ == match orientation {
+                        SubbandOrientation::Ll | SubbandOrientation::Lh => ZERO_NORMAL@,
+                        SubbandOrientation::Hl => ZERO_HL@,
+                        SubbandOrientation::Hh => ZERO_HH@,
+                    },
+                    mq.mq_ok(),
+                    mq.padded@ == old(mq_out).padded@,
+                    mq.ghost_mq@.input == init_mq.input,
+                    mq.ghost_mq@.maximum_work_units == init_mq.maximum_work_units,
+                    mq.ghost_bp@ == old(mq_out).ghost_bp@,
+                    mq.ghost_bp@.width == w as u16 && mq.ghost_bp@.height == h as u16,
+                    mq.ghost_bp@.significant_before.len() == w * h && mq.ghost_bp@.significance_visited.len() == w * h,
+                    forall|i: int| 0 <= i < (w * h) as int ==> !mq.ghost_bp@.significance_visited[i],
+                    mq.ghost_bp@.bitplane < 31u16,
+                    oneplushalf == (((1u32 << (mq.ghost_bp@.bitplane as u32)) << 1u32) | (1u32 << (mq.ghost_bp@.bitplane as u32))),
+                    flags@.len() == old(flags)@.len(),
+                    mag@.len() == old(mag)@.len(),
+                    crate::specs::fast_flags_match_plane(w, h, flags@, mag@, mq.ghost_plane@),
+                    crate::specs::fast_vis_all_zero(w, h, flags@),
+                    fast_pass0_future_insig(w, h, mq.ghost_plane@, s as int, x as int, r as int),
+                    init_ov != 0u32 ==> mq.ov_mask != 0u32,
+                    stripe_ov != 0u32 ==> mq.ov_mask != 0u32,
+                    col_ov != 0u32 ==> mq.ov_mask != 0u32,
+                    init_ov == 0u32 ==> (
+                        (init_mq.work_units as nat + (w * h) as nat * 34nat) <= init_mq.maximum_work_units as nat
+                        && (init_mq.work_units as nat + (w * h) as nat * 34nat) < u64::MAX
+                    ),
+                    mq.ov_mask == 0u32 ==> ({
+                        let cur_frame = crate::specs::Part1LegacyFrame {
                             plane: mq.ghost_plane@,
                             state: mq.ghost_bp@,
                             symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
                             statistics: mq.ghost_stats@,
                         };
+                        crate::specs::part1_legacy_cleanup_column(col_frame, x as u16, y0 as u16, rows as u16, orientation, false)
+                            == crate::specs::part1_legacy_rows(cur_frame, x as u16, y0 as u16, r as nat, rows as nat, orientation, false, 2u8)
+                            && fast_stats_bounded(mq.ghost_stats@, col_scanned + r as nat)
+                            && mq.ghost_mq@.work_units as nat <= init_mq.work_units as nat + (col_scanned + r as nat) * 34nat
+                    }),
+                decreases rows - r,
+            ))]
+            while r < rows {
+                let zc_bits = ((flags[idx] >> (16 + 8 * r)) & 0xff) as u8;
+                let cx = usize::from(zero_lut[usize::from(zc_bits)]);
+                #[cfg(verus_keep_ghost)]
+                proof_decl! {
+                    let ghost cell_frame = crate::specs::Part1LegacyFrame {
+                        plane: mq.ghost_plane@,
+                        state: mq.ghost_bp@,
+                        symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                        statistics: mq.ghost_stats@,
+                    };
+                    let ghost pre_cell_flags = flags@;
+                    let ghost pre_cell_mag = mag@;
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    fast_zero_lut_matches(orientation, zc_bits);
+                    assert(cx < 18usize);
+                }
+                let sig = mq.decode_fast_mps(cx);
+                #[cfg(verus_keep_ghost)]
+                proof_decl! { let ghost mid_mq = mq.ghost_mq@; }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    if mq.ov_mask == 0u32 {
+                        mq.ghost_stats@ = Tier1PassStatistics {
+                            coefficients_scanned: (cell_frame.statistics.coefficients_scanned + 1u32) as u32,
+                            coding_symbols: (cell_frame.statistics.coding_symbols + 1u32) as u32,
+                            ..cell_frame.statistics
+                        };
                     }
-                    let hi = mq.decode_uniform();
-                    #[cfg(verus_keep_ghost)]
-                    proof_decl! { let ghost mq_after_hi = mq.ghost_mq@; }
-                    let lo = mq.decode_uniform();
-                    #[cfg(verus_keep_ghost)]
-                    proof_decl! { let ghost mq_after_lo = mq.ghost_mq@; }
-                    let r0 =
-                        (if hi { 2_usize } else { 0_usize }) + (if lo { 1_usize } else { 0_usize });
-                    #[cfg(verus_keep_ghost)]
-                    proof! {
-                        if mq.ov_mask == 0u32 {
-                            mq.ghost_stats@ = Tier1PassStatistics {
-                                coding_symbols: (mq.ghost_stats@.coding_symbols + 2u32) as u32,
-                                ..mq.ghost_stats@
-                            };
-                        }
-                        assert(fast_pass0_future_insig(w, h, mq.ghost_plane@, s as int, x as int, r0 as int));
-                    }
-                    #[cfg(verus_keep_ghost)]
-                    proof_decl! { let ghost pre_sign_flags = flags@; }
+                }
+                if sig {
                     decode_sign_and_mark_first_noncausal(
                         &mut mq,
                         flags,
                         mag,
                         fw,
                         idx,
-                        r0,
+                        r,
                         x,
-                        y0 + r0,
+                        y0 + r,
                         w,
                         oneplushalf,
                         #[cfg(verus_keep_ghost)]
@@ -3949,306 +4797,40 @@ fn pass_cleanup_first_noncausal(
                     );
                     #[cfg(verus_keep_ghost)]
                     proof! {
-                        fast_mark_preserves_vis_all_zero(w, h, pre_sign_flags, flags@);
-                        if mq.ov_mask == 0u32 {
-                            let frame_after_sign = crate::specs::Part1LegacyFrame {
-                                plane: mq.ghost_plane@,
-                                state: mq.ghost_bp@,
-                                symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
-                                statistics: mq.ghost_stats@,
-                            };
-                            fast_cleanup_interrupt_prefix(
-                                frame_after_run, mq_after_hi, mq_after_lo, frame_after_sign,
-                                x, s, orientation, false, hi, lo,
-                            );
-                        }
-                    }
-                    let mut r = r0 + 1;
-                    #[cfg_attr(verus_keep_ghost, verus_spec(
-                        invariant
-                            r0 < 4,
-                            r0 + 1 <= r && r <= 4,
-                            s < sh && x < w && y0 == 4 * s && rows == 4 && y0 + 4 <= h,
-                            idx == (s + 1) * fw + (x + 1),
-                        idx < flags@.len(),
-                            fw == w + 2,
-                            col_scanned == (y0 * w) as nat + (x * 4) as nat,
-                            col_scanned + 4nat <= (w * h) as nat,
-                            zero_lut@ == match orientation {
-                                SubbandOrientation::Ll | SubbandOrientation::Lh => ZERO_NORMAL@,
-                                SubbandOrientation::Hl => ZERO_HL@,
-                                SubbandOrientation::Hh => ZERO_HH@,
-                            },
-                            mq.mq_ok(),
-                            mq.padded@ == old(mq_out).padded@,
-                            mq.ghost_mq@.input == init_mq.input,
-                            mq.ghost_mq@.maximum_work_units == init_mq.maximum_work_units,
-                            mq.ghost_bp@ == old(mq_out).ghost_bp@,
-                            mq.ghost_bp@.width == w as u16 && mq.ghost_bp@.height == h as u16,
-                            mq.ghost_bp@.significant_before.len() == w * h && mq.ghost_bp@.significance_visited.len() == w * h,
-                            forall|i: int| 0 <= i < (w * h) as int ==> !mq.ghost_bp@.significance_visited[i],
-                            mq.ghost_bp@.bitplane < 31u16,
-                            oneplushalf == (((1u32 << (mq.ghost_bp@.bitplane as u32)) << 1u32) | (1u32 << (mq.ghost_bp@.bitplane as u32))),
-                            flags@.len() == old(flags)@.len(),
-                            mag@.len() == old(mag)@.len(),
-                            crate::specs::fast_flags_match_plane(w, h, flags@, mag@, mq.ghost_plane@),
-                            crate::specs::fast_vis_all_zero(w, h, flags@),
-                            fast_pass0_future_insig(w, h, mq.ghost_plane@, s as int, x as int, r as int),
-                            init_ov != 0u32 ==> mq.ov_mask != 0u32,
-                            stripe_ov != 0u32 ==> mq.ov_mask != 0u32,
-                            col_ov != 0u32 ==> mq.ov_mask != 0u32,
-                            init_ov == 0u32 ==> (
-                                (init_mq.work_units as nat + (w * h) as nat * 34nat) <= init_mq.maximum_work_units as nat
-                                && (init_mq.work_units as nat + (w * h) as nat * 34nat) < u64::MAX
-                            ),
-                            mq.ov_mask == 0u32 ==> ({
-                                let cur_frame = crate::specs::Part1LegacyFrame {
-                                    plane: mq.ghost_plane@,
-                                    state: mq.ghost_bp@,
-                                    symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
-                                    statistics: mq.ghost_stats@,
-                                };
-                                crate::specs::part1_legacy_cleanup_column(col_frame, x as u16, y0 as u16, 4u16, orientation, false)
-                                    == crate::specs::part1_legacy_cleanup_rows(cur_frame, x as u16, y0 as u16, r as nat, 4, orientation, false)
-                                    && mq.ghost_stats@.coefficients_scanned as nat == col_scanned + 4nat
-                                    && mq.ghost_stats@.coding_symbols as nat <= 4 * col_scanned + 4nat + 2 * ((r - (r0 + 1)) as nat)
-                                    && mq.ghost_stats@.newly_significant as nat <= col_scanned + 1nat + ((r - (r0 + 1)) as nat)
-                                    && mq.ghost_stats@.refined_coefficients as nat <= col_scanned
-                                    && mq.ghost_stats@.run_mode_columns as nat <= col_scanned + 1nat
-                                    && mq.ghost_mq@.work_units as nat <= init_mq.work_units as nat + col_scanned * 34nat + 38nat + 32nat * ((r - (r0 + 1)) as nat)
-                            }),
-                        decreases 4 - r,
-                    ))]
-                    while r < 4 {
-                        let zc_bits = ((flags[idx] >> (16 + 8 * r)) & 0xff) as u8;
-                        let cx = usize::from(zero_lut[usize::from(zc_bits)]);
-                        #[cfg(verus_keep_ghost)]
-                        proof_decl! {
-                            let ghost cell_frame = crate::specs::Part1LegacyFrame {
-                                plane: mq.ghost_plane@,
-                                state: mq.ghost_bp@,
-                                symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
-                                statistics: mq.ghost_stats@,
-                            };
-                            let ghost pre_cell_flags = flags@;
-                            let ghost pre_cell_mag = mag@;
-                        }
-                        #[cfg(verus_keep_ghost)]
-                        proof! {
-                            fast_zero_lut_matches(orientation, zc_bits);
-                            assert(cx < 18usize);
-                        }
-                        let sig = mq.decode_fast_mps(cx);
-                        #[cfg(verus_keep_ghost)]
-                        proof_decl! { let ghost mid_mq = mq.ghost_mq@; }
-                        #[cfg(verus_keep_ghost)]
-                        proof! {
-                            if mq.ov_mask == 0u32 {
-                                mq.ghost_stats@ = Tier1PassStatistics {
-                                    coding_symbols: (cell_frame.statistics.coding_symbols + 1u32) as u32,
-                                    ..cell_frame.statistics
-                                };
-                            }
-                        }
-                        if sig {
-                            decode_sign_and_mark_first_noncausal(
-                                &mut mq,
-                                flags,
-                                mag,
-                                fw,
-                                idx,
-                                r,
-                                x,
-                                y0 + r,
-                                w,
-                                oneplushalf,
-                                #[cfg(verus_keep_ghost)]
-                                h,
-                            );
-                            #[cfg(verus_keep_ghost)]
-                            proof! {
-                                fast_mark_preserves_vis_all_zero(w, h, pre_cell_flags, flags@);
-                            }
-                        }
-                        #[cfg(verus_keep_ghost)]
-                        proof! {
-                            assert(fast_pass0_future_insig(w, h, mq.ghost_plane@, s as int, x as int, (r + 1) as int));
-                            if mq.ov_mask == 0u32 {
-                                fast_vis_all_zero_to_cleanup(w, h, pre_cell_flags, cell_frame.state, s as int, x as int);
-                                let f_cell = pre_cell_flags[crate::specs::fast_flag_idx(fw as int, x as int, s as int)];
-                                assert((zc_bits & 0xffu8) == zc_bits) by (bit_vector);
-                                assert((y0 + r) * w + x < w * h) by (nonlinear_arith) requires x < w, y0 + r < h;
-                                let _c = cell_frame.plane.coefficients[((y0 + r) * w + x) as int];
-                                assert(!crate::specs::fast_sig_bit(f_cell, r as int));
-                                assert(!crate::specs::fast_vis_bit(f_cell, r as int)) by (bit_vector)
-                                    requires (r as u64) < 4u64, (f_cell & 0xf0u64) == 0u64;
-                                let post_frame = crate::specs::Part1LegacyFrame {
-                                    plane: mq.ghost_plane@,
-                                    state: mq.ghost_bp@,
-                                    symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
-                                    statistics: mq.ghost_stats@,
-                                };
-                                fast_cleanup_cell_step(
-                                    w, h, pre_cell_flags, pre_cell_mag, cell_frame, post_frame,
-                                    x, (y0 + r) as usize, orientation, false, true, sig, mid_mq, false,
-                                );
-                            }
-                        }
-                        r += 1;
+                        fast_mark_preserves_vis_all_zero(w, h, pre_cell_flags, flags@);
                     }
                 }
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    assert(fast_pass0_future_insig(w, h, mq.ghost_plane@, s as int, (x + 1) as int, 0));
-                }
-            } else {
-                #[cfg(verus_keep_ghost)]
-                proof! {
+                    assert(fast_pass0_future_insig(w, h, mq.ghost_plane@, s as int, x as int, (r + 1) as int));
                     if mq.ov_mask == 0u32 {
-                        fast_vis_all_zero_to_cleanup(w, h, flags@, mq.ghost_bp@, s as int, x as int);
-                        if rows == 4 { crate::specs::fast_cleanup_run_check_equiv(w, h, flags@, mag@, mq.ghost_plane@, mq.ghost_bp@, x, s, false); } else { reveal(crate::specs::part1_legacy_cleanup_run); }
-                        reveal(crate::specs::part1_legacy_cleanup_column);
-                    }
-                }
-                let mut r = 0_usize;
-                #[cfg_attr(verus_keep_ghost, verus_spec(
-                    invariant
-                        r <= rows,
-                        s < sh && x < w && y0 == 4 * s && 0 < rows && rows <= 4 && y0 + rows <= h,
-                        idx == (s + 1) * fw + (x + 1),
-                        idx < flags@.len(),
-                        fw == w + 2,
-                        col_scanned == (y0 * w) as nat + (x * rows) as nat,
-                        col_scanned + rows as nat <= (w * h) as nat,
-                        zero_lut@ == match orientation {
-                            SubbandOrientation::Ll | SubbandOrientation::Lh => ZERO_NORMAL@,
-                            SubbandOrientation::Hl => ZERO_HL@,
-                            SubbandOrientation::Hh => ZERO_HH@,
-                        },
-                        mq.mq_ok(),
-                        mq.padded@ == old(mq_out).padded@,
-                        mq.ghost_mq@.input == init_mq.input,
-                        mq.ghost_mq@.maximum_work_units == init_mq.maximum_work_units,
-                        mq.ghost_bp@ == old(mq_out).ghost_bp@,
-                        mq.ghost_bp@.width == w as u16 && mq.ghost_bp@.height == h as u16,
-                        mq.ghost_bp@.significant_before.len() == w * h && mq.ghost_bp@.significance_visited.len() == w * h,
-                        forall|i: int| 0 <= i < (w * h) as int ==> !mq.ghost_bp@.significance_visited[i],
-                        mq.ghost_bp@.bitplane < 31u16,
-                        oneplushalf == (((1u32 << (mq.ghost_bp@.bitplane as u32)) << 1u32) | (1u32 << (mq.ghost_bp@.bitplane as u32))),
-                        flags@.len() == old(flags)@.len(),
-                        mag@.len() == old(mag)@.len(),
-                        crate::specs::fast_flags_match_plane(w, h, flags@, mag@, mq.ghost_plane@),
-                        crate::specs::fast_vis_all_zero(w, h, flags@),
-                        fast_pass0_future_insig(w, h, mq.ghost_plane@, s as int, x as int, r as int),
-                        init_ov != 0u32 ==> mq.ov_mask != 0u32,
-                        stripe_ov != 0u32 ==> mq.ov_mask != 0u32,
-                        col_ov != 0u32 ==> mq.ov_mask != 0u32,
-                        init_ov == 0u32 ==> (
-                            (init_mq.work_units as nat + (w * h) as nat * 34nat) <= init_mq.maximum_work_units as nat
-                            && (init_mq.work_units as nat + (w * h) as nat * 34nat) < u64::MAX
-                        ),
-                        mq.ov_mask == 0u32 ==> ({
-                            let cur_frame = crate::specs::Part1LegacyFrame {
-                                plane: mq.ghost_plane@,
-                                state: mq.ghost_bp@,
-                                symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
-                                statistics: mq.ghost_stats@,
-                            };
-                            crate::specs::part1_legacy_cleanup_column(col_frame, x as u16, y0 as u16, rows as u16, orientation, false)
-                                == crate::specs::part1_legacy_rows(cur_frame, x as u16, y0 as u16, r as nat, rows as nat, orientation, false, 2u8)
-                                && fast_stats_bounded(mq.ghost_stats@, col_scanned + r as nat)
-                                && mq.ghost_mq@.work_units as nat <= init_mq.work_units as nat + (col_scanned + r as nat) * 34nat
-                        }),
-                    decreases rows - r,
-                ))]
-                while r < rows {
-                    let zc_bits = ((flags[idx] >> (16 + 8 * r)) & 0xff) as u8;
-                    let cx = usize::from(zero_lut[usize::from(zc_bits)]);
-                    #[cfg(verus_keep_ghost)]
-                    proof_decl! {
-                        let ghost cell_frame = crate::specs::Part1LegacyFrame {
+                        fast_vis_all_zero_to_cleanup(w, h, pre_cell_flags, cell_frame.state, s as int, x as int);
+                        let f_cell = pre_cell_flags[crate::specs::fast_flag_idx(fw as int, x as int, s as int)];
+                        assert((zc_bits & 0xffu8) == zc_bits) by (bit_vector);
+                        assert((y0 + r) * w + x < w * h) by (nonlinear_arith) requires x < w, y0 + r < h;
+                        let _c = cell_frame.plane.coefficients[((y0 + r) * w + x) as int];
+                        assert(!crate::specs::fast_sig_bit(f_cell, r as int));
+                        assert(!crate::specs::fast_vis_bit(f_cell, r as int)) by (bit_vector)
+                            requires (r as u64) < 4u64, (f_cell & 0xf0u64) == 0u64;
+                        let post_frame = crate::specs::Part1LegacyFrame {
                             plane: mq.ghost_plane@,
                             state: mq.ghost_bp@,
                             symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
                             statistics: mq.ghost_stats@,
                         };
-                        let ghost pre_cell_flags = flags@;
-                        let ghost pre_cell_mag = mag@;
-                    }
-                    #[cfg(verus_keep_ghost)]
-                    proof! {
-                        fast_zero_lut_matches(orientation, zc_bits);
-                        assert(cx < 18usize);
-                    }
-                    let sig = mq.decode_fast_mps(cx);
-                    #[cfg(verus_keep_ghost)]
-                    proof_decl! { let ghost mid_mq = mq.ghost_mq@; }
-                    #[cfg(verus_keep_ghost)]
-                    proof! {
-                        if mq.ov_mask == 0u32 {
-                            mq.ghost_stats@ = Tier1PassStatistics {
-                                coefficients_scanned: (cell_frame.statistics.coefficients_scanned + 1u32) as u32,
-                                coding_symbols: (cell_frame.statistics.coding_symbols + 1u32) as u32,
-                                ..cell_frame.statistics
-                            };
-                        }
-                    }
-                    if sig {
-                        decode_sign_and_mark_first_noncausal(
-                            &mut mq,
-                            flags,
-                            mag,
-                            fw,
-                            idx,
-                            r,
-                            x,
-                            y0 + r,
-                            w,
-                            oneplushalf,
-                            #[cfg(verus_keep_ghost)]
-                            h,
+                        fast_cleanup_cell_step(
+                            w, h, pre_cell_flags, pre_cell_mag, cell_frame, post_frame,
+                            x, (y0 + r) as usize, orientation, false, true, sig, mid_mq, true,
                         );
-                        #[cfg(verus_keep_ghost)]
-                        proof! {
-                            fast_mark_preserves_vis_all_zero(w, h, pre_cell_flags, flags@);
-                        }
                     }
-                    #[cfg(verus_keep_ghost)]
-                    proof! {
-                        assert(fast_pass0_future_insig(w, h, mq.ghost_plane@, s as int, x as int, (r + 1) as int));
-                        if mq.ov_mask == 0u32 {
-                            fast_vis_all_zero_to_cleanup(w, h, pre_cell_flags, cell_frame.state, s as int, x as int);
-                            let f_cell = pre_cell_flags[crate::specs::fast_flag_idx(fw as int, x as int, s as int)];
-                            assert((zc_bits & 0xffu8) == zc_bits) by (bit_vector);
-                            assert((y0 + r) * w + x < w * h) by (nonlinear_arith) requires x < w, y0 + r < h;
-                            let _c = cell_frame.plane.coefficients[((y0 + r) * w + x) as int];
-                            assert(!crate::specs::fast_sig_bit(f_cell, r as int));
-                            assert(!crate::specs::fast_vis_bit(f_cell, r as int)) by (bit_vector)
-                                requires (r as u64) < 4u64, (f_cell & 0xf0u64) == 0u64;
-                            let post_frame = crate::specs::Part1LegacyFrame {
-                                plane: mq.ghost_plane@,
-                                state: mq.ghost_bp@,
-                                symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
-                                statistics: mq.ghost_stats@,
-                            };
-                            fast_cleanup_cell_step(
-                                w, h, pre_cell_flags, pre_cell_mag, cell_frame, post_frame,
-                                x, (y0 + r) as usize, orientation, false, true, sig, mid_mq, true,
-                            );
-                        }
-                    }
-                    r += 1;
                 }
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert(fast_pass0_future_insig(w, h, mq.ghost_plane@, s as int, (x + 1) as int, 0));
-                }
+                r += 1;
             }
             #[cfg(verus_keep_ghost)]
             proof! {
+                assert(fast_pass0_future_insig(w, h, mq.ghost_plane@, s as int, (x + 1) as int, 0));
                 reveal_with_fuel(crate::specs::part1_legacy_columns, 2);
                 reveal_with_fuel(crate::specs::part1_legacy_rows, 2);
-                reveal_with_fuel(crate::specs::part1_legacy_cleanup_rows, 2);
             }
             x += 1;
         }
@@ -4279,7 +4861,228 @@ fn pass_cleanup_first_noncausal(
     *mq_out = mq;
 }
 
-/// Significance Propagation pass with single-load 4-row column fast-skip and branchless MQ decode.
+/// Single-row helper for non-causal full 4-row stripes in Significance Propagation.
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires
+        r < 4,
+        x < w && 4 * s + 4 <= h && fw == w + 2 && idx == (s + 1) * fw + (x + 1),
+        zero_lut@ == match orientation {
+            SubbandOrientation::Ll | SubbandOrientation::Lh => ZERO_NORMAL@,
+            SubbandOrientation::Hl => ZERO_HL@,
+            SubbandOrientation::Hh => ZERO_HH@,
+        },
+        old(mq).mq_ok(),
+        old(mq).ghost_bp@.bitplane < 31u16,
+        oneplushalf == (((1u32 << (old(mq).ghost_bp@.bitplane as u32)) << 1u32) | (1u32 << (old(mq).ghost_bp@.bitplane as u32))),
+        crate::specs::fast_flags_match_plane(w, h, old(flags)@, old(mag)@, old(mq).ghost_plane@),
+        crate::specs::fast_vis_match_state(w, h, old(flags)@, old(mq).ghost_plane@, old(mq).ghost_bp@),
+        old(mq).ov_mask == 0u32 ==> (
+            (old(mq).ghost_mq@.work_units as nat + 34nat) <= old(mq).ghost_mq@.maximum_work_units as nat
+            && (old(mq).ghost_mq@.work_units as nat + 34nat) < u64::MAX
+            && (old(mq).ghost_stats@.coefficients_scanned as nat + 1nat) <= u32::MAX
+            && (old(mq).ghost_stats@.coding_symbols as nat + 2nat) <= u32::MAX
+            && (old(mq).ghost_stats@.newly_significant as nat + 1nat) <= u32::MAX
+        ),
+    ensures
+        final(mq).mq_ok(),
+        final(mq).padded@ == old(mq).padded@,
+        final(mq).ghost_mq@.input == old(mq).ghost_mq@.input,
+        final(mq).ghost_mq@.maximum_work_units == old(mq).ghost_mq@.maximum_work_units,
+        final(mq).ghost_bp@.bitplane == old(mq).ghost_bp@.bitplane,
+        final(mq).ghost_bp@.significance_propagation_complete == old(mq).ghost_bp@.significance_propagation_complete,
+        final(mq).ghost_bp@.magnitude_refinement_complete == old(mq).ghost_bp@.magnitude_refinement_complete,
+        final(mq).ghost_bp@.cleanup_complete == old(mq).ghost_bp@.cleanup_complete,
+        final(flags)@.len() == old(flags)@.len(),
+        final(mag)@.len() == old(mag)@.len(),
+        crate::specs::fast_flags_match_plane(w, h, final(flags)@, final(mag)@, final(mq).ghost_plane@),
+        crate::specs::fast_vis_match_state(w, h, final(flags)@, final(mq).ghost_plane@, final(mq).ghost_bp@),
+        old(mq).ov_mask != 0u32 ==> final(mq).ov_mask != 0u32,
+        final(mq).ov_mask == 0u32 ==> ({
+            let pre_frame = crate::specs::Part1LegacyFrame {
+                plane: old(mq).ghost_plane@,
+                state: old(mq).ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(old(mq).ghost_mq@),
+                statistics: old(mq).ghost_stats@,
+            };
+            let post_frame = crate::specs::Part1LegacyFrame {
+                plane: final(mq).ghost_plane@,
+                state: final(mq).ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(final(mq).ghost_mq@),
+                statistics: final(mq).ghost_stats@,
+            };
+            crate::specs::part1_legacy_rows(pre_frame, x as u16, (4 * s) as u16, r as nat, 4, orientation, false, 0u8)
+                == crate::specs::part1_legacy_rows(post_frame, x as u16, (4 * s) as u16, (r + 1) as nat, 4, orientation, false, 0u8)
+                && final(mq).ghost_stats@.coefficients_scanned == (old(mq).ghost_stats@.coefficients_scanned + 1u32) as u32
+                && final(mq).ghost_stats@.coding_symbols as nat <= old(mq).ghost_stats@.coding_symbols as nat + 2nat
+                && final(mq).ghost_stats@.newly_significant as nat <= old(mq).ghost_stats@.newly_significant as nat + 1nat
+                && final(mq).ghost_stats@.refined_coefficients == old(mq).ghost_stats@.refined_coefficients
+                && final(mq).ghost_stats@.run_mode_columns == old(mq).ghost_stats@.run_mode_columns
+                && final(mq).ghost_mq@.work_units <= old(mq).ghost_mq@.work_units + 34u64
+        }),
+))]
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn sigprop_row_noncausal(
+    mq: &mut FastMq<'_>,
+    flags: &mut [u64],
+    mag: &mut [u32],
+    zero_lut: &[u8; 256],
+    fw: usize,
+    idx: usize,
+    x: usize,
+    s: usize,
+    r: usize,
+    w: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] orientation: SubbandOrientation,
+    oneplushalf: u32,
+    #[cfg(verus_keep_ghost)] h: usize,
+) {
+    let y0 = 4 * s;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::fast_idx_bounds(w, h, x, s);
+    }
+    let f = flags[idx];
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost cell_frame = crate::specs::Part1LegacyFrame {
+            plane: mq.ghost_plane@,
+            state: mq.ghost_bp@,
+            symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+            statistics: mq.ghost_stats@,
+        };
+        let ghost pre_cell_flags = flags@;
+        let ghost pre_cell_mag = mag@;
+    }
+    if (f & (1_u64 << r)) != 0 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if mq.ov_mask == 0u32 {
+                let post_frame = crate::specs::Part1LegacyFrame {
+                    statistics: Tier1PassStatistics {
+                        coefficients_scanned: (cell_frame.statistics.coefficients_scanned + 1u32) as u32,
+                        ..cell_frame.statistics
+                    },
+                    ..cell_frame
+                };
+                fast_sig_cell_step(
+                    w, h, pre_cell_flags, flags@, pre_cell_mag, mag@,
+                    cell_frame, post_frame, x, (y0 + r) as usize, orientation, false, false, false, mq.ghost_mq@,
+                );
+                mq.ghost_stats@ = post_frame.statistics;
+                reveal_with_fuel(crate::specs::part1_legacy_rows, 2);
+            }
+        }
+        return;
+    }
+    let zc_bits = ((f >> (16 + 8 * r)) & 0xff) as u8;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((zc_bits & 0xffu8) == zc_bits) by (bit_vector);
+    }
+    if zc_bits == 0 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if mq.ov_mask == 0u32 {
+                let post_frame = crate::specs::Part1LegacyFrame {
+                    statistics: Tier1PassStatistics {
+                        coefficients_scanned: (cell_frame.statistics.coefficients_scanned + 1u32) as u32,
+                        ..cell_frame.statistics
+                    },
+                    ..cell_frame
+                };
+                fast_sig_cell_step(
+                    w, h, pre_cell_flags, flags@, pre_cell_mag, mag@,
+                    cell_frame, post_frame, x, (y0 + r) as usize, orientation, false, false, false, mq.ghost_mq@,
+                );
+                mq.ghost_stats@ = post_frame.statistics;
+                reveal_with_fuel(crate::specs::part1_legacy_rows, 2);
+            }
+        }
+        return;
+    }
+    flags[idx] = f | (1_u64 << (4 + r));
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((y0 + r) * w + x < w * h) by (nonlinear_arith) requires x < w, y0 + r < h;
+        crate::specs::fast_set_vis_preserves_plane(
+            w, h, pre_cell_flags, flags@, mag@, mq.ghost_plane@, mq.ghost_bp@, x, s, r,
+        );
+        mq.ghost_bp@ = crate::specs::Part1LegacyBitplane {
+            significance_visited: mq.ghost_bp@.significance_visited.update(((y0 + r) * w + x) as int, true),
+            ..mq.ghost_bp@
+        };
+        fast_zero_lut_matches(orientation, zc_bits);
+    }
+    let cx = usize::from(zero_lut[usize::from(zc_bits)]);
+    let sig = mq.decode_fast_mps(cx);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost mid_mq = mq.ghost_mq@;
+        let ghost mid_flags = flags@;
+        let ghost mid_mag = mag@;
+        let ghost mid_plane = mq.ghost_plane@;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if mq.ov_mask == 0u32 {
+            mq.ghost_stats@ = Tier1PassStatistics {
+                coefficients_scanned: (cell_frame.statistics.coefficients_scanned + 1u32) as u32,
+                coding_symbols: (cell_frame.statistics.coding_symbols + 1u32) as u32,
+                ..cell_frame.statistics
+            };
+        }
+    }
+    if sig {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let _c = mq.ghost_plane@.coefficients[((y0 + r) * w + x) as int];
+            assert(!_c.significant);
+        }
+        decode_sign_and_mark(
+            mq,
+            flags,
+            mag,
+            fw,
+            idx,
+            r,
+            x,
+            y0 + r,
+            w,
+            oneplushalf,
+            false,
+            #[cfg(verus_keep_ghost)]
+            h,
+        );
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            fast_mark_preserves_vis_state(
+                w, h, mid_flags, flags@, mid_mag, mag@, mid_plane, mq.ghost_plane@, mq.ghost_bp@,
+                x, (y0 + r) as usize, mq.ghost_bp@.bitplane,
+                mq.ghost_plane@.coefficients[((y0 + r) * w + x) as int].negative,
+            );
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if mq.ov_mask == 0u32 {
+            let post_frame = crate::specs::Part1LegacyFrame {
+                plane: mq.ghost_plane@,
+                state: mq.ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                statistics: mq.ghost_stats@,
+            };
+            fast_sig_cell_step(
+                w, h, pre_cell_flags, flags@, pre_cell_mag, mag@,
+                cell_frame, post_frame, x, (y0 + r) as usize, orientation, false, true, sig, mid_mq,
+            );
+            reveal_with_fuel(crate::specs::part1_legacy_rows, 2);
+        }
+    }
+}
+
+/// Significance Propagation pass with single-load 4-row column fast-skip and fast-MPS ZC decode.
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(
     requires
@@ -4341,6 +5144,7 @@ fn pass_sigprop(
     let mut mq = *mq_out;
     let zero_lut = zero_lut_for_orientation(orientation);
     let fw = w + 2;
+    let full_stripes = h / 4;
     #[allow(clippy::manual_div_ceil)]
     let sh = (h + 3) / 4;
     #[cfg(verus_keep_ghost)]
@@ -4355,6 +5159,252 @@ fn pass_sigprop(
         };
     }
     let mut s = 0_usize;
+    if !causal {
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                !causal,
+                s <= full_stripes,
+                full_stripes == h / 4,
+                sh == (h + 3) / 4,
+                fw == w + 2,
+                zero_lut@ == match orientation {
+                    SubbandOrientation::Ll | SubbandOrientation::Lh => ZERO_NORMAL@,
+                    SubbandOrientation::Hl => ZERO_HL@,
+                    SubbandOrientation::Hh => ZERO_HH@,
+                },
+                mq.mq_ok(),
+                mq.padded@ == old(mq_out).padded@,
+                mq.ghost_mq@.input == init_mq.input,
+                mq.ghost_mq@.maximum_work_units == init_mq.maximum_work_units,
+                mq.ghost_bp@.bitplane == old(mq_out).ghost_bp@.bitplane,
+                mq.ghost_bp@.significance_propagation_complete == old(mq_out).ghost_bp@.significance_propagation_complete,
+                mq.ghost_bp@.magnitude_refinement_complete == old(mq_out).ghost_bp@.magnitude_refinement_complete,
+                mq.ghost_bp@.cleanup_complete == old(mq_out).ghost_bp@.cleanup_complete,
+                mq.ghost_bp@.bitplane < 31u16,
+                oneplushalf == (((1u32 << (mq.ghost_bp@.bitplane as u32)) << 1u32) | (1u32 << (mq.ghost_bp@.bitplane as u32))),
+                flags@.len() == old(flags)@.len(),
+                mag@.len() == old(mag)@.len(),
+                crate::specs::fast_flags_match_plane(w, h, flags@, mag@, mq.ghost_plane@),
+                crate::specs::fast_vis_match_state(w, h, flags@, mq.ghost_plane@, mq.ghost_bp@),
+                init_ov != 0u32 ==> mq.ov_mask != 0u32,
+                init_ov == 0u32 ==> (
+                    (init_mq.work_units as nat + (w * h) as nat * 34nat) <= init_mq.maximum_work_units as nat
+                    && (init_mq.work_units as nat + (w * h) as nat * 34nat) < u64::MAX
+                ),
+                mq.ov_mask == 0u32 ==> ({
+                    let done_rows: nat = (4 * s) as nat;
+                    let cur_frame = crate::specs::Part1LegacyFrame {
+                        plane: mq.ghost_plane@,
+                        state: mq.ghost_bp@,
+                        symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                        statistics: mq.ghost_stats@,
+                    };
+                    crate::specs::part1_legacy_stripes(init_frame, 0, w as u16, h as u16, orientation, false, 0u8)
+                        == crate::specs::part1_legacy_stripes(cur_frame, done_rows, w as u16, h as u16, orientation, false, 0u8)
+                        && fast_stats_bounded(mq.ghost_stats@, done_rows * (w as nat))
+                        && mq.ghost_mq@.work_units as nat <= init_mq.work_units as nat + done_rows * (w as nat) * 34nat
+                }),
+            decreases full_stripes - s,
+        ))]
+        while s < full_stripes {
+            #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))]
+            let y0 = 4 * s;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert((s + 1) * fw <= 1025 * 4098) by (nonlinear_arith)
+                    requires s < full_stripes, full_stripes == h / 4, h <= 4096, fw == w + 2, w <= 4096;
+            }
+            let row_base = (s + 1) * fw + 1;
+            #[cfg(verus_keep_ghost)]
+            proof_decl! {
+                let ghost stripe_ov = mq.ov_mask;
+                let ghost stripe_frame = crate::specs::Part1LegacyFrame {
+                    plane: mq.ghost_plane@,
+                    state: mq.ghost_bp@,
+                    symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                    statistics: mq.ghost_stats@,
+                };
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(y0 + 4 <= h);
+                assert((y0 * w) as nat + (w * 4) as nat == ((y0 + 4) * w) as nat) by (nonlinear_arith);
+                assert(((y0 + 4) * w) as nat <= (w * h) as nat) by (nonlinear_arith) requires y0 + 4 <= h;
+            }
+            let mut x = 0_usize;
+            #[cfg_attr(verus_keep_ghost, verus_spec(
+                invariant
+                    !causal,
+                    s < full_stripes,
+                    full_stripes == h / 4,
+                    x <= w,
+                    y0 == 4 * s,
+                    y0 + 4 <= h,
+                    row_base == (s + 1) * fw + 1,
+                    fw == w + 2,
+                    zero_lut@ == match orientation {
+                        SubbandOrientation::Ll | SubbandOrientation::Lh => ZERO_NORMAL@,
+                        SubbandOrientation::Hl => ZERO_HL@,
+                        SubbandOrientation::Hh => ZERO_HH@,
+                    },
+                    mq.mq_ok(),
+                    mq.padded@ == old(mq_out).padded@,
+                    mq.ghost_mq@.input == init_mq.input,
+                    mq.ghost_mq@.maximum_work_units == init_mq.maximum_work_units,
+                    mq.ghost_bp@.bitplane == old(mq_out).ghost_bp@.bitplane,
+                    mq.ghost_bp@.significance_propagation_complete == old(mq_out).ghost_bp@.significance_propagation_complete,
+                    mq.ghost_bp@.magnitude_refinement_complete == old(mq_out).ghost_bp@.magnitude_refinement_complete,
+                    mq.ghost_bp@.cleanup_complete == old(mq_out).ghost_bp@.cleanup_complete,
+                    mq.ghost_bp@.bitplane < 31u16,
+                    oneplushalf == (((1u32 << (mq.ghost_bp@.bitplane as u32)) << 1u32) | (1u32 << (mq.ghost_bp@.bitplane as u32))),
+                    flags@.len() == old(flags)@.len(),
+                    mag@.len() == old(mag)@.len(),
+                    crate::specs::fast_flags_match_plane(w, h, flags@, mag@, mq.ghost_plane@),
+                    crate::specs::fast_vis_match_state(w, h, flags@, mq.ghost_plane@, mq.ghost_bp@),
+                    init_ov != 0u32 ==> mq.ov_mask != 0u32,
+                    stripe_ov != 0u32 ==> mq.ov_mask != 0u32,
+                    init_ov == 0u32 ==> (
+                        (init_mq.work_units as nat + (w * h) as nat * 34nat) <= init_mq.maximum_work_units as nat
+                        && (init_mq.work_units as nat + (w * h) as nat * 34nat) < u64::MAX
+                    ),
+                    mq.ov_mask == 0u32 ==> ({
+                        let scanned: nat = (y0 * w) as nat + (x * 4) as nat;
+                        let cur_frame = crate::specs::Part1LegacyFrame {
+                            plane: mq.ghost_plane@,
+                            state: mq.ghost_bp@,
+                            symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                            statistics: mq.ghost_stats@,
+                        };
+                        crate::specs::part1_legacy_columns(stripe_frame, 0, y0 as u16, 4, w as u16, orientation, false, 0u8)
+                            == crate::specs::part1_legacy_columns(cur_frame, x as nat, y0 as u16, 4, w as u16, orientation, false, 0u8)
+                            && fast_stats_bounded(mq.ghost_stats@, scanned)
+                            && mq.ghost_mq@.work_units as nat <= init_mq.work_units as nat + scanned * 34nat
+                    }),
+                decreases w - x,
+            ))]
+            while x < w {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    crate::specs::fast_idx_bounds(w, h, x, s);
+                    assert(row_base + x == (s + 1) * fw + (x + 1));
+                }
+                let idx = row_base + x;
+                #[cfg(verus_keep_ghost)]
+                proof_decl! {
+                    let ghost col_frame = crate::specs::Part1LegacyFrame {
+                        plane: mq.ghost_plane@,
+                        state: mq.ghost_bp@,
+                        symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                        statistics: mq.ghost_stats@,
+                    };
+                    let ghost col_scanned: nat = (y0 * w) as nat + (x * 4) as nat;
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(col_scanned + 4nat == (y0 * w) as nat + ((x + 1) * 4) as nat) by (nonlinear_arith)
+                        requires col_scanned == (y0 * w) as nat + (x * 4) as nat;
+                    assert(col_scanned + 4nat <= (w * h) as nat) by (nonlinear_arith)
+                        requires x < w, y0 + 4 <= h, col_scanned == (y0 * w) as nat + (x * 4) as nat;
+                }
+                let f0 = flags[idx];
+                if (f0 & 0x0000_ffff_ffff_0000) == 0 || (f0 & 0xf) == 0xf {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        if mq.ov_mask == 0u32 {
+                            crate::specs::fast_sigprop_skip_column(w, h, flags@, mag@, col_frame, x, s, 4, orientation, false);
+                            mq.ghost_stats@ = Tier1PassStatistics {
+                                coefficients_scanned: (col_frame.statistics.coefficients_scanned + 4u32) as u32,
+                                ..col_frame.statistics
+                            };
+                        }
+                        reveal_with_fuel(crate::specs::part1_legacy_columns, 2);
+                    }
+                    x += 1;
+                    continue;
+                }
+                sigprop_row_noncausal(
+                    &mut mq,
+                    flags,
+                    mag,
+                    zero_lut,
+                    fw,
+                    idx,
+                    x,
+                    s,
+                    0,
+                    w,
+                    orientation,
+                    oneplushalf,
+                    #[cfg(verus_keep_ghost)]
+                    h,
+                );
+                sigprop_row_noncausal(
+                    &mut mq,
+                    flags,
+                    mag,
+                    zero_lut,
+                    fw,
+                    idx,
+                    x,
+                    s,
+                    1,
+                    w,
+                    orientation,
+                    oneplushalf,
+                    #[cfg(verus_keep_ghost)]
+                    h,
+                );
+                sigprop_row_noncausal(
+                    &mut mq,
+                    flags,
+                    mag,
+                    zero_lut,
+                    fw,
+                    idx,
+                    x,
+                    s,
+                    2,
+                    w,
+                    orientation,
+                    oneplushalf,
+                    #[cfg(verus_keep_ghost)]
+                    h,
+                );
+                sigprop_row_noncausal(
+                    &mut mq,
+                    flags,
+                    mag,
+                    zero_lut,
+                    fw,
+                    idx,
+                    x,
+                    s,
+                    3,
+                    w,
+                    orientation,
+                    oneplushalf,
+                    #[cfg(verus_keep_ghost)]
+                    h,
+                );
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    reveal_with_fuel(crate::specs::part1_legacy_columns, 2);
+                    reveal_with_fuel(crate::specs::part1_legacy_rows, 2);
+                }
+                x += 1;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if mq.ov_mask == 0u32 {
+                    assert((y0 * w) as nat + (w * 4) as nat == (4 * (s + 1)) as nat * (w as nat)) by (nonlinear_arith)
+                        requires y0 == 4 * s;
+                }
+                reveal_with_fuel(crate::specs::part1_legacy_stripes, 2);
+                reveal_with_fuel(crate::specs::part1_legacy_columns, 2);
+            }
+            s += 1;
+        }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             s <= sh,
@@ -4679,7 +5729,7 @@ fn pass_sigprop(
                     fast_zero_lut_matches(orientation, zc_bits);
                 }
                 let cx = usize::from(zero_lut[usize::from(zc_bits)]);
-                let sig = mq.decode_branchless(cx);
+                let sig = mq.decode_fast_mps(cx);
                 #[cfg(verus_keep_ghost)]
                 proof_decl! {
                     let ghost mid_mq = mq.ghost_mq@;
@@ -4778,6 +5828,375 @@ fn pass_sigprop(
     *mq_out = mq;
 }
 
+/// Single-row helper for the deep-pass fast path in non-causal Magnitude Refinement (full 4-row stripe).
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires
+        r < 4,
+        x < w && 4 * s + 4 <= h && idx == (s + 1) * (w + 2) + (x + 1),
+        p == (4 * s + r) * w + x,
+        f == flags@[idx as int],
+        todo == (f & !(f >> 4u64) & 0xfu64),
+        (todo & !(f >> 8u64)) == 0u64,
+        *old(st16) < 94u8,
+        crate::specs::fast_mq_valid(
+            old(mq).padded@, old(mq).pos, old(mq).a_hi, old(mq).c, old(mq).ct,
+            old(mq).ctx@.update(16int, *old(st16)), old(mq).ov_mask, old(mq).ghost_mq@,
+        ),
+        old(mq).ghost_bp@.bitplane < 31u16,
+        half == (1u32 << (old(mq).ghost_bp@.bitplane as u32)),
+        crate::specs::fast_flags_match_plane(w, h, flags@, old(mag)@, old(mq).ghost_plane@),
+        crate::specs::fast_vis_match_state(w, h, flags@, old(mq).ghost_plane@, old(mq).ghost_bp@),
+        old(mq).ghost_bp@.significant_before[p as int] ==> (
+            old(mq).ghost_plane@.coefficients[p as int].significant
+            && old(mq).ghost_plane@.coefficients[p as int].legacy_bitplane
+                == Some((old(mq).ghost_bp@.bitplane + 1u16) as u16)
+        ),
+        old(mq).ov_mask == 0u32 ==> (
+            (old(mq).ghost_mq@.work_units as nat + 34nat) <= old(mq).ghost_mq@.maximum_work_units as nat
+            && (old(mq).ghost_mq@.work_units as nat + 34nat) < u64::MAX
+            && (old(mq).ghost_stats@.coefficients_scanned as nat + 1nat) <= u32::MAX
+            && (old(mq).ghost_stats@.coding_symbols as nat + 1nat) <= u32::MAX
+            && (old(mq).ghost_stats@.refined_coefficients as nat + 1nat) <= u32::MAX
+        ),
+    ensures
+        *final(st16) < 94u8,
+        crate::specs::fast_mq_valid(
+            final(mq).padded@, final(mq).pos, final(mq).a_hi, final(mq).c, final(mq).ct,
+            final(mq).ctx@.update(16int, *final(st16)), final(mq).ov_mask, final(mq).ghost_mq@,
+        ),
+        final(mq).padded@ == old(mq).padded@,
+        final(mq).ghost_mq@.input == old(mq).ghost_mq@.input,
+        final(mq).ghost_mq@.maximum_work_units == old(mq).ghost_mq@.maximum_work_units,
+        final(mq).ghost_bp@ == old(mq).ghost_bp@,
+        final(mag)@.len() == old(mag)@.len(),
+        crate::specs::fast_flags_match_plane(w, h, flags@, final(mag)@, final(mq).ghost_plane@),
+        crate::specs::fast_vis_match_state(w, h, flags@, final(mq).ghost_plane@, final(mq).ghost_bp@),
+        forall|i: int| 0 <= i < (w * h) as int && i != p as int ==>
+            final(mq).ghost_plane@.coefficients[i] == old(mq).ghost_plane@.coefficients[i],
+        old(mq).ov_mask != 0u32 ==> final(mq).ov_mask != 0u32,
+        final(mq).ov_mask == 0u32 ==> ({
+            let pre_frame = crate::specs::Part1LegacyFrame {
+                plane: old(mq).ghost_plane@,
+                state: old(mq).ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(old(mq).ghost_mq@),
+                statistics: old(mq).ghost_stats@,
+            };
+            let post_frame = crate::specs::Part1LegacyFrame {
+                plane: final(mq).ghost_plane@,
+                state: final(mq).ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(final(mq).ghost_mq@),
+                statistics: final(mq).ghost_stats@,
+            };
+            crate::specs::part1_legacy_rows(pre_frame, x as u16, (4 * s) as u16, r as nat, 4, SubbandOrientation::Ll, false, 1u8)
+                == crate::specs::part1_legacy_rows(post_frame, x as u16, (4 * s) as u16, (r + 1) as nat, 4, SubbandOrientation::Ll, false, 1u8)
+                && final(mq).ghost_stats@.coefficients_scanned == (old(mq).ghost_stats@.coefficients_scanned + 1u32) as u32
+                && final(mq).ghost_stats@.coding_symbols as nat <= old(mq).ghost_stats@.coding_symbols as nat + 1nat
+                && final(mq).ghost_stats@.newly_significant == old(mq).ghost_stats@.newly_significant
+                && final(mq).ghost_stats@.refined_coefficients as nat <= old(mq).ghost_stats@.refined_coefficients as nat + 1nat
+                && final(mq).ghost_stats@.run_mode_columns == old(mq).ghost_stats@.run_mode_columns
+                && final(mq).ghost_mq@.work_units <= old(mq).ghost_mq@.work_units + 34u64
+        }),
+))]
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn magref_deep_row(
+    mq: &mut FastMq<'_>,
+    st16: &mut u8,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] flags: &[u64],
+    mag: &mut [u32],
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] idx: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] x: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] s: usize,
+    r: usize,
+    p: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] w: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] f: u64,
+    todo: u64,
+    half: u32,
+    #[cfg(verus_keep_ghost)] h: usize,
+) {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost y0 = 4 * s;
+        let ghost cell_frame = crate::specs::Part1LegacyFrame {
+            plane: mq.ghost_plane@,
+            state: mq.ghost_bp@,
+            symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+            statistics: mq.ghost_stats@,
+        };
+        let ghost pre_cell_mag = mag@;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::fast_idx_bounds(w, h, x, s);
+        let ru: u64 = r as u64;
+        assert(
+            (((todo & (1u64 << ru)) != 0u64) == ((f & (1u64 << ru)) != 0u64 && (f & (1u64 << (4u64 + ru))) == 0u64))
+            && (((todo & (1u64 << ru)) != 0u64) ==> (f & (1u64 << (8u64 + ru))) != 0u64)
+        ) by (bit_vector)
+            requires ru < 4u64,
+                todo == (f & !(f >> 4u64) & 0xfu64),
+                (todo & !(f >> 8u64)) == 0u64;
+    }
+    if (todo & (1_u64 << r)) != 0 {
+        let bit = mq.decode_branchless_cx16(st16);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert((y0 + r) * w + x < w * h && w * h <= 4096) by (nonlinear_arith)
+                requires x < w, y0 + r < h, w * h <= 4096;
+        }
+        let m = mag[p];
+        mag[p] = if bit {
+            m.wrapping_add(half)
+        } else {
+            m.wrapping_sub(half)
+        };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let _v = cell_frame.state.significance_visited[p as int];
+            let _c = cell_frame.plane.coefficients[p as int];
+            assert(cell_frame.state.significant_before[p as int]);
+            assert((f | (1u64 << ((8 + r) as u64))) == f) by (bit_vector)
+                requires (r as u64) < 4u64, (f & (1u64 << (8u64 + (r as u64)))) != 0u64;
+            assert(flags@ == flags@.update(idx as int, f | (1u64 << ((8 + r) as u64)))) by {
+                assert(flags@ =~= flags@.update(idx as int, f | (1u64 << ((8 + r) as u64))));
+            }
+            crate::specs::fast_magref_cell_preserves_plane(
+                w, h, flags@, flags@, pre_cell_mag, mag@,
+                cell_frame.plane, x, s, r, cell_frame.state.bitplane, bit,
+            );
+            let refined = crate::specs::part1_legacy_refine(
+                cell_frame.plane, x as u16, (y0 + r) as u16, cell_frame.state.bitplane, bit,
+            );
+            mq.ghost_plane@ = refined.1;
+            reveal(crate::specs::part1_legacy_refine);
+            fast_magref_preserves_vis_state(
+                w, h, flags@, flags@, cell_frame.plane, mq.ghost_plane@, cell_frame.state, x, s, r,
+            );
+            if mq.ov_mask == 0u32 {
+                fast_mag_cell_step(
+                    w, h, flags@, pre_cell_mag, cell_frame, mq.ghost_mq@,
+                    x, (y0 + r) as usize, false, true, 16usize, bit,
+                );
+                mq.ghost_stats@ = Tier1PassStatistics {
+                    coefficients_scanned: (cell_frame.statistics.coefficients_scanned + 1u32) as u32,
+                    coding_symbols: (cell_frame.statistics.coding_symbols + 1u32) as u32,
+                    refined_coefficients: (cell_frame.statistics.refined_coefficients + 1u32) as u32,
+                    ..cell_frame.statistics
+                };
+                reveal_with_fuel(crate::specs::part1_legacy_rows, 2);
+            }
+        }
+    } else {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if mq.ov_mask == 0u32 {
+                fast_mag_cell_step(
+                    w, h, flags@, pre_cell_mag, cell_frame, mq.ghost_mq@,
+                    x, (y0 + r) as usize, false, false, 16usize, false,
+                );
+                mq.ghost_stats@ = Tier1PassStatistics {
+                    coefficients_scanned: (cell_frame.statistics.coefficients_scanned + 1u32) as u32,
+                    ..cell_frame.statistics
+                };
+                reveal_with_fuel(crate::specs::part1_legacy_rows, 2);
+            }
+        }
+    }
+}
+
+/// Single-row helper for the first-refinement path in non-causal Magnitude Refinement (full 4-row stripe).
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires
+        r < 4,
+        x < w && 4 * s + 4 <= h && idx == (s + 1) * (w + 2) + (x + 1),
+        p == (4 * s + r) * w + x,
+        *old(f_cur) == old(flags)@[idx as int],
+        todo == (*old(f_cur) & !(*old(f_cur) >> 4u64) & 0xfu64),
+        old(mq).mq_ok(),
+        old(mq).ghost_bp@.bitplane < 31u16,
+        half == (1u32 << (old(mq).ghost_bp@.bitplane as u32)),
+        crate::specs::fast_flags_match_plane(w, h, old(flags)@, old(mag)@, old(mq).ghost_plane@),
+        crate::specs::fast_vis_match_state(w, h, old(flags)@, old(mq).ghost_plane@, old(mq).ghost_bp@),
+        old(mq).ghost_bp@.significant_before[p as int] ==> (
+            old(mq).ghost_plane@.coefficients[p as int].significant
+            && old(mq).ghost_plane@.coefficients[p as int].legacy_bitplane
+                == Some((old(mq).ghost_bp@.bitplane + 1u16) as u16)
+        ),
+        old(mq).ov_mask == 0u32 ==> (
+            (old(mq).ghost_mq@.work_units as nat + 34nat) <= old(mq).ghost_mq@.maximum_work_units as nat
+            && (old(mq).ghost_mq@.work_units as nat + 34nat) < u64::MAX
+            && (old(mq).ghost_stats@.coefficients_scanned as nat + 1nat) <= u32::MAX
+            && (old(mq).ghost_stats@.coding_symbols as nat + 1nat) <= u32::MAX
+            && (old(mq).ghost_stats@.refined_coefficients as nat + 1nat) <= u32::MAX
+        ),
+    ensures
+        final(mq).mq_ok(),
+        final(mq).padded@ == old(mq).padded@,
+        final(mq).ghost_mq@.input == old(mq).ghost_mq@.input,
+        final(mq).ghost_mq@.maximum_work_units == old(mq).ghost_mq@.maximum_work_units,
+        final(mq).ghost_bp@ == old(mq).ghost_bp@,
+        final(flags)@.len() == old(flags)@.len(),
+        final(mag)@.len() == old(mag)@.len(),
+        *final(f_cur) == final(flags)@[idx as int],
+        todo == (*final(f_cur) & !(*final(f_cur) >> 4u64) & 0xfu64),
+        crate::specs::fast_flags_match_plane(w, h, final(flags)@, final(mag)@, final(mq).ghost_plane@),
+        crate::specs::fast_vis_match_state(w, h, final(flags)@, final(mq).ghost_plane@, final(mq).ghost_bp@),
+        forall|i: int| 0 <= i < (w * h) as int && i != p as int ==>
+            final(mq).ghost_plane@.coefficients[i] == old(mq).ghost_plane@.coefficients[i],
+        old(mq).ov_mask != 0u32 ==> final(mq).ov_mask != 0u32,
+        final(mq).ov_mask == 0u32 ==> ({
+            let pre_frame = crate::specs::Part1LegacyFrame {
+                plane: old(mq).ghost_plane@,
+                state: old(mq).ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(old(mq).ghost_mq@),
+                statistics: old(mq).ghost_stats@,
+            };
+            let post_frame = crate::specs::Part1LegacyFrame {
+                plane: final(mq).ghost_plane@,
+                state: final(mq).ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(final(mq).ghost_mq@),
+                statistics: final(mq).ghost_stats@,
+            };
+            crate::specs::part1_legacy_rows(pre_frame, x as u16, (4 * s) as u16, r as nat, 4, SubbandOrientation::Ll, false, 1u8)
+                == crate::specs::part1_legacy_rows(post_frame, x as u16, (4 * s) as u16, (r + 1) as nat, 4, SubbandOrientation::Ll, false, 1u8)
+                && final(mq).ghost_stats@.coefficients_scanned == (old(mq).ghost_stats@.coefficients_scanned + 1u32) as u32
+                && final(mq).ghost_stats@.coding_symbols as nat <= old(mq).ghost_stats@.coding_symbols as nat + 1nat
+                && final(mq).ghost_stats@.newly_significant == old(mq).ghost_stats@.newly_significant
+                && final(mq).ghost_stats@.refined_coefficients as nat <= old(mq).ghost_stats@.refined_coefficients as nat + 1nat
+                && final(mq).ghost_stats@.run_mode_columns == old(mq).ghost_stats@.run_mode_columns
+                && final(mq).ghost_mq@.work_units <= old(mq).ghost_mq@.work_units + 34u64
+        }),
+))]
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn magref_general_row_noncausal(
+    mq: &mut FastMq<'_>,
+    flags: &mut [u64],
+    mag: &mut [u32],
+    f_cur: &mut u64,
+    idx: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] x: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] s: usize,
+    r: usize,
+    p: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] w: usize,
+    todo: u64,
+    half: u32,
+    #[cfg(verus_keep_ghost)] h: usize,
+) {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost y0 = 4 * s;
+        let ghost cell_frame = crate::specs::Part1LegacyFrame {
+            plane: mq.ghost_plane@,
+            state: mq.ghost_bp@,
+            symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+            statistics: mq.ghost_stats@,
+        };
+        let ghost pre_cell_flags = flags@;
+        let ghost pre_cell_mag = mag@;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::fast_idx_bounds(w, h, x, s);
+        let ru: u64 = r as u64;
+        let fc = *f_cur;
+        assert(((todo & (1u64 << ru)) != 0u64) == ((fc & (1u64 << ru)) != 0u64 && (fc & (1u64 << (4u64 + ru))) == 0u64)) by (bit_vector)
+            requires ru < 4u64, todo == (fc & !(fc >> 4u64) & 0xfu64);
+    }
+    if (todo & (1_u64 << r)) != 0 {
+        let f_val = *f_cur;
+        let refined = (f_val & (1_u64 << (8 + r))) != 0;
+        let cx: usize = if refined {
+            16
+        } else {
+            let zc_bits = ((f_val >> (16 + 8 * r)) & 0xff) as u8;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert((zc_bits & 0xffu8) == zc_bits) by (bit_vector);
+            }
+            if zc_bits != 0 { 15 } else { 14 }
+        };
+        let bit = mq.decode_branchless(cx);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert((y0 + r) * w + x < w * h && w * h <= 4096) by (nonlinear_arith)
+                requires x < w, y0 + r < h, w * h <= 4096;
+        }
+        let m = mag[p];
+        mag[p] = if bit {
+            m.wrapping_add(half)
+        } else {
+            m.wrapping_sub(half)
+        };
+        if !refined {
+            *f_cur = f_val | (1_u64 << (8 + r));
+            flags[idx] = *f_cur;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let _v = cell_frame.state.significance_visited[p as int];
+            let _c = cell_frame.plane.coefficients[p as int];
+            assert(cell_frame.state.significant_before[p as int]);
+            let f_old = pre_cell_flags[idx as int];
+            let f_new = *f_cur;
+            let ru: u64 = r as u64;
+            assert(f_new == (f_old | (1u64 << (8u64 + ru)))
+                && (f_new & !(f_new >> 4u64) & 0xfu64) == todo) by (bit_vector)
+                requires ru < 4u64,
+                    refined == ((f_old & (1u64 << (8u64 + ru))) != 0u64),
+                    f_new == (if refined { f_old } else { f_old | (1u64 << (8u64 + ru)) }),
+                    todo == (f_old & !(f_old >> 4u64) & 0xfu64);
+            assert(flags@ == pre_cell_flags.update(idx as int, f_old | (1u64 << ((8 + r) as u64)))) by {
+                assert(flags@ =~= pre_cell_flags.update(idx as int, f_old | (1u64 << ((8 + r) as u64))));
+            }
+            crate::specs::fast_magref_cell_preserves_plane(
+                w, h, pre_cell_flags, flags@, pre_cell_mag, mag@,
+                cell_frame.plane, x, s, r, cell_frame.state.bitplane, bit,
+            );
+            let ref_res = crate::specs::part1_legacy_refine(
+                cell_frame.plane, x as u16, (y0 + r) as u16, cell_frame.state.bitplane, bit,
+            );
+            mq.ghost_plane@ = ref_res.1;
+            reveal(crate::specs::part1_legacy_refine);
+            fast_magref_preserves_vis_state(
+                w, h, pre_cell_flags, flags@, cell_frame.plane, mq.ghost_plane@, cell_frame.state, x, s, r,
+            );
+            if mq.ov_mask == 0u32 {
+                fast_mag_cell_step(
+                    w, h, pre_cell_flags, pre_cell_mag, cell_frame, mq.ghost_mq@,
+                    x, (y0 + r) as usize, false, true, cx, bit,
+                );
+                mq.ghost_stats@ = Tier1PassStatistics {
+                    coefficients_scanned: (cell_frame.statistics.coefficients_scanned + 1u32) as u32,
+                    coding_symbols: (cell_frame.statistics.coding_symbols + 1u32) as u32,
+                    refined_coefficients: (cell_frame.statistics.refined_coefficients + 1u32) as u32,
+                    ..cell_frame.statistics
+                };
+                reveal_with_fuel(crate::specs::part1_legacy_rows, 2);
+            }
+        }
+    } else {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if mq.ov_mask == 0u32 {
+                fast_mag_cell_step(
+                    w, h, pre_cell_flags, pre_cell_mag, cell_frame, mq.ghost_mq@,
+                    x, (y0 + r) as usize, false, false, 16usize, false,
+                );
+                mq.ghost_stats@ = Tier1PassStatistics {
+                    coefficients_scanned: (cell_frame.statistics.coefficients_scanned + 1u32) as u32,
+                    ..cell_frame.statistics
+                };
+                reveal_with_fuel(crate::specs::part1_legacy_rows, 2);
+            }
+        }
+    }
+}
+
 /// Magnitude Refinement pass with single-load column skip, shifted `oneplushalf` `u32` update,
 /// and deep-pass fast path with pass-hoisted context-16 state register (`st16`).
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
@@ -4840,6 +6259,7 @@ fn pass_magref(
 ) {
     let mut mq = *mq_out;
     let fw = w + 2;
+    let full_stripes = h / 4;
     #[allow(clippy::manual_div_ceil)]
     let sh = (h + 3) / 4;
     let mut st16 = mq.ctx[16];
@@ -4857,6 +6277,7 @@ fn pass_magref(
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(mq.ctx@.update(16int, st16) =~= mq.ctx@);
+        assert(0nat * (w as nat) == 0nat) by (nonlinear_arith);
         assert forall|tx: int, ty: int| 0 <= tx < w && 0 <= ty < h && (ty / 4) >= 0int
             && #[trigger] mq.ghost_bp@.significant_before[ty * (w as int) + tx] implies (
                 mq.ghost_plane@.coefficients[ty * (w as int) + tx].significant
@@ -4867,6 +6288,389 @@ fn pass_magref(
         }
     }
     let mut s = 0_usize;
+    if !causal {
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                !causal,
+                s <= full_stripes,
+                full_stripes == h / 4,
+                sh == (h + 3) / 4,
+                fw == w + 2,
+                st16 < 94u8,
+                crate::specs::fast_mq_valid(
+                    mq.padded@, mq.pos, mq.a_hi, mq.c, mq.ct,
+                    mq.ctx@.update(16int, st16), mq.ov_mask, mq.ghost_mq@,
+                ),
+                mq.padded@ == old(mq_out).padded@,
+                mq.ghost_mq@.input == init_mq.input,
+                mq.ghost_mq@.maximum_work_units == init_mq.maximum_work_units,
+                mq.ghost_bp@ == old(mq_out).ghost_bp@,
+                mq.ghost_bp@.bitplane < 31u16,
+                half == (1u32 << (mq.ghost_bp@.bitplane as u32)),
+                flags@.len() == old(flags)@.len(),
+                mag@.len() == old(mag)@.len(),
+                crate::specs::fast_flags_match_plane(w, h, flags@, mag@, mq.ghost_plane@),
+                crate::specs::fast_vis_match_state(w, h, flags@, mq.ghost_plane@, mq.ghost_bp@),
+                forall|tx: int, ty: int| 0 <= tx < w && 0 <= ty < h && (ty / 4) >= s as int
+                    && #[trigger] mq.ghost_bp@.significant_before[ty * (w as int) + tx] ==> (
+                        mq.ghost_plane@.coefficients[ty * (w as int) + tx].significant
+                        && mq.ghost_plane@.coefficients[ty * (w as int) + tx].legacy_bitplane
+                            == Some((mq.ghost_bp@.bitplane + 1u16) as u16)
+                    ),
+                init_ov != 0u32 ==> mq.ov_mask != 0u32,
+                init_ov == 0u32 ==> (
+                    (init_mq.work_units as nat + (w * h) as nat * 34nat) <= init_mq.maximum_work_units as nat
+                    && (init_mq.work_units as nat + (w * h) as nat * 34nat) < u64::MAX
+                ),
+                mq.ov_mask == 0u32 ==> ({
+                    let done_rows: nat = (4 * s) as nat;
+                    let cur_frame = crate::specs::Part1LegacyFrame {
+                        plane: mq.ghost_plane@,
+                        state: mq.ghost_bp@,
+                        symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                        statistics: mq.ghost_stats@,
+                    };
+                    crate::specs::part1_legacy_stripes(init_frame, 0, w as u16, h as u16, SubbandOrientation::Ll, false, 1u8)
+                        == crate::specs::part1_legacy_stripes(cur_frame, done_rows, w as u16, h as u16, SubbandOrientation::Ll, false, 1u8)
+                        && fast_stats_bounded(mq.ghost_stats@, done_rows * (w as nat))
+                        && mq.ghost_mq@.work_units as nat <= init_mq.work_units as nat + done_rows * (w as nat) * 34nat
+                }),
+            decreases full_stripes - s,
+        ))]
+        while s < full_stripes {
+            let y0 = 4 * s;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert((s + 1) * fw <= 1025 * 4098) by (nonlinear_arith)
+                    requires s < full_stripes, full_stripes == h / 4, h <= 4096, fw == w + 2, w <= 4096;
+                assert(y0 + 4 <= h);
+                assert(
+                    y0 * w + w == (y0 + 1) * w
+                    && y0 * w + 2 * w == (y0 + 2) * w
+                    && y0 * w + 3 * w == (y0 + 3) * w
+                    && y0 * w + 4 * w == (y0 + 4) * w
+                    && (y0 + 4) * w <= w * h && w * h <= 4096
+                ) by (nonlinear_arith)
+                    requires y0 + 4 <= h, w * h <= 4096;
+            }
+            let row_base = (s + 1) * fw + 1;
+            let m0 = y0 * w;
+            let m1 = m0 + w;
+            let m2 = m1 + w;
+            let m3 = m2 + w;
+            #[cfg(verus_keep_ghost)]
+            proof_decl! {
+                let ghost stripe_ov = mq.ov_mask;
+                let ghost stripe_frame = crate::specs::Part1LegacyFrame {
+                    plane: mq.ghost_plane@,
+                    state: mq.ghost_bp@,
+                    symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                    statistics: mq.ghost_stats@,
+                };
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert((y0 * w) as nat + (w * 4) as nat == ((y0 + 4) * w) as nat) by (nonlinear_arith);
+                assert(((y0 + 4) * w) as nat <= (w * h) as nat) by (nonlinear_arith) requires y0 + 4 <= h;
+            }
+            let mut x = 0_usize;
+            #[cfg_attr(verus_keep_ghost, verus_spec(
+                invariant
+                    !causal,
+                    s < full_stripes,
+                    full_stripes == h / 4,
+                    x <= w,
+                    y0 == 4 * s,
+                    y0 + 4 <= h,
+                    row_base == (s + 1) * fw + 1,
+                    m0 == y0 * w && m1 == m0 + w && m2 == m1 + w && m3 == m2 + w,
+                    m1 == (y0 + 1) * w && m2 == (y0 + 2) * w && m3 == (y0 + 3) * w,
+                    m3 + w <= w * h,
+                    fw == w + 2,
+                    st16 < 94u8,
+                    crate::specs::fast_mq_valid(
+                        mq.padded@, mq.pos, mq.a_hi, mq.c, mq.ct,
+                        mq.ctx@.update(16int, st16), mq.ov_mask, mq.ghost_mq@,
+                    ),
+                    mq.padded@ == old(mq_out).padded@,
+                    mq.ghost_mq@.input == init_mq.input,
+                    mq.ghost_mq@.maximum_work_units == init_mq.maximum_work_units,
+                    mq.ghost_bp@ == old(mq_out).ghost_bp@,
+                    mq.ghost_bp@.bitplane < 31u16,
+                    half == (1u32 << (mq.ghost_bp@.bitplane as u32)),
+                    flags@.len() == old(flags)@.len(),
+                    mag@.len() == old(mag)@.len(),
+                    crate::specs::fast_flags_match_plane(w, h, flags@, mag@, mq.ghost_plane@),
+                    crate::specs::fast_vis_match_state(w, h, flags@, mq.ghost_plane@, mq.ghost_bp@),
+                    forall|tx: int, ty: int| 0 <= tx < w && 0 <= ty < h
+                        && ((ty / 4) > s as int || ((ty / 4) == s as int && tx >= x as int))
+                        && #[trigger] mq.ghost_bp@.significant_before[ty * (w as int) + tx] ==> (
+                            mq.ghost_plane@.coefficients[ty * (w as int) + tx].significant
+                            && mq.ghost_plane@.coefficients[ty * (w as int) + tx].legacy_bitplane
+                                == Some((mq.ghost_bp@.bitplane + 1u16) as u16)
+                        ),
+                    init_ov != 0u32 ==> mq.ov_mask != 0u32,
+                    stripe_ov != 0u32 ==> mq.ov_mask != 0u32,
+                    init_ov == 0u32 ==> (
+                        (init_mq.work_units as nat + (w * h) as nat * 34nat) <= init_mq.maximum_work_units as nat
+                        && (init_mq.work_units as nat + (w * h) as nat * 34nat) < u64::MAX
+                    ),
+                    mq.ov_mask == 0u32 ==> ({
+                        let scanned: nat = (y0 * w) as nat + (x * 4) as nat;
+                        let cur_frame = crate::specs::Part1LegacyFrame {
+                            plane: mq.ghost_plane@,
+                            state: mq.ghost_bp@,
+                            symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                            statistics: mq.ghost_stats@,
+                        };
+                        crate::specs::part1_legacy_columns(stripe_frame, 0, y0 as u16, 4, w as u16, SubbandOrientation::Ll, false, 1u8)
+                            == crate::specs::part1_legacy_columns(cur_frame, x as nat, y0 as u16, 4, w as u16, SubbandOrientation::Ll, false, 1u8)
+                            && fast_stats_bounded(mq.ghost_stats@, scanned)
+                            && mq.ghost_mq@.work_units as nat <= init_mq.work_units as nat + scanned * 34nat
+                    }),
+                decreases w - x,
+            ))]
+            while x < w {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    crate::specs::fast_idx_bounds(w, h, x, s);
+                    assert(row_base + x == (s + 1) * fw + (x + 1));
+                }
+                let idx = row_base + x;
+                #[cfg(verus_keep_ghost)]
+                proof_decl! {
+                    let ghost col_frame = crate::specs::Part1LegacyFrame {
+                        plane: mq.ghost_plane@,
+                        state: mq.ghost_bp@,
+                        symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                        statistics: mq.ghost_stats@,
+                    };
+                    let ghost col_scanned: nat = (y0 * w) as nat + (x * 4) as nat;
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(col_scanned + 4nat == (y0 * w) as nat + ((x + 1) * 4) as nat) by (nonlinear_arith)
+                        requires col_scanned == (y0 * w) as nat + (x * 4) as nat;
+                    assert(col_scanned + 4nat <= (w * h) as nat) by (nonlinear_arith)
+                        requires x < w, y0 + 4 <= h, col_scanned == (y0 * w) as nat + (x * 4) as nat;
+                }
+                let f = flags[idx];
+                let todo = f & !(f >> 4) & 0xf;
+                if todo == 0 {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        if mq.ov_mask == 0u32 {
+                            crate::specs::fast_magref_skip_column(w, h, flags@, mag@, col_frame, x, s, 4, false);
+                            mq.ghost_stats@ = Tier1PassStatistics {
+                                coefficients_scanned: (col_frame.statistics.coefficients_scanned + 4u32) as u32,
+                                ..col_frame.statistics
+                            };
+                        }
+                        reveal_with_fuel(crate::specs::part1_legacy_columns, 2);
+                    }
+                    x += 1;
+                    continue;
+                }
+                let p0 = m0 + x;
+                let p1 = m1 + x;
+                let p2 = m2 + x;
+                let p3 = m3 + x;
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(p0 < p1 && p1 < p2 && p2 < p3 && p3 < w * h);
+                    let _sb0 = mq.ghost_bp@.significant_before[p0 as int];
+                    let _sb1 = mq.ghost_bp@.significant_before[p1 as int];
+                    let _sb2 = mq.ghost_bp@.significant_before[p2 as int];
+                    let _sb3 = mq.ghost_bp@.significant_before[p3 as int];
+                }
+                if (todo & !(f >> 8)) == 0 {
+                    magref_deep_row(
+                        &mut mq,
+                        &mut st16,
+                        flags,
+                        mag,
+                        idx,
+                        x,
+                        s,
+                        0,
+                        p0,
+                        w,
+                        f,
+                        todo,
+                        half,
+                        #[cfg(verus_keep_ghost)]
+                        h,
+                    );
+                    magref_deep_row(
+                        &mut mq,
+                        &mut st16,
+                        flags,
+                        mag,
+                        idx,
+                        x,
+                        s,
+                        1,
+                        p1,
+                        w,
+                        f,
+                        todo,
+                        half,
+                        #[cfg(verus_keep_ghost)]
+                        h,
+                    );
+                    magref_deep_row(
+                        &mut mq,
+                        &mut st16,
+                        flags,
+                        mag,
+                        idx,
+                        x,
+                        s,
+                        2,
+                        p2,
+                        w,
+                        f,
+                        todo,
+                        half,
+                        #[cfg(verus_keep_ghost)]
+                        h,
+                    );
+                    magref_deep_row(
+                        &mut mq,
+                        &mut st16,
+                        flags,
+                        mag,
+                        idx,
+                        x,
+                        s,
+                        3,
+                        p3,
+                        w,
+                        f,
+                        todo,
+                        half,
+                        #[cfg(verus_keep_ghost)]
+                        h,
+                    );
+                } else {
+                    mq.ctx[16] = st16;
+                    let mut f_cur = f;
+                    magref_general_row_noncausal(
+                        &mut mq,
+                        flags,
+                        mag,
+                        &mut f_cur,
+                        idx,
+                        x,
+                        s,
+                        0,
+                        p0,
+                        w,
+                        todo,
+                        half,
+                        #[cfg(verus_keep_ghost)]
+                        h,
+                    );
+                    magref_general_row_noncausal(
+                        &mut mq,
+                        flags,
+                        mag,
+                        &mut f_cur,
+                        idx,
+                        x,
+                        s,
+                        1,
+                        p1,
+                        w,
+                        todo,
+                        half,
+                        #[cfg(verus_keep_ghost)]
+                        h,
+                    );
+                    magref_general_row_noncausal(
+                        &mut mq,
+                        flags,
+                        mag,
+                        &mut f_cur,
+                        idx,
+                        x,
+                        s,
+                        2,
+                        p2,
+                        w,
+                        todo,
+                        half,
+                        #[cfg(verus_keep_ghost)]
+                        h,
+                    );
+                    magref_general_row_noncausal(
+                        &mut mq,
+                        flags,
+                        mag,
+                        &mut f_cur,
+                        idx,
+                        x,
+                        s,
+                        3,
+                        p3,
+                        w,
+                        todo,
+                        half,
+                        #[cfg(verus_keep_ghost)]
+                        h,
+                    );
+                    st16 = mq.ctx[16];
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        assert(mq.ctx@.update(16int, st16) =~= mq.ctx@);
+                    }
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert forall|tx: int, ty: int| 0 <= tx < w && 0 <= ty < h
+                        && ((ty / 4) > s as int || ((ty / 4) == s as int && tx >= (x + 1) as int))
+                        && #[trigger] mq.ghost_bp@.significant_before[ty * (w as int) + tx] implies (
+                            mq.ghost_plane@.coefficients[ty * (w as int) + tx].significant
+                            && mq.ghost_plane@.coefficients[ty * (w as int) + tx].legacy_bitplane
+                                == Some((mq.ghost_bp@.bitplane + 1u16) as u16)
+                        ) by {
+                        let ti = ty * (w as int) + tx;
+                        assert(ti < w * h) by (nonlinear_arith)
+                            requires 0 <= tx < w, 0 <= ty < h, ti == ty * (w as int) + tx;
+                        if ti == p0 as int {
+                            crate::specs::compact_coordinate_injective(w, tx, ty, x as int, y0 as int);
+                            assert(false);
+                        }
+                        if ti == p1 as int {
+                            crate::specs::compact_coordinate_injective(w, tx, ty, x as int, (y0 + 1) as int);
+                            assert(false);
+                        }
+                        if ti == p2 as int {
+                            crate::specs::compact_coordinate_injective(w, tx, ty, x as int, (y0 + 2) as int);
+                            assert(false);
+                        }
+                        if ti == p3 as int {
+                            crate::specs::compact_coordinate_injective(w, tx, ty, x as int, (y0 + 3) as int);
+                            assert(false);
+                        }
+                    }
+                    reveal_with_fuel(crate::specs::part1_legacy_columns, 2);
+                    reveal_with_fuel(crate::specs::part1_legacy_rows, 2);
+                }
+                x += 1;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if mq.ov_mask == 0u32 {
+                    assert((y0 * w) as nat + (w * 4) as nat == (4 * (s + 1)) as nat * (w as nat)) by (nonlinear_arith)
+                        requires y0 == 4 * s;
+                }
+                reveal_with_fuel(crate::specs::part1_legacy_stripes, 2);
+                reveal_with_fuel(crate::specs::part1_legacy_columns, 2);
+            }
+            s += 1;
+        }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             s <= sh,
@@ -5837,6 +7641,363 @@ fn cleanup_run_prefix(
     r0
 }
 
+/// Single-row helper for the interrupted run-mode tail in non-causal Cleanup (full 4-row stripe).
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires
+        r < 4,
+        x < w && 4 * s + 4 <= h && fw == w + 2 && idx == (s + 1) * fw + (x + 1),
+        (old(flags)@[idx as int] & 0xf0u64) == 0u64,
+        !crate::specs::fast_sig_bit(old(flags)@[idx as int], r as int),
+        !old(mq).ghost_plane@.coefficients[(4 * s + r) * w + x].significant,
+        r < 1 ==> (!crate::specs::fast_sig_bit(old(flags)@[idx as int], 1) && !old(mq).ghost_plane@.coefficients[(4 * s + 1) * w + x].significant),
+        r < 2 ==> (!crate::specs::fast_sig_bit(old(flags)@[idx as int], 2) && !old(mq).ghost_plane@.coefficients[(4 * s + 2) * w + x].significant),
+        r < 3 ==> (!crate::specs::fast_sig_bit(old(flags)@[idx as int], 3) && !old(mq).ghost_plane@.coefficients[(4 * s + 3) * w + x].significant),
+        zero_lut@ == match orientation {
+            SubbandOrientation::Ll | SubbandOrientation::Lh => ZERO_NORMAL@,
+            SubbandOrientation::Hl => ZERO_HL@,
+            SubbandOrientation::Hh => ZERO_HH@,
+        },
+        old(mq).mq_ok(),
+        old(mq).ghost_bp@.bitplane < 31u16,
+        oneplushalf == (((1u32 << (old(mq).ghost_bp@.bitplane as u32)) << 1u32) | (1u32 << (old(mq).ghost_bp@.bitplane as u32))),
+        crate::specs::fast_flags_match_plane(w, h, old(flags)@, old(mag)@, old(mq).ghost_plane@),
+        crate::specs::fast_vis_match_cleanup(w, h, old(flags)@, old(mq).ghost_bp@, s as int, x as int),
+        old(mq).ov_mask == 0u32 ==> (
+            (old(mq).ghost_mq@.work_units as nat + 32nat) <= old(mq).ghost_mq@.maximum_work_units as nat
+            && (old(mq).ghost_mq@.work_units as nat + 32nat) < u64::MAX
+            && (old(mq).ghost_stats@.coding_symbols as nat + 2nat) <= u32::MAX
+            && (old(mq).ghost_stats@.newly_significant as nat + 1nat) <= u32::MAX
+        ),
+    ensures
+        final(mq).mq_ok(),
+        final(mq).padded@ == old(mq).padded@,
+        final(mq).ghost_mq@.input == old(mq).ghost_mq@.input,
+        final(mq).ghost_mq@.maximum_work_units == old(mq).ghost_mq@.maximum_work_units,
+        final(mq).ghost_bp@ == old(mq).ghost_bp@,
+        final(flags)@.len() == old(flags)@.len(),
+        final(mag)@.len() == old(mag)@.len(),
+        (final(flags)@[idx as int] & 0xf0u64) == 0u64,
+        r < 1 ==> (!crate::specs::fast_sig_bit(final(flags)@[idx as int], 1) && !final(mq).ghost_plane@.coefficients[(4 * s + 1) * w + x].significant),
+        r < 2 ==> (!crate::specs::fast_sig_bit(final(flags)@[idx as int], 2) && !final(mq).ghost_plane@.coefficients[(4 * s + 2) * w + x].significant),
+        r < 3 ==> (!crate::specs::fast_sig_bit(final(flags)@[idx as int], 3) && !final(mq).ghost_plane@.coefficients[(4 * s + 3) * w + x].significant),
+        crate::specs::fast_flags_match_plane(w, h, final(flags)@, final(mag)@, final(mq).ghost_plane@),
+        crate::specs::fast_vis_match_cleanup(w, h, final(flags)@, final(mq).ghost_bp@, s as int, x as int),
+        old(mq).ov_mask != 0u32 ==> final(mq).ov_mask != 0u32,
+        final(mq).ov_mask == 0u32 ==> ({
+            let pre_frame = crate::specs::Part1LegacyFrame {
+                plane: old(mq).ghost_plane@,
+                state: old(mq).ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(old(mq).ghost_mq@),
+                statistics: old(mq).ghost_stats@,
+            };
+            let post_frame = crate::specs::Part1LegacyFrame {
+                plane: final(mq).ghost_plane@,
+                state: final(mq).ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(final(mq).ghost_mq@),
+                statistics: final(mq).ghost_stats@,
+            };
+            crate::specs::part1_legacy_cleanup_rows(pre_frame, x as u16, (4 * s) as u16, r as nat, 4, orientation, false)
+                == crate::specs::part1_legacy_cleanup_rows(post_frame, x as u16, (4 * s) as u16, (r + 1) as nat, 4, orientation, false)
+                && final(mq).ghost_stats@.coefficients_scanned == old(mq).ghost_stats@.coefficients_scanned
+                && final(mq).ghost_stats@.coding_symbols as nat <= old(mq).ghost_stats@.coding_symbols as nat + 2nat
+                && final(mq).ghost_stats@.newly_significant as nat <= old(mq).ghost_stats@.newly_significant as nat + 1nat
+                && final(mq).ghost_stats@.refined_coefficients == old(mq).ghost_stats@.refined_coefficients
+                && final(mq).ghost_stats@.run_mode_columns == old(mq).ghost_stats@.run_mode_columns
+                && final(mq).ghost_mq@.work_units <= old(mq).ghost_mq@.work_units + 32u64
+        }),
+))]
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn cleanup_run_tail_row_noncausal(
+    mq: &mut FastMq<'_>,
+    flags: &mut [u64],
+    mag: &mut [u32],
+    zero_lut: &[u8; 256],
+    fw: usize,
+    idx: usize,
+    x: usize,
+    s: usize,
+    r: usize,
+    w: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] orientation: SubbandOrientation,
+    oneplushalf: u32,
+    #[cfg(verus_keep_ghost)] h: usize,
+) {
+    let y0 = 4 * s;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::fast_idx_bounds(w, h, x, s);
+    }
+    let fc = flags[idx];
+    let zc_bits = ((fc >> (16 + 8 * r)) & 0xff) as u8;
+    let cx = usize::from(zero_lut[usize::from(zc_bits)]);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost cell_frame = crate::specs::Part1LegacyFrame {
+            plane: mq.ghost_plane@,
+            state: mq.ghost_bp@,
+            symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+            statistics: mq.ghost_stats@,
+        };
+        let ghost pre_cell_flags = flags@;
+        let ghost pre_cell_mag = mag@;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        fast_zero_lut_matches(orientation, zc_bits);
+        assert(cx < 18usize);
+    }
+    let sig = mq.decode_fast_mps(cx);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost mid_mq = mq.ghost_mq@; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if mq.ov_mask == 0u32 {
+            mq.ghost_stats@ = Tier1PassStatistics {
+                coding_symbols: (cell_frame.statistics.coding_symbols + 1u32) as u32,
+                ..cell_frame.statistics
+            };
+        }
+    }
+    if sig {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert((y0 + r) * w + x < w * h) by (nonlinear_arith) requires x < w, y0 + r < h;
+            let _c = mq.ghost_plane@.coefficients[((y0 + r) * w + x) as int];
+            assert(!_c.significant);
+        }
+        decode_sign_and_mark(
+            mq,
+            flags,
+            mag,
+            fw,
+            idx,
+            r,
+            x,
+            y0 + r,
+            w,
+            oneplushalf,
+            false,
+            #[cfg(verus_keep_ghost)]
+            h,
+        );
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            fast_mark_preserves_vis_cleanup(w, h, pre_cell_flags, flags@, mq.ghost_bp@, s as int, x as int);
+            fast_cleanup_run_rem_insig(
+                w, h, flags@, mag@, cell_frame.plane, mq.ghost_plane@, x, s, r,
+                mq.ghost_bp@.bitplane,
+                mq.ghost_plane@.coefficients[((y0 + r) * w + x) as int].negative,
+            );
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if mq.ov_mask == 0u32 {
+            assert((zc_bits & 0xffu8) == zc_bits) by (bit_vector);
+            assert(!crate::specs::fast_vis_bit(fc, r as int)) by (bit_vector)
+                requires (r as u64) < 4u64, (fc & 0xf0u64) == 0u64;
+            let post_frame = crate::specs::Part1LegacyFrame {
+                plane: mq.ghost_plane@,
+                state: mq.ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                statistics: mq.ghost_stats@,
+            };
+            fast_cleanup_cell_step(
+                w, h, pre_cell_flags, pre_cell_mag, cell_frame, post_frame,
+                x, (y0 + r) as usize, orientation, false, true, sig, mid_mq, false,
+            );
+            reveal_with_fuel(crate::specs::part1_legacy_cleanup_rows, 2);
+        }
+    }
+}
+
+/// Single-row helper for non-run-mode columns in non-causal Cleanup (full 4-row stripe).
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires
+        r < 4,
+        x < w && 4 * s + 4 <= h && fw == w + 2 && idx == (s + 1) * fw + (x + 1),
+        zero_lut@ == match orientation {
+            SubbandOrientation::Ll | SubbandOrientation::Lh => ZERO_NORMAL@,
+            SubbandOrientation::Hl => ZERO_HL@,
+            SubbandOrientation::Hh => ZERO_HH@,
+        },
+        old(mq).mq_ok(),
+        old(mq).ghost_bp@.bitplane < 31u16,
+        oneplushalf == (((1u32 << (old(mq).ghost_bp@.bitplane as u32)) << 1u32) | (1u32 << (old(mq).ghost_bp@.bitplane as u32))),
+        crate::specs::fast_flags_match_plane(w, h, old(flags)@, old(mag)@, old(mq).ghost_plane@),
+        crate::specs::fast_vis_match_cleanup(w, h, old(flags)@, old(mq).ghost_bp@, s as int, x as int),
+        old(mq).ov_mask == 0u32 ==> (
+            (old(mq).ghost_mq@.work_units as nat + 34nat) <= old(mq).ghost_mq@.maximum_work_units as nat
+            && (old(mq).ghost_mq@.work_units as nat + 34nat) < u64::MAX
+            && (old(mq).ghost_stats@.coefficients_scanned as nat + 1nat) <= u32::MAX
+            && (old(mq).ghost_stats@.coding_symbols as nat + 2nat) <= u32::MAX
+            && (old(mq).ghost_stats@.newly_significant as nat + 1nat) <= u32::MAX
+        ),
+    ensures
+        final(mq).mq_ok(),
+        final(mq).padded@ == old(mq).padded@,
+        final(mq).ghost_mq@.input == old(mq).ghost_mq@.input,
+        final(mq).ghost_mq@.maximum_work_units == old(mq).ghost_mq@.maximum_work_units,
+        final(mq).ghost_bp@ == old(mq).ghost_bp@,
+        final(flags)@.len() == old(flags)@.len(),
+        final(mag)@.len() == old(mag)@.len(),
+        crate::specs::fast_flags_match_plane(w, h, final(flags)@, final(mag)@, final(mq).ghost_plane@),
+        crate::specs::fast_vis_match_cleanup(w, h, final(flags)@, final(mq).ghost_bp@, s as int, x as int),
+        old(mq).ov_mask != 0u32 ==> final(mq).ov_mask != 0u32,
+        final(mq).ov_mask == 0u32 ==> ({
+            let pre_frame = crate::specs::Part1LegacyFrame {
+                plane: old(mq).ghost_plane@,
+                state: old(mq).ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(old(mq).ghost_mq@),
+                statistics: old(mq).ghost_stats@,
+            };
+            let post_frame = crate::specs::Part1LegacyFrame {
+                plane: final(mq).ghost_plane@,
+                state: final(mq).ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(final(mq).ghost_mq@),
+                statistics: final(mq).ghost_stats@,
+            };
+            crate::specs::part1_legacy_rows(pre_frame, x as u16, (4 * s) as u16, r as nat, 4, orientation, false, 2u8)
+                == crate::specs::part1_legacy_rows(post_frame, x as u16, (4 * s) as u16, (r + 1) as nat, 4, orientation, false, 2u8)
+                && final(mq).ghost_stats@.coefficients_scanned == (old(mq).ghost_stats@.coefficients_scanned + 1u32) as u32
+                && final(mq).ghost_stats@.coding_symbols as nat <= old(mq).ghost_stats@.coding_symbols as nat + 2nat
+                && final(mq).ghost_stats@.newly_significant as nat <= old(mq).ghost_stats@.newly_significant as nat + 1nat
+                && final(mq).ghost_stats@.refined_coefficients == old(mq).ghost_stats@.refined_coefficients
+                && final(mq).ghost_stats@.run_mode_columns == old(mq).ghost_stats@.run_mode_columns
+                && final(mq).ghost_mq@.work_units <= old(mq).ghost_mq@.work_units + 34u64
+        }),
+))]
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn cleanup_row_noncausal(
+    mq: &mut FastMq<'_>,
+    flags: &mut [u64],
+    mag: &mut [u32],
+    zero_lut: &[u8; 256],
+    fw: usize,
+    idx: usize,
+    x: usize,
+    s: usize,
+    r: usize,
+    w: usize,
+    #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] orientation: SubbandOrientation,
+    oneplushalf: u32,
+    #[cfg(verus_keep_ghost)] h: usize,
+) {
+    let y0 = 4 * s;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::fast_idx_bounds(w, h, x, s);
+    }
+    let fc = flags[idx];
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost cell_frame = crate::specs::Part1LegacyFrame {
+            plane: mq.ghost_plane@,
+            state: mq.ghost_bp@,
+            symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+            statistics: mq.ghost_stats@,
+        };
+        let ghost pre_cell_flags = flags@;
+        let ghost pre_cell_mag = mag@;
+    }
+    let skip_bit = (1_u64 << r) | (1_u64 << (4 + r));
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let ru: u64 = r as u64;
+        assert(((fc & skip_bit) != 0u64) == ((fc & (1u64 << ru)) != 0u64 || (fc & (1u64 << (4u64 + ru))) != 0u64)) by (bit_vector)
+            requires ru < 4u64, skip_bit == ((1u64 << ru) | (1u64 << (4u64 + ru)));
+    }
+    if (fc & skip_bit) != 0 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if mq.ov_mask == 0u32 {
+                let post_frame = crate::specs::Part1LegacyFrame {
+                    statistics: Tier1PassStatistics {
+                        coefficients_scanned: (cell_frame.statistics.coefficients_scanned + 1u32) as u32,
+                        ..cell_frame.statistics
+                    },
+                    ..cell_frame
+                };
+                fast_cleanup_cell_step(
+                    w, h, pre_cell_flags, pre_cell_mag, cell_frame, post_frame,
+                    x, (y0 + r) as usize, orientation, false, false, false, mq.ghost_mq@, true,
+                );
+                mq.ghost_stats@ = post_frame.statistics;
+                reveal_with_fuel(crate::specs::part1_legacy_rows, 2);
+            }
+        }
+        return;
+    }
+    let zc_bits = ((fc >> (16 + 8 * r)) & 0xff) as u8;
+    let cx = usize::from(zero_lut[usize::from(zc_bits)]);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        fast_zero_lut_matches(orientation, zc_bits);
+        assert(cx < 18usize);
+    }
+    let sig = mq.decode_fast_mps(cx);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost mid_mq = mq.ghost_mq@; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if mq.ov_mask == 0u32 {
+            mq.ghost_stats@ = Tier1PassStatistics {
+                coefficients_scanned: (cell_frame.statistics.coefficients_scanned + 1u32) as u32,
+                coding_symbols: (cell_frame.statistics.coding_symbols + 1u32) as u32,
+                ..cell_frame.statistics
+            };
+        }
+    }
+    if sig {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert((y0 + r) * w + x < w * h) by (nonlinear_arith) requires x < w, y0 + r < h;
+            let _c = mq.ghost_plane@.coefficients[((y0 + r) * w + x) as int];
+            assert(!_c.significant);
+        }
+        decode_sign_and_mark(
+            mq,
+            flags,
+            mag,
+            fw,
+            idx,
+            r,
+            x,
+            y0 + r,
+            w,
+            oneplushalf,
+            false,
+            #[cfg(verus_keep_ghost)]
+            h,
+        );
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            fast_mark_preserves_vis_cleanup(w, h, pre_cell_flags, flags@, mq.ghost_bp@, s as int, x as int);
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if mq.ov_mask == 0u32 {
+            assert((zc_bits & 0xffu8) == zc_bits) by (bit_vector);
+            let post_frame = crate::specs::Part1LegacyFrame {
+                plane: mq.ghost_plane@,
+                state: mq.ghost_bp@,
+                symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                statistics: mq.ghost_stats@,
+            };
+            fast_cleanup_cell_step(
+                w, h, pre_cell_flags, pre_cell_mag, cell_frame, post_frame,
+                x, (y0 + r) as usize, orientation, false, true, sig, mid_mq, true,
+            );
+            reveal_with_fuel(crate::specs::part1_legacy_rows, 2);
+        }
+    }
+}
+
 /// General Cleanup pass (handles both non-causal and causal modes, run-length mode, column skip,
 /// and per-column VIS clearing so VIS bits are all zero upon return).
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
@@ -5897,6 +8058,7 @@ fn pass_cleanup(
     let mut mq = *mq_out;
     let zero_lut = zero_lut_for_orientation(orientation);
     let fw = w + 2;
+    let full_stripes = h / 4;
     #[allow(clippy::manual_div_ceil)]
     let sh = (h + 3) / 4;
     #[cfg(verus_keep_ghost)]
@@ -5910,7 +8072,382 @@ fn pass_cleanup(
             statistics: mq.ghost_stats@,
         };
     }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(0nat * (w as nat) == 0nat) by (nonlinear_arith);
+    }
     let mut s = 0_usize;
+    if !causal {
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                !causal,
+                s <= full_stripes,
+                full_stripes == h / 4,
+                sh == (h + 3) / 4,
+                fw == w + 2,
+                zero_lut@ == match orientation {
+                    SubbandOrientation::Ll | SubbandOrientation::Lh => ZERO_NORMAL@,
+                    SubbandOrientation::Hl => ZERO_HL@,
+                    SubbandOrientation::Hh => ZERO_HH@,
+                },
+                mq.mq_ok(),
+                mq.padded@ == old(mq_out).padded@,
+                mq.ghost_mq@.input == init_mq.input,
+                mq.ghost_mq@.maximum_work_units == init_mq.maximum_work_units,
+                mq.ghost_bp@ == old(mq_out).ghost_bp@,
+                mq.ghost_bp@.bitplane < 31u16,
+                oneplushalf == (((1u32 << (mq.ghost_bp@.bitplane as u32)) << 1u32) | (1u32 << (mq.ghost_bp@.bitplane as u32))),
+                flags@.len() == old(flags)@.len(),
+                mag@.len() == old(mag)@.len(),
+                crate::specs::fast_flags_match_plane(w, h, flags@, mag@, mq.ghost_plane@),
+                crate::specs::fast_vis_match_cleanup(w, h, flags@, mq.ghost_bp@, s as int, 0),
+                init_ov != 0u32 ==> mq.ov_mask != 0u32,
+                init_ov == 0u32 ==> (
+                    (init_mq.work_units as nat + (w * h) as nat * 34nat) <= init_mq.maximum_work_units as nat
+                    && (init_mq.work_units as nat + (w * h) as nat * 34nat) < u64::MAX
+                ),
+                mq.ov_mask == 0u32 ==> ({
+                    let done_rows: nat = (4 * s) as nat;
+                    let cur_frame = crate::specs::Part1LegacyFrame {
+                        plane: mq.ghost_plane@,
+                        state: mq.ghost_bp@,
+                        symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                        statistics: mq.ghost_stats@,
+                    };
+                    crate::specs::part1_legacy_stripes(init_frame, 0, w as u16, h as u16, orientation, false, 2u8)
+                        == crate::specs::part1_legacy_stripes(cur_frame, done_rows, w as u16, h as u16, orientation, false, 2u8)
+                        && fast_stats_bounded(mq.ghost_stats@, done_rows * (w as nat))
+                        && mq.ghost_mq@.work_units as nat <= init_mq.work_units as nat + done_rows * (w as nat) * 34nat
+                }),
+            decreases full_stripes - s,
+        ))]
+        while s < full_stripes {
+            #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))]
+            let y0 = 4 * s;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert((s + 1) * fw <= 1025 * 4098) by (nonlinear_arith)
+                    requires s < full_stripes, full_stripes == h / 4, h <= 4096, fw == w + 2, w <= 4096;
+            }
+            let row_base = (s + 1) * fw + 1;
+            #[cfg(verus_keep_ghost)]
+            proof_decl! {
+                let ghost stripe_ov = mq.ov_mask;
+                let ghost stripe_frame = crate::specs::Part1LegacyFrame {
+                    plane: mq.ghost_plane@,
+                    state: mq.ghost_bp@,
+                    symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                    statistics: mq.ghost_stats@,
+                };
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(y0 + 4 <= h);
+                assert((y0 * w) as nat + (w * 4) as nat == ((y0 + 4) * w) as nat) by (nonlinear_arith);
+                assert(((y0 + 4) * w) as nat <= (w * h) as nat) by (nonlinear_arith) requires y0 + 4 <= h;
+            }
+            let mut x = 0_usize;
+            #[cfg_attr(verus_keep_ghost, verus_spec(
+                invariant
+                    !causal,
+                    s < full_stripes,
+                    full_stripes == h / 4,
+                    x <= w,
+                    y0 == 4 * s,
+                    y0 + 4 <= h,
+                    row_base == (s + 1) * fw + 1,
+                    fw == w + 2,
+                    zero_lut@ == match orientation {
+                        SubbandOrientation::Ll | SubbandOrientation::Lh => ZERO_NORMAL@,
+                        SubbandOrientation::Hl => ZERO_HL@,
+                        SubbandOrientation::Hh => ZERO_HH@,
+                    },
+                    mq.mq_ok(),
+                    mq.padded@ == old(mq_out).padded@,
+                    mq.ghost_mq@.input == init_mq.input,
+                    mq.ghost_mq@.maximum_work_units == init_mq.maximum_work_units,
+                    mq.ghost_bp@ == old(mq_out).ghost_bp@,
+                    mq.ghost_bp@.bitplane < 31u16,
+                    oneplushalf == (((1u32 << (mq.ghost_bp@.bitplane as u32)) << 1u32) | (1u32 << (mq.ghost_bp@.bitplane as u32))),
+                    flags@.len() == old(flags)@.len(),
+                    mag@.len() == old(mag)@.len(),
+                    crate::specs::fast_flags_match_plane(w, h, flags@, mag@, mq.ghost_plane@),
+                    crate::specs::fast_vis_match_cleanup(w, h, flags@, mq.ghost_bp@, s as int, x as int),
+                    init_ov != 0u32 ==> mq.ov_mask != 0u32,
+                    stripe_ov != 0u32 ==> mq.ov_mask != 0u32,
+                    init_ov == 0u32 ==> (
+                        (init_mq.work_units as nat + (w * h) as nat * 34nat) <= init_mq.maximum_work_units as nat
+                        && (init_mq.work_units as nat + (w * h) as nat * 34nat) < u64::MAX
+                    ),
+                    mq.ov_mask == 0u32 ==> ({
+                        let scanned: nat = (y0 * w) as nat + (x * 4) as nat;
+                        let cur_frame = crate::specs::Part1LegacyFrame {
+                            plane: mq.ghost_plane@,
+                            state: mq.ghost_bp@,
+                            symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                            statistics: mq.ghost_stats@,
+                        };
+                        crate::specs::part1_legacy_columns(stripe_frame, 0, y0 as u16, 4, w as u16, orientation, false, 2u8)
+                            == crate::specs::part1_legacy_columns(cur_frame, x as nat, y0 as u16, 4, w as u16, orientation, false, 2u8)
+                            && fast_stats_bounded(mq.ghost_stats@, scanned)
+                            && mq.ghost_mq@.work_units as nat <= init_mq.work_units as nat + scanned * 34nat
+                    }),
+                decreases w - x,
+            ))]
+            while x < w {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    crate::specs::fast_idx_bounds(w, h, x, s);
+                    assert(row_base + x == (s + 1) * fw + (x + 1));
+                }
+                let idx = row_base + x;
+                #[cfg(verus_keep_ghost)]
+                proof_decl! {
+                    let ghost col_frame = crate::specs::Part1LegacyFrame {
+                        plane: mq.ghost_plane@,
+                        state: mq.ghost_bp@,
+                        symbols: crate::specs::Part1LegacySymbols::Mq(mq.ghost_mq@),
+                        statistics: mq.ghost_stats@,
+                    };
+                    let ghost col_scanned: nat = (y0 * w) as nat + (x * 4) as nat;
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(col_scanned + 4nat == (y0 * w) as nat + ((x + 1) * 4) as nat) by (nonlinear_arith)
+                        requires col_scanned == (y0 * w) as nat + (x * 4) as nat;
+                    assert(col_scanned + 4nat <= (w * h) as nat) by (nonlinear_arith)
+                        requires x < w, y0 + 4 <= h, col_scanned == (y0 * w) as nat + (x * 4) as nat;
+                }
+                let f0 = flags[idx];
+                if (!(f0 | (f0 >> 4)) & 0xf) == 0 {
+                    #[cfg(verus_keep_ghost)]
+                    proof_decl! { let ghost pre_clr = flags@; }
+                    flags[idx] = f0 & 0xffff_ffff_ffff_ff0f;
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        if mq.ov_mask == 0u32 {
+                            assert(f0 != 0u64) by (bit_vector)
+                                requires (!(f0 | (f0 >> 4u64)) & 0xfu64) == 0u64;
+                            crate::specs::fast_cleanup_run_check_equiv(w, h, pre_clr, mag@, col_frame.plane, col_frame.state, x, s, false);
+                            reveal(crate::specs::part1_legacy_cleanup_column);
+                            crate::specs::fast_cleanup_skip_column(w, h, pre_clr, mag@, col_frame, x, s, 4, orientation, false);
+                            mq.ghost_stats@ = Tier1PassStatistics {
+                                coefficients_scanned: (col_frame.statistics.coefficients_scanned + 4u32) as u32,
+                                ..col_frame.statistics
+                            };
+                        }
+                        crate::specs::fast_clear_vis_col_preserves_plane(
+                            w, h, pre_clr, flags@, mag@, mq.ghost_plane@, mq.ghost_bp@, x, s,
+                        );
+                        reveal_with_fuel(crate::specs::part1_legacy_columns, 2);
+                    }
+                    x += 1;
+                    continue;
+                }
+                if f0 == 0 {
+                    #[cfg(verus_keep_ghost)]
+                    proof_decl! { let ghost pre_run_ov = mq.ov_mask; }
+                    let interrupted = mq.decode_fast_mps(17);
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        if mq.ov_mask == 0u32 {
+                            assert(pre_run_ov == 0u32);
+                            fast_cleanup_run_col_step(w, h, flags@, mag@, col_frame, mq.ghost_mq@, x, s, orientation, false, interrupted);
+                            mq.ghost_stats@ = Tier1PassStatistics {
+                                coefficients_scanned: (col_frame.statistics.coefficients_scanned + 4u32) as u32,
+                                coding_symbols: (col_frame.statistics.coding_symbols + 1u32) as u32,
+                                run_mode_columns: (col_frame.statistics.run_mode_columns + 1u32) as u32,
+                                ..col_frame.statistics
+                            };
+                        }
+                    }
+                    if interrupted {
+                        let r0 = cleanup_run_prefix(
+                            &mut mq,
+                            flags,
+                            mag,
+                            fw,
+                            idx,
+                            x,
+                            s,
+                            w,
+                            orientation,
+                            false,
+                            oneplushalf,
+                            #[cfg(verus_keep_ghost)]
+                            h,
+                        );
+                        if r0 < 1 {
+                            cleanup_run_tail_row_noncausal(
+                                &mut mq,
+                                flags,
+                                mag,
+                                zero_lut,
+                                fw,
+                                idx,
+                                x,
+                                s,
+                                1,
+                                w,
+                                orientation,
+                                oneplushalf,
+                                #[cfg(verus_keep_ghost)]
+                                h,
+                            );
+                        }
+                        if r0 < 2 {
+                            cleanup_run_tail_row_noncausal(
+                                &mut mq,
+                                flags,
+                                mag,
+                                zero_lut,
+                                fw,
+                                idx,
+                                x,
+                                s,
+                                2,
+                                w,
+                                orientation,
+                                oneplushalf,
+                                #[cfg(verus_keep_ghost)]
+                                h,
+                            );
+                        }
+                        if r0 < 3 {
+                            cleanup_run_tail_row_noncausal(
+                                &mut mq,
+                                flags,
+                                mag,
+                                zero_lut,
+                                fw,
+                                idx,
+                                x,
+                                s,
+                                3,
+                                w,
+                                orientation,
+                                oneplushalf,
+                                #[cfg(verus_keep_ghost)]
+                                h,
+                            );
+                        }
+                    }
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        assert((f0 & 0xf0u64) == 0u64) by (bit_vector) requires f0 == 0u64;
+                        let f_end = flags@[idx as int];
+                        assert((f_end & 0xffff_ffff_ffff_ff0fu64) == f_end) by (bit_vector)
+                            requires (f_end & 0xf0u64) == 0u64;
+                        assert(flags@ == flags@.update(idx as int, f_end & 0xffff_ffff_ffff_ff0fu64)) by {
+                            assert(flags@ =~= flags@.update(idx as int, f_end & 0xffff_ffff_ffff_ff0fu64));
+                        }
+                        crate::specs::fast_clear_vis_col_preserves_plane(
+                            w, h, flags@, flags@, mag@, mq.ghost_plane@, mq.ghost_bp@, x, s,
+                        );
+                    }
+                } else {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        if mq.ov_mask == 0u32 {
+                            crate::specs::fast_cleanup_run_check_equiv(w, h, flags@, mag@, mq.ghost_plane@, mq.ghost_bp@, x, s, false);
+                            reveal(crate::specs::part1_legacy_cleanup_column);
+                        }
+                    }
+                    cleanup_row_noncausal(
+                        &mut mq,
+                        flags,
+                        mag,
+                        zero_lut,
+                        fw,
+                        idx,
+                        x,
+                        s,
+                        0,
+                        w,
+                        orientation,
+                        oneplushalf,
+                        #[cfg(verus_keep_ghost)]
+                        h,
+                    );
+                    cleanup_row_noncausal(
+                        &mut mq,
+                        flags,
+                        mag,
+                        zero_lut,
+                        fw,
+                        idx,
+                        x,
+                        s,
+                        1,
+                        w,
+                        orientation,
+                        oneplushalf,
+                        #[cfg(verus_keep_ghost)]
+                        h,
+                    );
+                    cleanup_row_noncausal(
+                        &mut mq,
+                        flags,
+                        mag,
+                        zero_lut,
+                        fw,
+                        idx,
+                        x,
+                        s,
+                        2,
+                        w,
+                        orientation,
+                        oneplushalf,
+                        #[cfg(verus_keep_ghost)]
+                        h,
+                    );
+                    cleanup_row_noncausal(
+                        &mut mq,
+                        flags,
+                        mag,
+                        zero_lut,
+                        fw,
+                        idx,
+                        x,
+                        s,
+                        3,
+                        w,
+                        orientation,
+                        oneplushalf,
+                        #[cfg(verus_keep_ghost)]
+                        h,
+                    );
+                    #[cfg(verus_keep_ghost)]
+                    proof_decl! { let ghost pre_clr = flags@; }
+                    flags[idx] &= 0xffff_ffff_ffff_ff0f;
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        crate::specs::fast_clear_vis_col_preserves_plane(
+                            w, h, pre_clr, flags@, mag@, mq.ghost_plane@, mq.ghost_bp@, x, s,
+                        );
+                    }
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    reveal_with_fuel(crate::specs::part1_legacy_columns, 2);
+                    reveal_with_fuel(crate::specs::part1_legacy_rows, 2);
+                    reveal_with_fuel(crate::specs::part1_legacy_cleanup_rows, 2);
+                }
+                x += 1;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                fast_cleanup_vis_next_stripe(w, h, flags@, mq.ghost_bp@, s);
+                if mq.ov_mask == 0u32 {
+                    assert((y0 * w) as nat + (w * 4) as nat == (4 * (s + 1)) as nat * (w as nat)) by (nonlinear_arith)
+                        requires y0 == 4 * s;
+                }
+                reveal_with_fuel(crate::specs::part1_legacy_stripes, 2);
+                reveal_with_fuel(crate::specs::part1_legacy_columns, 2);
+            }
+            s += 1;
+        }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             s <= sh,
@@ -7179,6 +9716,94 @@ fn decode_fast_legacy_core(
 const DIRECT_MAX_5_3_INPUT: u32 = 134_217_728;
 const DIRECT_MAX_9_7_INPUT: i64 = 67_108_864;
 
+/// Single-row cell helper for full 4-row column-major 5/3 direct-to-`i32` export.
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
+    requires
+        r < 4,
+        x < w && 4 * s + 4 <= h,
+        dst_idx < old(plane)@.len(),
+        crate::specs::fast_flags_match_plane(w, h, flags@, mag@, ghost_plane@),
+        f == flags@[((s + 1) * (w + 2) + (x + 1)) as int],
+        m_row@.len() == w && m_row@[x as int] == mag@[((4 * s + r) * w + x) as int],
+        old(plane)@[dst_idx as int] == 0i32,
+    ensures
+        final(plane)@.len() == old(plane)@.len(),
+        !*final(nz) ==> !*old(nz),
+        ok ==> ({
+            let p = (4 * s + r) * w + x;
+            let values = crate::specs::part2_fused_values(ghost_plane@, 0u8, 1i64, true);
+            let c_spec = ghost_plane@.coefficients[p as int];
+            let mv = crate::specs::part2_narrow_magnitude(c_spec);
+            mv.is_some()
+                && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                    <= crate::specs::part2_fused_maximum(1i64, true)
+                && -134_217_728i64 <= values[p as int]
+                && values[p as int] <= 134_217_728i64
+                && final(plane)@[dst_idx as int] == values[p as int] as i32
+                && (forall|i: int| 0 <= i < old(plane)@.len() && i != dst_idx as int ==>
+                    #[trigger] final(plane)@[i] == old(plane)@[i])
+                && ((f & (1u64 << (r as u64))) != 0u64 ==> *final(nz))
+                && (!*final(nz) ==> final(plane)@[dst_idx as int] == 0i32)
+        }),
+))]
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn export_5_3_cell(
+    f: u64,
+    m_row: &[u32],
+    x: usize,
+    r: usize,
+    plane: &mut [i32],
+    dst_idx: usize,
+    nz: &mut bool,
+    #[cfg(verus_keep_ghost)] w: usize,
+    #[cfg(verus_keep_ghost)] h: usize,
+    #[cfg(verus_keep_ghost)] s: usize,
+    #[cfg(verus_keep_ghost)] flags: Ghost<Seq<u64>>,
+    #[cfg(verus_keep_ghost)] mag: Ghost<Seq<u32>>,
+    #[cfg(verus_keep_ghost)] ghost_plane: Ghost<crate::specs::Tier1RawPlane>,
+) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::fast_idx_bounds(w, h, x, s);
+        assert((4 * s + r) * w + x < w * h) by (nonlinear_arith)
+            requires x < w, 4 * s + 4 <= h, r < 4;
+    }
+    if (f & (1_u64 << r)) != 0 {
+        let raw = m_row[x] >> 1;
+        if raw > DIRECT_MAX_5_3_INPUT {
+            return false;
+        }
+        let v = raw as i32;
+        let sample = if (f & (1_u64 << (12 + r))) != 0 {
+            -v
+        } else {
+            v
+        };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let p = (4 * s + r) * w + x;
+            let c = ghost_plane@.coefficients[p as int];
+            assert(c.significant);
+            let neg = (f & (1u64 << ((12 + r) as u64))) != 0u64;
+            assert(neg == c.negative);
+            crate::specs::fast_direct_5_3_sample_equiv(m_row@[x as int], c, neg);
+        }
+        plane[dst_idx] = sample;
+        *nz = true;
+    } else {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let p = (4 * s + r) * w + x;
+            let c = ghost_plane@.coefficients[p as int];
+            assert(!c.significant);
+            crate::specs::fast_direct_empty_sample_equiv(c, 1i64, true);
+        }
+    }
+    true
+}
+
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     requires
@@ -7234,6 +9859,7 @@ fn export_fast_legacy_5_3_to_i32_plane(
     #[cfg(verus_keep_ghost)] ghost_plane: Ghost<crate::specs::Tier1RawPlane>,
 ) -> bool {
     let fw = w + 2;
+    let full_stripes = h / 4;
     #[allow(clippy::manual_div_ceil)]
     let sh = (h + 3) / 4;
     let plane_len = plane.len();
@@ -7246,6 +9872,385 @@ fn export_fast_legacy_5_3_to_i32_plane(
         let ghost values = crate::specs::part2_fused_values(ghost_plane@, 0u8, 1i64, true);
     }
     let mut s = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            s <= full_stripes,
+            full_stripes == h / 4,
+            sh == (h + 3) / 4,
+            fw == w + 2,
+            max_5_3 == 134_217_728u32,
+            stride > 0 && plan_h > 0,
+            orig_plane == old(plane)@,
+            plane_len == orig_plane.len() && plane@.len() == plane_len && orig_plane.len() == stride * plan_h,
+            dst_x + w <= stride && dst_y + h <= plan_h,
+            orig_nz == *old(nonzero),
+            !nz ==> !orig_nz,
+            values == crate::specs::part2_fused_values(ghost_plane@, 0u8, 1i64, true),
+            crate::specs::fast_flags_match_plane(w, h, flags@, mag@, ghost_plane@),
+            forall|r: int, c: int| 0 <= r < h && 0 <= c < w ==>
+                #[trigger] orig_plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)] == 0i32,
+            forall|ty: int, tx: int| 0 <= ty < h && ty < 4 * s && 0 <= tx < w ==> {
+                let c_spec = #[trigger] ghost_plane@.coefficients[ty * (w as int) + tx];
+                let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                mv.is_some()
+                    && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                        <= crate::specs::part2_fused_maximum(1i64, true)
+                    && -134_217_728i64 <= values[ty * (w as int) + tx]
+                    && values[ty * (w as int) + tx] <= 134_217_728i64
+            },
+            forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                0 <= pr < plan_h && 0 <= pc < stride ==> {
+                    let in_written = dst_y as int <= pr && pr < dst_y as int + 4 * (s as int)
+                        && dst_x as int <= pc && pc < (dst_x + w) as int;
+                    plane@[pr * (stride as int) + pc] == if in_written {
+                        values[(pr - dst_y as int) * (w as int) + (pc - dst_x as int)] as i32
+                    } else {
+                        orig_plane[pr * (stride as int) + pc]
+                    }
+                },
+            !nz ==> forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                dst_y as int <= pr && pr < dst_y as int + 4 * (s as int)
+                    && dst_x as int <= pc && pc < (dst_x + w) as int ==>
+                    plane@[pr * (stride as int) + pc] == 0i32,
+        decreases full_stripes - s,
+    ))]
+    while s < full_stripes {
+        let y0 = 4 * s;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(y0 + 4 <= h);
+            assert((s + 1) * fw <= 1025 * 4098) by (nonlinear_arith)
+                requires s < full_stripes, full_stripes == h / 4, h <= 4096, fw == w + 2, w <= 4096;
+            crate::specs::fast_idx_bounds(w, h, 0, s);
+            assert((s + 1) * fw + 1 + w <= flags@.len()) by (nonlinear_arith)
+                requires s < full_stripes, full_stripes <= sh, sh == (h + 3) / 4, fw == w + 2,
+                    flags@.len() >= fw * (sh + 2);
+            assert(
+                y0 * w + w == (y0 + 1) * w
+                && y0 * w + 2 * w == (y0 + 2) * w
+                && y0 * w + 3 * w == (y0 + 3) * w
+                && y0 * w + 4 * w == (y0 + 4) * w
+                && (y0 + 4) * w <= w * h && w * h <= 4096
+            ) by (nonlinear_arith)
+                requires y0 + 4 <= h, w * h <= 4096;
+            assert(
+                (dst_y + y0) * stride + dst_x + stride == (dst_y + y0 + 1) * stride + dst_x
+                && (dst_y + y0) * stride + dst_x + 2 * stride == (dst_y + y0 + 2) * stride + dst_x
+                && (dst_y + y0) * stride + dst_x + 3 * stride == (dst_y + y0 + 3) * stride + dst_x
+                && (dst_y + y0 + 3) * stride + dst_x + w <= stride * plan_h
+                && (dst_y + y0 + 3) * stride + dst_x + w <= usize::MAX
+                && (dst_y + y0) * stride + dst_x <= usize::MAX
+                && (dst_y + y0) * stride <= usize::MAX
+            ) by (nonlinear_arith)
+                requires y0 + 4 <= h, dst_x + w <= stride, dst_y + h <= plan_h,
+                    stride * plan_h == plane_len, plane_len <= usize::MAX;
+        }
+        let f_base = (s + 1) * fw + 1;
+        let f_row = &flags[f_base..f_base + w];
+        let r0_off = y0 * w;
+        let r1_off = r0_off + w;
+        let r2_off = r1_off + w;
+        let r3_off = r2_off + w;
+        let m0 = &mag[r0_off..r0_off + w];
+        let m1 = &mag[r1_off..r1_off + w];
+        let m2 = &mag[r2_off..r2_off + w];
+        let m3 = &mag[r3_off..r3_off + w];
+        let d0 = (dst_y + y0) * stride + dst_x;
+        let d1 = d0 + stride;
+        let d2 = d1 + stride;
+        let d3 = d2 + stride;
+        if d3 + w > plane_len {
+            return false;
+        }
+        let mut x = 0_usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                s < full_stripes && full_stripes == h / 4 && y0 == 4 * s && y0 + 4 <= h,
+                x <= w && fw == w + 2 && f_base == (s + 1) * fw + 1 && f_base + w <= flags@.len(),
+                f_row@.len() == w && f_row@ == flags@.subrange(f_base as int, (f_base + w) as int),
+                r0_off == y0 * w && r1_off == r0_off + w && r2_off == r1_off + w && r3_off == r2_off + w,
+                r1_off == (y0 + 1) * w && r2_off == (y0 + 2) * w && r3_off == (y0 + 3) * w,
+                r3_off + w <= w * h && r3_off + w <= mag@.len(),
+                m0@.len() == w && m0@ == mag@.subrange(r0_off as int, (r0_off + w) as int),
+                m1@.len() == w && m1@ == mag@.subrange(r1_off as int, (r1_off + w) as int),
+                m2@.len() == w && m2@ == mag@.subrange(r2_off as int, (r2_off + w) as int),
+                m3@.len() == w && m3@ == mag@.subrange(r3_off as int, (r3_off + w) as int),
+                d0 == (dst_y + y0) * stride + dst_x,
+                d1 == d0 + stride && d2 == d1 + stride && d3 == d2 + stride,
+                d1 == (dst_y + y0 + 1) * stride + dst_x,
+                d2 == (dst_y + y0 + 2) * stride + dst_x,
+                d3 == (dst_y + y0 + 3) * stride + dst_x,
+                d3 + w <= plane_len,
+                max_5_3 == 134_217_728u32,
+                stride > 0 && plan_h > 0,
+                orig_plane == old(plane)@,
+                plane_len == orig_plane.len() && plane@.len() == plane_len && orig_plane.len() == stride * plan_h,
+                dst_x + w <= stride && dst_y + h <= plan_h,
+                orig_nz == *old(nonzero),
+                !nz ==> !orig_nz,
+                values == crate::specs::part2_fused_values(ghost_plane@, 0u8, 1i64, true),
+                crate::specs::fast_flags_match_plane(w, h, flags@, mag@, ghost_plane@),
+                forall|r0: int, c0: int| 0 <= r0 < h && 0 <= c0 < w ==>
+                    #[trigger] orig_plane[(dst_y as int + r0) * (stride as int) + (dst_x as int + c0)] == 0i32,
+                forall|ty: int, tx: int| 0 <= ty < h && (ty < y0 || (ty < y0 + 4 && tx < x)) && 0 <= tx < w ==> {
+                    let c_spec = #[trigger] ghost_plane@.coefficients[ty * (w as int) + tx];
+                    let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                    mv.is_some()
+                        && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                            <= crate::specs::part2_fused_maximum(1i64, true)
+                        && -134_217_728i64 <= values[ty * (w as int) + tx]
+                        && values[ty * (w as int) + tx] <= 134_217_728i64
+                },
+                forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                    0 <= pr < plan_h && 0 <= pc < stride ==> {
+                        let in_written = (dst_y as int <= pr && pr < (dst_y + y0) as int
+                            && dst_x as int <= pc && pc < (dst_x + w) as int)
+                            || ((dst_y + y0) as int <= pr && pr < (dst_y + y0 + 4) as int
+                                && dst_x as int <= pc && pc < (dst_x + x) as int);
+                        plane@[pr * (stride as int) + pc] == if in_written {
+                            values[(pr - dst_y as int) * (w as int) + (pc - dst_x as int)] as i32
+                        } else {
+                            orig_plane[pr * (stride as int) + pc]
+                        }
+                    },
+                !nz ==> forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                    ((dst_y as int <= pr && pr < (dst_y + y0) as int
+                        && dst_x as int <= pc && pc < (dst_x + w) as int)
+                        || ((dst_y + y0) as int <= pr && pr < (dst_y + y0 + 4) as int
+                            && dst_x as int <= pc && pc < (dst_x + x) as int)) ==>
+                        plane@[pr * (stride as int) + pc] == 0i32,
+            decreases w - x,
+        ))]
+        while x < w {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                crate::specs::fast_idx_bounds(w, h, x, s);
+                assert(f_base + x == (s + 1) * fw + (x + 1));
+                assert(f_row@[x as int] == flags@[(f_base + x) as int]);
+                assert(m0@[x as int] == mag@[(r0_off + x) as int]);
+                assert(m1@[x as int] == mag@[(r1_off + x) as int]);
+                assert(m2@[x as int] == mag@[(r2_off + x) as int]);
+                assert(m3@[x as int] == mag@[(r3_off + x) as int]);
+            }
+            let f = f_row[x];
+            if (f & 0xf) == 0 {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(
+                        (f & (1u64 << 0u64)) == 0u64
+                        && (f & (1u64 << 1u64)) == 0u64
+                        && (f & (1u64 << 2u64)) == 0u64
+                        && (f & (1u64 << 3u64)) == 0u64
+                    ) by (bit_vector) requires (f & 0xfu64) == 0u64;
+                    let c0 = ghost_plane@.coefficients[(r0_off + x) as int];
+                    let c1 = ghost_plane@.coefficients[(r1_off + x) as int];
+                    let c2 = ghost_plane@.coefficients[(r2_off + x) as int];
+                    let c3 = ghost_plane@.coefficients[(r3_off + x) as int];
+                    assert(!c0.significant && !c1.significant && !c2.significant && !c3.significant);
+                    crate::specs::fast_direct_empty_sample_equiv(c0, 1i64, true);
+                    crate::specs::fast_direct_empty_sample_equiv(c1, 1i64, true);
+                    crate::specs::fast_direct_empty_sample_equiv(c2, 1i64, true);
+                    crate::specs::fast_direct_empty_sample_equiv(c3, 1i64, true);
+                    let _ = orig_plane[(dst_y as int + (y0 as int)) * (stride as int) + (dst_x as int + (x as int))];
+                    let _ = orig_plane[(dst_y as int + (y0 as int + 1)) * (stride as int) + (dst_x as int + (x as int))];
+                    let _ = orig_plane[(dst_y as int + (y0 as int + 2)) * (stride as int) + (dst_x as int + (x as int))];
+                    let _ = orig_plane[(dst_y as int + (y0 as int + 3)) * (stride as int) + (dst_x as int + (x as int))];
+                    assert(plane@[((dst_y + y0) as int) * (stride as int) + (dst_x + x) as int] == 0i32);
+                    assert(plane@[((dst_y + y0 + 1) as int) * (stride as int) + (dst_x + x) as int] == 0i32);
+                    assert(plane@[((dst_y + y0 + 2) as int) * (stride as int) + (dst_x + x) as int] == 0i32);
+                    assert(plane@[((dst_y + y0 + 3) as int) * (stride as int) + (dst_x + x) as int] == 0i32);
+                    assert forall|ty: int, tx: int| 0 <= ty < h && (ty < y0 || (ty < y0 + 4 && tx < x + 1)) && 0 <= tx < w implies {
+                        let c_spec = #[trigger] ghost_plane@.coefficients[ty * (w as int) + tx];
+                        let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                        mv.is_some()
+                            && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                                <= crate::specs::part2_fused_maximum(1i64, true)
+                            && -134_217_728i64 <= values[ty * (w as int) + tx]
+                            && values[ty * (w as int) + tx] <= 134_217_728i64
+                    } by {
+                        if y0 as int <= ty && ty < (y0 + 4) as int && tx == x as int {
+                            assert(ty == y0 as int || ty == y0 as int + 1 || ty == y0 as int + 2 || ty == y0 as int + 3);
+                        }
+                    }
+                    assert forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                        0 <= pr < plan_h && 0 <= pc < stride implies {
+                            let in_written = (dst_y as int <= pr && pr < (dst_y + y0) as int
+                                && dst_x as int <= pc && pc < (dst_x + w) as int)
+                                || ((dst_y + y0) as int <= pr && pr < (dst_y + y0 + 4) as int
+                                    && dst_x as int <= pc && pc < (dst_x + x + 1) as int);
+                            plane@[pr * (stride as int) + pc] == if in_written {
+                                values[(pr - dst_y as int) * (w as int) + (pc - dst_x as int)] as i32
+                            } else {
+                                orig_plane[pr * (stride as int) + pc]
+                            }
+                        } by {
+                        if (dst_y + y0) as int <= pr && pr < (dst_y + y0 + 4) as int && pc == (dst_x + x) as int {
+                            assert(pr == (dst_y + y0) as int || pr == (dst_y + y0 + 1) as int
+                                || pr == (dst_y + y0 + 2) as int || pr == (dst_y + y0 + 3) as int);
+                        }
+                    }
+                }
+                x += 1;
+                continue;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let _ = orig_plane[(dst_y as int + (y0 as int)) * (stride as int) + (dst_x as int + (x as int))];
+                let _ = orig_plane[(dst_y as int + (y0 as int + 1)) * (stride as int) + (dst_x as int + (x as int))];
+                let _ = orig_plane[(dst_y as int + (y0 as int + 2)) * (stride as int) + (dst_x as int + (x as int))];
+                let _ = orig_plane[(dst_y as int + (y0 as int + 3)) * (stride as int) + (dst_x as int + (x as int))];
+                assert(d0 + x < d1 + x && d1 + x < d2 + x && d2 + x < d3 + x && d3 + x < plane_len);
+                let _ = plane@[(dst_y + y0) as int * (stride as int) + (dst_x + x) as int];
+                let _ = plane@[(dst_y + y0 + 1) as int * (stride as int) + (dst_x + x) as int];
+                let _ = plane@[(dst_y + y0 + 2) as int * (stride as int) + (dst_x + x) as int];
+                let _ = plane@[(dst_y + y0 + 3) as int * (stride as int) + (dst_x + x) as int];
+            }
+            if !export_5_3_cell(
+                f,
+                m0,
+                x,
+                0,
+                plane,
+                d0 + x,
+                &mut nz,
+                #[cfg(verus_keep_ghost)]
+                w,
+                #[cfg(verus_keep_ghost)]
+                h,
+                #[cfg(verus_keep_ghost)]
+                s,
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(flags@)),
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(mag@)),
+                #[cfg(verus_keep_ghost)]
+                ghost_plane,
+            ) {
+                return false;
+            }
+            if !export_5_3_cell(
+                f,
+                m1,
+                x,
+                1,
+                plane,
+                d1 + x,
+                &mut nz,
+                #[cfg(verus_keep_ghost)]
+                w,
+                #[cfg(verus_keep_ghost)]
+                h,
+                #[cfg(verus_keep_ghost)]
+                s,
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(flags@)),
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(mag@)),
+                #[cfg(verus_keep_ghost)]
+                ghost_plane,
+            ) {
+                return false;
+            }
+            if !export_5_3_cell(
+                f,
+                m2,
+                x,
+                2,
+                plane,
+                d2 + x,
+                &mut nz,
+                #[cfg(verus_keep_ghost)]
+                w,
+                #[cfg(verus_keep_ghost)]
+                h,
+                #[cfg(verus_keep_ghost)]
+                s,
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(flags@)),
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(mag@)),
+                #[cfg(verus_keep_ghost)]
+                ghost_plane,
+            ) {
+                return false;
+            }
+            if !export_5_3_cell(
+                f,
+                m3,
+                x,
+                3,
+                plane,
+                d3 + x,
+                &mut nz,
+                #[cfg(verus_keep_ghost)]
+                w,
+                #[cfg(verus_keep_ghost)]
+                h,
+                #[cfg(verus_keep_ghost)]
+                s,
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(flags@)),
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(mag@)),
+                #[cfg(verus_keep_ghost)]
+                ghost_plane,
+            ) {
+                return false;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(
+                    (f & (1u64 << 0u64)) != 0u64
+                    || (f & (1u64 << 1u64)) != 0u64
+                    || (f & (1u64 << 2u64)) != 0u64
+                    || (f & (1u64 << 3u64)) != 0u64
+                ) by (bit_vector) requires (f & 0xfu64) != 0u64;
+                assert(nz);
+                assert forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                    0 <= pr < plan_h && 0 <= pc < stride implies {
+                        let in_written = (dst_y as int <= pr && pr < (dst_y + y0) as int
+                            && dst_x as int <= pc && pc < (dst_x + w) as int)
+                            || ((dst_y + y0) as int <= pr && pr < (dst_y + y0 + 4) as int
+                                && dst_x as int <= pc && pc < (dst_x + x + 1) as int);
+                        plane@[pr * (stride as int) + pc] == if in_written {
+                            values[(pr - dst_y as int) * (w as int) + (pc - dst_x as int)] as i32
+                        } else {
+                            orig_plane[pr * (stride as int) + pc]
+                        }
+                    } by {
+                    let idx_p = pr * (stride as int) + pc;
+                    assert(0 <= idx_p && idx_p < plane_len as int) by (nonlinear_arith)
+                        requires 0 <= pr < plan_h, 0 <= pc < stride,
+                            stride * plan_h == plane_len, idx_p == pr * (stride as int) + pc;
+                    crate::specs::rowwise_index(pr, pc, stride as int);
+                    if idx_p == (d0 + x) as int {
+                        crate::specs::rowwise_index((dst_y + y0) as int, (dst_x + x) as int, stride as int);
+                    } else if idx_p == (d1 + x) as int {
+                        crate::specs::rowwise_index((dst_y + y0 + 1) as int, (dst_x + x) as int, stride as int);
+                    } else if idx_p == (d2 + x) as int {
+                        crate::specs::rowwise_index((dst_y + y0 + 2) as int, (dst_x + x) as int, stride as int);
+                    } else if idx_p == (d3 + x) as int {
+                        crate::specs::rowwise_index((dst_y + y0 + 3) as int, (dst_x + x) as int, stride as int);
+                    }
+                }
+                assert forall|ty: int, tx: int| 0 <= ty < h && (ty < y0 || (ty < y0 + 4 && tx < x + 1)) && 0 <= tx < w implies {
+                    let c_spec = #[trigger] ghost_plane@.coefficients[ty * (w as int) + tx];
+                    let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                    mv.is_some()
+                        && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                            <= crate::specs::part2_fused_maximum(1i64, true)
+                        && -134_217_728i64 <= values[ty * (w as int) + tx]
+                        && values[ty * (w as int) + tx] <= 134_217_728i64
+                } by {
+                    if y0 as int <= ty && ty < (y0 + 4) as int && tx == x as int {
+                        assert(ty == y0 as int || ty == y0 as int + 1 || ty == y0 as int + 2 || ty == y0 as int + 3);
+                    }
+                }
+            }
+            x += 1;
+        }
+        s += 1;
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             s <= sh,
@@ -7508,6 +10513,110 @@ fn export_fast_legacy_5_3_to_i32_plane(
     true
 }
 
+/// Single-row cell helper for full 4-row column-major 9/7 direct-to-`i32` export.
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
+    requires
+        r < 4,
+        x < w && 4 * s + 4 <= h,
+        dst_idx < old(plane)@.len(),
+        step > 0i64,
+        half_step == (step >> 1i64),
+        eff_max == if half_step > 67_108_864i64 {
+            0u32
+        } else {
+            ((67_108_864int - half_step as int) / (step as int)) as u32
+        },
+        step_i32 == if eff_max == 0 { 0i32 } else { step as i32 },
+        half_step_i32 == if eff_max == 0 { 0i32 } else { half_step as i32 },
+        crate::specs::fast_flags_match_plane(w, h, flags@, mag@, ghost_plane@),
+        f == flags@[((s + 1) * (w + 2) + (x + 1)) as int],
+        m_row@.len() == w && m_row@[x as int] == mag@[((4 * s + r) * w + x) as int],
+        old(plane)@[dst_idx as int] == 0i32,
+    ensures
+        final(plane)@.len() == old(plane)@.len(),
+        !*final(nz) ==> !*old(nz),
+        ok ==> ({
+            let p = (4 * s + r) * w + x;
+            let values = crate::specs::part2_fused_values(ghost_plane@, 0u8, step, false);
+            let c_spec = ghost_plane@.coefficients[p as int];
+            let mv = crate::specs::part2_narrow_magnitude(c_spec);
+            mv.is_some()
+                && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                    <= crate::specs::part2_fused_maximum(step, false)
+                && -67_108_864i64 <= values[p as int]
+                && values[p as int] <= 67_108_864i64
+                && final(plane)@[dst_idx as int] == values[p as int] as i32
+                && (forall|i: int| 0 <= i < old(plane)@.len() && i != dst_idx as int ==>
+                    #[trigger] final(plane)@[i] == old(plane)@[i])
+                && ((f & (1u64 << (r as u64))) != 0u64 ==> *final(nz))
+                && (!*final(nz) ==> final(plane)@[dst_idx as int] == 0i32)
+        }),
+))]
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn export_9_7_cell(
+    f: u64,
+    m_row: &[u32],
+    x: usize,
+    r: usize,
+    plane: &mut [i32],
+    dst_idx: usize,
+    eff_max: u32,
+    step_i32: i32,
+    half_step_i32: i32,
+    nz: &mut bool,
+    #[cfg(verus_keep_ghost)] w: usize,
+    #[cfg(verus_keep_ghost)] h: usize,
+    #[cfg(verus_keep_ghost)] s: usize,
+    #[cfg(verus_keep_ghost)] step: i64,
+    #[cfg(verus_keep_ghost)] half_step: i64,
+    #[cfg(verus_keep_ghost)] flags: Ghost<Seq<u64>>,
+    #[cfg(verus_keep_ghost)] mag: Ghost<Seq<u32>>,
+    #[cfg(verus_keep_ghost)] ghost_plane: Ghost<crate::specs::Tier1RawPlane>,
+) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::fast_idx_bounds(w, h, x, s);
+        assert((4 * s + r) * w + x < w * h) by (nonlinear_arith)
+            requires x < w, 4 * s + 4 <= h, r < 4;
+    }
+    if (f & (1_u64 << r)) != 0 {
+        let raw = m_row[x] >> 1;
+        if raw > eff_max {
+            return false;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let p = (4 * s + r) * w + x;
+            let c = ghost_plane@.coefficients[p as int];
+            assert(c.significant);
+            let neg = (f & (1u64 << ((12 + r) as u64))) != 0u64;
+            assert(neg == c.negative);
+            crate::specs::fast_direct_9_7_sample_equiv(
+                m_row@[x as int], c, neg, step, half_step, eff_max,
+            );
+        }
+        let q = (raw as i32) * step_i32 + half_step_i32;
+        let sample = if (f & (1_u64 << (12 + r))) != 0 {
+            -q
+        } else {
+            q
+        };
+        plane[dst_idx] = sample;
+        *nz = true;
+    } else {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let p = (4 * s + r) * w + x;
+            let c = ghost_plane@.coefficients[p as int];
+            assert(!c.significant);
+            crate::specs::fast_direct_empty_sample_equiv(c, step, false);
+        }
+    }
+    true
+}
+
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     requires
@@ -7565,6 +10674,7 @@ fn export_fast_legacy_9_7_to_i32_plane(
     #[cfg(verus_keep_ghost)] ghost_plane: Ghost<crate::specs::Tier1RawPlane>,
 ) -> bool {
     let fw = w + 2;
+    let full_stripes = h / 4;
     #[allow(clippy::manual_div_ceil)]
     let sh = (h + 3) / 4;
     let plane_len = plane.len();
@@ -7590,6 +10700,431 @@ fn export_fast_legacy_9_7_to_i32_plane(
         let ghost values = crate::specs::part2_fused_values(ghost_plane@, 0u8, step, false);
     }
     let mut s = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            s <= full_stripes,
+            full_stripes == h / 4,
+            sh == (h + 3) / 4,
+            fw == w + 2,
+            step > 0i64,
+            half_step == (step >> 1i64),
+            max_9_7 == 67_108_864i64,
+            eff_max == if half_step > 67_108_864i64 {
+                0u32
+            } else {
+                ((67_108_864int - half_step as int) / (step as int)) as u32
+            },
+            step_i32 == if eff_max == 0 { 0i32 } else { step as i32 },
+            half_step_i32 == if eff_max == 0 { 0i32 } else { half_step as i32 },
+            stride > 0 && plan_h > 0,
+            orig_plane == old(plane)@,
+            plane_len == orig_plane.len() && plane@.len() == plane_len && orig_plane.len() == stride * plan_h,
+            dst_x + w <= stride && dst_y + h <= plan_h,
+            orig_nz == *old(nonzero),
+            !nz ==> !orig_nz,
+            values == crate::specs::part2_fused_values(ghost_plane@, 0u8, step, false),
+            crate::specs::fast_flags_match_plane(w, h, flags@, mag@, ghost_plane@),
+            forall|r: int, c: int| 0 <= r < h && 0 <= c < w ==>
+                #[trigger] orig_plane[(dst_y as int + r) * (stride as int) + (dst_x as int + c)] == 0i32,
+            forall|ty: int, tx: int| 0 <= ty < h && ty < 4 * s && 0 <= tx < w ==> {
+                let c_spec = #[trigger] ghost_plane@.coefficients[ty * (w as int) + tx];
+                let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                mv.is_some()
+                    && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                        <= crate::specs::part2_fused_maximum(step, false)
+                    && -67_108_864i64 <= values[ty * (w as int) + tx]
+                    && values[ty * (w as int) + tx] <= 67_108_864i64
+            },
+            forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                0 <= pr < plan_h && 0 <= pc < stride ==> {
+                    let in_written = dst_y as int <= pr && pr < dst_y as int + 4 * (s as int)
+                        && dst_x as int <= pc && pc < (dst_x + w) as int;
+                    plane@[pr * (stride as int) + pc] == if in_written {
+                        values[(pr - dst_y as int) * (w as int) + (pc - dst_x as int)] as i32
+                    } else {
+                        orig_plane[pr * (stride as int) + pc]
+                    }
+                },
+            !nz ==> forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                dst_y as int <= pr && pr < dst_y as int + 4 * (s as int)
+                    && dst_x as int <= pc && pc < (dst_x + w) as int ==>
+                    plane@[pr * (stride as int) + pc] == 0i32,
+        decreases full_stripes - s,
+    ))]
+    while s < full_stripes {
+        let y0 = 4 * s;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(y0 + 4 <= h);
+            assert((s + 1) * fw <= 1025 * 4098) by (nonlinear_arith)
+                requires s < full_stripes, full_stripes == h / 4, h <= 4096, fw == w + 2, w <= 4096;
+            crate::specs::fast_idx_bounds(w, h, 0, s);
+            assert((s + 1) * fw + 1 + w <= flags@.len()) by (nonlinear_arith)
+                requires s < full_stripes, full_stripes <= sh, sh == (h + 3) / 4, fw == w + 2,
+                    flags@.len() >= fw * (sh + 2);
+            assert(
+                y0 * w + w == (y0 + 1) * w
+                && y0 * w + 2 * w == (y0 + 2) * w
+                && y0 * w + 3 * w == (y0 + 3) * w
+                && y0 * w + 4 * w == (y0 + 4) * w
+                && (y0 + 4) * w <= w * h && w * h <= 4096
+            ) by (nonlinear_arith)
+                requires y0 + 4 <= h, w * h <= 4096;
+            assert(
+                (dst_y + y0) * stride + dst_x + stride == (dst_y + y0 + 1) * stride + dst_x
+                && (dst_y + y0) * stride + dst_x + 2 * stride == (dst_y + y0 + 2) * stride + dst_x
+                && (dst_y + y0) * stride + dst_x + 3 * stride == (dst_y + y0 + 3) * stride + dst_x
+                && (dst_y + y0 + 3) * stride + dst_x + w <= stride * plan_h
+                && (dst_y + y0 + 3) * stride + dst_x + w <= usize::MAX
+                && (dst_y + y0) * stride + dst_x <= usize::MAX
+                && (dst_y + y0) * stride <= usize::MAX
+            ) by (nonlinear_arith)
+                requires y0 + 4 <= h, dst_x + w <= stride, dst_y + h <= plan_h,
+                    stride * plan_h == plane_len, plane_len <= usize::MAX;
+        }
+        let f_base = (s + 1) * fw + 1;
+        let f_row = &flags[f_base..f_base + w];
+        let r0_off = y0 * w;
+        let r1_off = r0_off + w;
+        let r2_off = r1_off + w;
+        let r3_off = r2_off + w;
+        let m0 = &mag[r0_off..r0_off + w];
+        let m1 = &mag[r1_off..r1_off + w];
+        let m2 = &mag[r2_off..r2_off + w];
+        let m3 = &mag[r3_off..r3_off + w];
+        let d0 = (dst_y + y0) * stride + dst_x;
+        let d1 = d0 + stride;
+        let d2 = d1 + stride;
+        let d3 = d2 + stride;
+        if d3 + w > plane_len {
+            return false;
+        }
+        let mut x = 0_usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                s < full_stripes && full_stripes == h / 4 && y0 == 4 * s && y0 + 4 <= h,
+                x <= w && fw == w + 2 && f_base == (s + 1) * fw + 1 && f_base + w <= flags@.len(),
+                f_row@.len() == w && f_row@ == flags@.subrange(f_base as int, (f_base + w) as int),
+                r0_off == y0 * w && r1_off == r0_off + w && r2_off == r1_off + w && r3_off == r2_off + w,
+                r1_off == (y0 + 1) * w && r2_off == (y0 + 2) * w && r3_off == (y0 + 3) * w,
+                r3_off + w <= w * h && r3_off + w <= mag@.len(),
+                m0@.len() == w && m0@ == mag@.subrange(r0_off as int, (r0_off + w) as int),
+                m1@.len() == w && m1@ == mag@.subrange(r1_off as int, (r1_off + w) as int),
+                m2@.len() == w && m2@ == mag@.subrange(r2_off as int, (r2_off + w) as int),
+                m3@.len() == w && m3@ == mag@.subrange(r3_off as int, (r3_off + w) as int),
+                d0 == (dst_y + y0) * stride + dst_x,
+                d1 == d0 + stride && d2 == d1 + stride && d3 == d2 + stride,
+                d1 == (dst_y + y0 + 1) * stride + dst_x,
+                d2 == (dst_y + y0 + 2) * stride + dst_x,
+                d3 == (dst_y + y0 + 3) * stride + dst_x,
+                d3 + w <= plane_len,
+                step > 0i64,
+                half_step == (step >> 1i64),
+                max_9_7 == 67_108_864i64,
+                eff_max == if half_step > 67_108_864i64 {
+                    0u32
+                } else {
+                    ((67_108_864int - half_step as int) / (step as int)) as u32
+                },
+                step_i32 == if eff_max == 0 { 0i32 } else { step as i32 },
+                half_step_i32 == if eff_max == 0 { 0i32 } else { half_step as i32 },
+                stride > 0 && plan_h > 0,
+                orig_plane == old(plane)@,
+                plane_len == orig_plane.len() && plane@.len() == plane_len && orig_plane.len() == stride * plan_h,
+                dst_x + w <= stride && dst_y + h <= plan_h,
+                orig_nz == *old(nonzero),
+                !nz ==> !orig_nz,
+                values == crate::specs::part2_fused_values(ghost_plane@, 0u8, step, false),
+                crate::specs::fast_flags_match_plane(w, h, flags@, mag@, ghost_plane@),
+                forall|r0: int, c0: int| 0 <= r0 < h && 0 <= c0 < w ==>
+                    #[trigger] orig_plane[(dst_y as int + r0) * (stride as int) + (dst_x as int + c0)] == 0i32,
+                forall|ty: int, tx: int| 0 <= ty < h && (ty < y0 || (ty < y0 + 4 && tx < x)) && 0 <= tx < w ==> {
+                    let c_spec = #[trigger] ghost_plane@.coefficients[ty * (w as int) + tx];
+                    let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                    mv.is_some()
+                        && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                            <= crate::specs::part2_fused_maximum(step, false)
+                        && -67_108_864i64 <= values[ty * (w as int) + tx]
+                        && values[ty * (w as int) + tx] <= 67_108_864i64
+                },
+                forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                    0 <= pr < plan_h && 0 <= pc < stride ==> {
+                        let in_written = (dst_y as int <= pr && pr < (dst_y + y0) as int
+                            && dst_x as int <= pc && pc < (dst_x + w) as int)
+                            || ((dst_y + y0) as int <= pr && pr < (dst_y + y0 + 4) as int
+                                && dst_x as int <= pc && pc < (dst_x + x) as int);
+                        plane@[pr * (stride as int) + pc] == if in_written {
+                            values[(pr - dst_y as int) * (w as int) + (pc - dst_x as int)] as i32
+                        } else {
+                            orig_plane[pr * (stride as int) + pc]
+                        }
+                    },
+                !nz ==> forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                    ((dst_y as int <= pr && pr < (dst_y + y0) as int
+                        && dst_x as int <= pc && pc < (dst_x + w) as int)
+                        || ((dst_y + y0) as int <= pr && pr < (dst_y + y0 + 4) as int
+                            && dst_x as int <= pc && pc < (dst_x + x) as int)) ==>
+                        plane@[pr * (stride as int) + pc] == 0i32,
+            decreases w - x,
+        ))]
+        while x < w {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                crate::specs::fast_idx_bounds(w, h, x, s);
+                assert(f_base + x == (s + 1) * fw + (x + 1));
+                assert(f_row@[x as int] == flags@[(f_base + x) as int]);
+                assert(m0@[x as int] == mag@[(r0_off + x) as int]);
+                assert(m1@[x as int] == mag@[(r1_off + x) as int]);
+                assert(m2@[x as int] == mag@[(r2_off + x) as int]);
+                assert(m3@[x as int] == mag@[(r3_off + x) as int]);
+            }
+            let f = f_row[x];
+            if (f & 0xf) == 0 {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(
+                        (f & (1u64 << 0u64)) == 0u64
+                        && (f & (1u64 << 1u64)) == 0u64
+                        && (f & (1u64 << 2u64)) == 0u64
+                        && (f & (1u64 << 3u64)) == 0u64
+                    ) by (bit_vector) requires (f & 0xfu64) == 0u64;
+                    let c0 = ghost_plane@.coefficients[(r0_off + x) as int];
+                    let c1 = ghost_plane@.coefficients[(r1_off + x) as int];
+                    let c2 = ghost_plane@.coefficients[(r2_off + x) as int];
+                    let c3 = ghost_plane@.coefficients[(r3_off + x) as int];
+                    assert(!c0.significant && !c1.significant && !c2.significant && !c3.significant);
+                    crate::specs::fast_direct_empty_sample_equiv(c0, step, false);
+                    crate::specs::fast_direct_empty_sample_equiv(c1, step, false);
+                    crate::specs::fast_direct_empty_sample_equiv(c2, step, false);
+                    crate::specs::fast_direct_empty_sample_equiv(c3, step, false);
+                    let _ = orig_plane[(dst_y as int + (y0 as int)) * (stride as int) + (dst_x as int + (x as int))];
+                    let _ = orig_plane[(dst_y as int + (y0 as int + 1)) * (stride as int) + (dst_x as int + (x as int))];
+                    let _ = orig_plane[(dst_y as int + (y0 as int + 2)) * (stride as int) + (dst_x as int + (x as int))];
+                    let _ = orig_plane[(dst_y as int + (y0 as int + 3)) * (stride as int) + (dst_x as int + (x as int))];
+                    assert(plane@[((dst_y + y0) as int) * (stride as int) + (dst_x + x) as int] == 0i32);
+                    assert(plane@[((dst_y + y0 + 1) as int) * (stride as int) + (dst_x + x) as int] == 0i32);
+                    assert(plane@[((dst_y + y0 + 2) as int) * (stride as int) + (dst_x + x) as int] == 0i32);
+                    assert(plane@[((dst_y + y0 + 3) as int) * (stride as int) + (dst_x + x) as int] == 0i32);
+                    assert forall|ty: int, tx: int| 0 <= ty < h && (ty < y0 || (ty < y0 + 4 && tx < x + 1)) && 0 <= tx < w implies {
+                        let c_spec = #[trigger] ghost_plane@.coefficients[ty * (w as int) + tx];
+                        let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                        mv.is_some()
+                            && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                                <= crate::specs::part2_fused_maximum(step, false)
+                            && -67_108_864i64 <= values[ty * (w as int) + tx]
+                            && values[ty * (w as int) + tx] <= 67_108_864i64
+                    } by {
+                        if y0 as int <= ty && ty < (y0 + 4) as int && tx == x as int {
+                            assert(ty == y0 as int || ty == y0 as int + 1 || ty == y0 as int + 2 || ty == y0 as int + 3);
+                        }
+                    }
+                    assert forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                        0 <= pr < plan_h && 0 <= pc < stride implies {
+                            let in_written = (dst_y as int <= pr && pr < (dst_y + y0) as int
+                                && dst_x as int <= pc && pc < (dst_x + w) as int)
+                                || ((dst_y + y0) as int <= pr && pr < (dst_y + y0 + 4) as int
+                                    && dst_x as int <= pc && pc < (dst_x + x + 1) as int);
+                            plane@[pr * (stride as int) + pc] == if in_written {
+                                values[(pr - dst_y as int) * (w as int) + (pc - dst_x as int)] as i32
+                            } else {
+                                orig_plane[pr * (stride as int) + pc]
+                            }
+                        } by {
+                        if (dst_y + y0) as int <= pr && pr < (dst_y + y0 + 4) as int && pc == (dst_x + x) as int {
+                            assert(pr == (dst_y + y0) as int || pr == (dst_y + y0 + 1) as int
+                                || pr == (dst_y + y0 + 2) as int || pr == (dst_y + y0 + 3) as int);
+                        }
+                    }
+                }
+                x += 1;
+                continue;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                let _ = orig_plane[(dst_y as int + (y0 as int)) * (stride as int) + (dst_x as int + (x as int))];
+                let _ = orig_plane[(dst_y as int + (y0 as int + 1)) * (stride as int) + (dst_x as int + (x as int))];
+                let _ = orig_plane[(dst_y as int + (y0 as int + 2)) * (stride as int) + (dst_x as int + (x as int))];
+                let _ = orig_plane[(dst_y as int + (y0 as int + 3)) * (stride as int) + (dst_x as int + (x as int))];
+                assert(d0 + x < d1 + x && d1 + x < d2 + x && d2 + x < d3 + x && d3 + x < plane_len);
+                let _ = plane@[(dst_y + y0) as int * (stride as int) + (dst_x + x) as int];
+                let _ = plane@[(dst_y + y0 + 1) as int * (stride as int) + (dst_x + x) as int];
+                let _ = plane@[(dst_y + y0 + 2) as int * (stride as int) + (dst_x + x) as int];
+                let _ = plane@[(dst_y + y0 + 3) as int * (stride as int) + (dst_x + x) as int];
+            }
+            if !export_9_7_cell(
+                f,
+                m0,
+                x,
+                0,
+                plane,
+                d0 + x,
+                eff_max,
+                step_i32,
+                half_step_i32,
+                &mut nz,
+                #[cfg(verus_keep_ghost)]
+                w,
+                #[cfg(verus_keep_ghost)]
+                h,
+                #[cfg(verus_keep_ghost)]
+                s,
+                #[cfg(verus_keep_ghost)]
+                step,
+                #[cfg(verus_keep_ghost)]
+                half_step,
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(flags@)),
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(mag@)),
+                #[cfg(verus_keep_ghost)]
+                ghost_plane,
+            ) {
+                return false;
+            }
+            if !export_9_7_cell(
+                f,
+                m1,
+                x,
+                1,
+                plane,
+                d1 + x,
+                eff_max,
+                step_i32,
+                half_step_i32,
+                &mut nz,
+                #[cfg(verus_keep_ghost)]
+                w,
+                #[cfg(verus_keep_ghost)]
+                h,
+                #[cfg(verus_keep_ghost)]
+                s,
+                #[cfg(verus_keep_ghost)]
+                step,
+                #[cfg(verus_keep_ghost)]
+                half_step,
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(flags@)),
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(mag@)),
+                #[cfg(verus_keep_ghost)]
+                ghost_plane,
+            ) {
+                return false;
+            }
+            if !export_9_7_cell(
+                f,
+                m2,
+                x,
+                2,
+                plane,
+                d2 + x,
+                eff_max,
+                step_i32,
+                half_step_i32,
+                &mut nz,
+                #[cfg(verus_keep_ghost)]
+                w,
+                #[cfg(verus_keep_ghost)]
+                h,
+                #[cfg(verus_keep_ghost)]
+                s,
+                #[cfg(verus_keep_ghost)]
+                step,
+                #[cfg(verus_keep_ghost)]
+                half_step,
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(flags@)),
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(mag@)),
+                #[cfg(verus_keep_ghost)]
+                ghost_plane,
+            ) {
+                return false;
+            }
+            if !export_9_7_cell(
+                f,
+                m3,
+                x,
+                3,
+                plane,
+                d3 + x,
+                eff_max,
+                step_i32,
+                half_step_i32,
+                &mut nz,
+                #[cfg(verus_keep_ghost)]
+                w,
+                #[cfg(verus_keep_ghost)]
+                h,
+                #[cfg(verus_keep_ghost)]
+                s,
+                #[cfg(verus_keep_ghost)]
+                step,
+                #[cfg(verus_keep_ghost)]
+                half_step,
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(flags@)),
+                #[cfg(verus_keep_ghost)]
+                verus_exec_expr!(Ghost(mag@)),
+                #[cfg(verus_keep_ghost)]
+                ghost_plane,
+            ) {
+                return false;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(
+                    (f & (1u64 << 0u64)) != 0u64
+                    || (f & (1u64 << 1u64)) != 0u64
+                    || (f & (1u64 << 2u64)) != 0u64
+                    || (f & (1u64 << 3u64)) != 0u64
+                ) by (bit_vector) requires (f & 0xfu64) != 0u64;
+                assert(nz);
+                assert forall|pr: int, pc: int| #![trigger plane@[pr * (stride as int) + pc]]
+                    0 <= pr < plan_h && 0 <= pc < stride implies {
+                        let in_written = (dst_y as int <= pr && pr < (dst_y + y0) as int
+                            && dst_x as int <= pc && pc < (dst_x + w) as int)
+                            || ((dst_y + y0) as int <= pr && pr < (dst_y + y0 + 4) as int
+                                && dst_x as int <= pc && pc < (dst_x + x + 1) as int);
+                        plane@[pr * (stride as int) + pc] == if in_written {
+                            values[(pr - dst_y as int) * (w as int) + (pc - dst_x as int)] as i32
+                        } else {
+                            orig_plane[pr * (stride as int) + pc]
+                        }
+                    } by {
+                    let idx_p = pr * (stride as int) + pc;
+                    assert(0 <= idx_p && idx_p < plane_len as int) by (nonlinear_arith)
+                        requires 0 <= pr < plan_h, 0 <= pc < stride,
+                            stride * plan_h == plane_len, idx_p == pr * (stride as int) + pc;
+                    crate::specs::rowwise_index(pr, pc, stride as int);
+                    if idx_p == (d0 + x) as int {
+                        crate::specs::rowwise_index((dst_y + y0) as int, (dst_x + x) as int, stride as int);
+                    } else if idx_p == (d1 + x) as int {
+                        crate::specs::rowwise_index((dst_y + y0 + 1) as int, (dst_x + x) as int, stride as int);
+                    } else if idx_p == (d2 + x) as int {
+                        crate::specs::rowwise_index((dst_y + y0 + 2) as int, (dst_x + x) as int, stride as int);
+                    } else if idx_p == (d3 + x) as int {
+                        crate::specs::rowwise_index((dst_y + y0 + 3) as int, (dst_x + x) as int, stride as int);
+                    }
+                }
+                assert forall|ty: int, tx: int| 0 <= ty < h && (ty < y0 || (ty < y0 + 4 && tx < x + 1)) && 0 <= tx < w implies {
+                    let c_spec = #[trigger] ghost_plane@.coefficients[ty * (w as int) + tx];
+                    let mv = crate::specs::part2_narrow_magnitude(c_spec);
+                    mv.is_some()
+                        && crate::specs::part1_maxshift_restore(mv.get_Some_0(), 0u8)
+                            <= crate::specs::part2_fused_maximum(step, false)
+                        && -67_108_864i64 <= values[ty * (w as int) + tx]
+                        && values[ty * (w as int) + tx] <= 67_108_864i64
+                } by {
+                    if y0 as int <= ty && ty < (y0 + 4) as int && tx == x as int {
+                        assert(ty == y0 as int || ty == y0 as int + 1 || ty == y0 as int + 2 || ty == y0 as int + 3);
+                    }
+                }
+            }
+            x += 1;
+        }
+        s += 1;
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             s <= sh,
@@ -9106,5 +12641,213 @@ mod tests {
             &mut fast_scratch,
             &tight,
         ));
+    }
+
+    #[test]
+    fn fast_legacy_noncausal_unrolled_and_partial_tail_heights_match_wide() {
+        let limits = ResourceLimits::default();
+        let payloads: [&[u8]; 3] = [
+            // Sparse/zero-heavy payload: exercises run-mode, column-skip, and fast-MPS ZC.
+            &[0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
+            // Mixed payload: triggers run interrupts across r0 = 0..3 and MagRef first+deep paths.
+            &[
+                0x84, 0x3f, 0x00, 0xff, 0x7f, 0x12, 0x55, 0xa9, 0x03, 0xff, 0x00, 0xfe, 0x19, 0x71,
+            ],
+            // High-entropy payload: exercises dense SigProp, MagRef, and Cleanup non-run columns.
+            &[
+                0xde, 0xad, 0xbe, 0xef, 0x5a, 0xa5, 0xc3, 0x3c, 0xff, 0x7f, 0xff, 0x80, 0x91, 0x28,
+            ],
+        ];
+        let orientations = [
+            SubbandOrientation::Ll,
+            SubbandOrientation::Lh,
+            SubbandOrientation::Hl,
+            SubbandOrientation::Hh,
+        ];
+        let mut fast_scratch = FastLegacyScratch::new();
+        let mut scratch = Vec::new();
+        for (i, &h) in [1_u16, 2, 3, 4, 5, 7, 8, 13, 64].iter().enumerate() {
+            let w = if h == 64 { 64 } else { 9 };
+            let orient = orientations[i % orientations.len()];
+            for &input in &payloads {
+                for causal in [false, true] {
+                    for &(bp, passes) in &[(4_u16, 1_u32), (6, 10), (8, 19)] {
+                        scratch = assert_matches_wide(
+                            w,
+                            h,
+                            bp,
+                            orient,
+                            causal,
+                            input,
+                            passes,
+                            &mut fast_scratch,
+                            scratch,
+                            &limits,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fast_legacy_direct_i32_column_skip_partial_tail_and_overflow() {
+        let limits = ResourceLimits::default();
+        let style = Tier1CodingStyle::default();
+        let sparse_zero = [0x00_u8; 8];
+        let mixed = [
+            0xaa_u8, 0x55, 0x13, 0x37, 0xc0, 0xde, 0xff, 0x7f, 0x01, 0x80, 0x42, 0x99,
+        ];
+        let sentinel = 0x1357_2468_i32;
+        let mut fast_scratch = FastLegacyScratch::new();
+
+        for &h in &[1_u16, 2, 3, 4, 5, 7, 8, 13, 64] {
+            let w: u16 = if h == 64 { 32 } else { 11 };
+            let stride = usize::from(w) + 3;
+            let plan_h = usize::from(h) + 2;
+            let dst_x = 2;
+            let dst_y = 1;
+
+            for &(input, bp, passes) in &[
+                (sparse_zero.as_slice(), 6_u16, 10_u32),
+                (mixed.as_slice(), 6_u16, 16_u32),
+            ] {
+                let mut wide =
+                    Tier1CodeBlockDecoder::new(w, h, bp, SubbandOrientation::Ll, style).unwrap();
+                wide.decode_segment(input, passes as u8, &limits).unwrap();
+
+                for &(reversible, step) in &[(true, 1_i64), (false, 4097_i64)] {
+                    let mut plane = vec![sentinel; stride * plan_h];
+                    for r in 0..usize::from(h) {
+                        for c in 0..usize::from(w) {
+                            plane[(dst_y + r) * stride + (dst_x + c)] = 0;
+                        }
+                    }
+                    let mut nz = false;
+                    let status = try_decode_fast_legacy_to_i32_plane(
+                        w,
+                        h,
+                        bp,
+                        0,
+                        false,
+                        74,
+                        SubbandOrientation::Ll,
+                        style,
+                        input,
+                        passes,
+                        &mut fast_scratch,
+                        &mut plane,
+                        stride,
+                        dst_x,
+                        dst_y,
+                        plan_h,
+                        step,
+                        reversible,
+                        &mut nz,
+                        &limits,
+                    );
+                    assert_eq!(status, FastLegacyDirectStatus::Placed);
+                    let mut expected_nz = false;
+                    for pr in 0..plan_h {
+                        for pc in 0..stride {
+                            let actual = plane[pr * stride + pc];
+                            if pr >= dst_y
+                                && pr < dst_y + usize::from(h)
+                                && pc >= dst_x
+                                && pc < dst_x + usize::from(w)
+                            {
+                                let r = pr - dst_y;
+                                let c = pc - dst_x;
+                                let coeff = wide.plane().coefficients()[r * usize::from(w) + c];
+                                let expected = if !coeff.significant {
+                                    0_i32
+                                } else {
+                                    let bp_last = coeff.legacy_bitplane.unwrap();
+                                    let midpoint = if bp_last == 0 {
+                                        0
+                                    } else {
+                                        1_u64 << (bp_last - 1)
+                                    };
+                                    crate::transform::quantize_bounded_magnitude(
+                                        coeff.magnitude + midpoint,
+                                        coeff.negative,
+                                        step,
+                                        reversible,
+                                    ) as i32
+                                };
+                                if expected != 0 {
+                                    expected_nz = true;
+                                }
+                                assert_eq!(
+                                    actual, expected,
+                                    "h={h} rev={reversible} step={step} cell=({r},{c})"
+                                );
+                            } else {
+                                assert_eq!(actual, sentinel, "sentinel corrupted at ({pr},{pc})");
+                            }
+                        }
+                    }
+                    assert_eq!(nz, expected_nz, "nz mismatch for h={h} rev={reversible}");
+                }
+            }
+        }
+
+        // Overflow checks on both full 4-row stripes (h=8) and partial tail stripes (h=5, h=7).
+        for &h in &[5_u16, 7, 8] {
+            let mut plane = vec![0_i32; 8 * usize::from(h)];
+            let mut nz = false;
+            assert_eq!(
+                try_decode_fast_legacy_to_i32_plane(
+                    8,
+                    h,
+                    31,
+                    0,
+                    false,
+                    74,
+                    SubbandOrientation::Ll,
+                    style,
+                    &mixed,
+                    91,
+                    &mut fast_scratch,
+                    &mut plane,
+                    8,
+                    0,
+                    0,
+                    usize::from(h),
+                    1,
+                    true,
+                    &mut nz,
+                    &limits,
+                ),
+                FastLegacyDirectStatus::Overflow
+            );
+            plane.fill(0);
+            nz = false;
+            assert_eq!(
+                try_decode_fast_legacy_to_i32_plane(
+                    8,
+                    h,
+                    6,
+                    0,
+                    false,
+                    74,
+                    SubbandOrientation::Ll,
+                    style,
+                    &mixed,
+                    10,
+                    &mut fast_scratch,
+                    &mut plane,
+                    8,
+                    0,
+                    0,
+                    usize::from(h),
+                    200_000_000,
+                    false,
+                    &mut nz,
+                    &limits,
+                ),
+                FastLegacyDirectStatus::Overflow
+            );
+        }
     }
 }
