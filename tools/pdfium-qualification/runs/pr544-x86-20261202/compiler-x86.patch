@@ -1,0 +1,52 @@
+diff --git a/config/compiler/BUILD.gn b/config/compiler/BUILD.gn
+index e39f7df..5edf146 100644
+--- a/config/compiler/BUILD.gn
++++ b/config/compiler/BUILD.gn
+@@ -1297,7 +1297,7 @@ config("disallow_unstable_features") {
+ # building with ThinLTO, no optimization is performed in the link step.
+ config("thinlto_optimize_default") {
+   if (!is_debug && use_thin_lto && is_a_target_toolchain) {
+-    lto_opt_level = 0
++    lto_opt_level = 3
+ 
+     if (is_win) {
+       ldflags = [ "/opt:lldlto=" + lto_opt_level ]
+@@ -2719,13 +2719,19 @@ config("optimize") {
+     # vectorization while otherwise optimizing for size.
+     rustflags = [ "-Copt-level=s" ]
+   } else {
+-    cflags = [ "-O2" ] + common_optimize_on_cflags
++    cflags = [ "-O3", "-march=native" ] + common_optimize_on_cflags
+ 
+     # The `-O3` for clang turns on extra optimizations compared to the standard
+     # `-O2`. But for rust, `-Copt-level=3` is the default and is thus reliable
+     # to use.
+     rustflags = [ "-Copt-level=3" ]
+   }
++  rustflags += [
++    "-Ctarget-cpu=native",
++    "-Ccodegen-units=1",
++    "-Cdebug-assertions=no",
++    "-Coverflow-checks=no",
++  ]
+   ldflags = common_optimize_on_ldflags
+ }
+ 
+@@ -2774,7 +2780,7 @@ config("optimize_max") {
+   } else if (optimize_for_fuzzing) {
+     cflags = [ "-O1" ] + common_optimize_on_cflags
+   } else {
+-    cflags = [ "-O2" ] + common_optimize_on_cflags
++    cflags = [ "-O3", "-march=native" ] + common_optimize_on_cflags
+   }
+   rustflags = [ "-Copt-level=3" ]
+ }
+@@ -2798,7 +2804,7 @@ config("optimize_speed") {
+   } else if (optimize_for_fuzzing) {
+     cflags = [ "-O1" ] + common_optimize_on_cflags
+   } else {
+-    cflags = [ "-O3" ] + common_optimize_on_cflags
++    cflags = [ "-O3", "-march=native" ] + common_optimize_on_cflags
+   }
+   rustflags = [ "-Copt-level=3" ]
+ }
