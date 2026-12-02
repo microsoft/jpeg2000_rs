@@ -1,0 +1,7428 @@
+{
+  "per_case": [
+    {
+      "source": "Base",
+      "id": "synthetic/1024-L-noise-lossless.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 107.35382000000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 107.441564
+        },
+        "shim": {
+          "ms": 99.892478,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 100.118768
+        },
+        "ffi": {
+          "ms": 105.62338700000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 105.89233
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "synthetic/1024-L-noise-lossless.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 107.25314200000001,
+          "candidate_over_base": 1.0001456383014389,
+          "per_round_ratios": [
+            1.0001456383014389,
+            0.999062185211481,
+            1.0007771772760068
+          ],
+          "p90_candidate_over_base": 1.0009143684582305,
+          "per_round_p90_ratios": [
+            1.0015131294998647,
+            0.9978011292595317,
+            1.0009143684582305
+          ],
+          "p90_ms": 107.337313
+        },
+        "shim": {
+          "ms": 100.138015,
+          "candidate_over_base": 1.0023579847632156,
+          "per_round_ratios": [
+            1.0021938088271272,
+            1.0023579847632156,
+            1.0028363285191897
+          ],
+          "p90_candidate_over_base": 1.0031399707195758,
+          "per_round_p90_ratios": [
+            1.0002668506355692,
+            1.0031399707195758,
+            1.0045929466675825
+          ],
+          "p90_ms": 100.433138
+        },
+        "ffi": {
+          "ms": 105.978671,
+          "candidate_over_base": 1.0033636868698406,
+          "per_round_ratios": [
+            1.0033636868698406,
+            1.0001507120457303,
+            1.0081686096986568
+          ],
+          "p90_candidate_over_base": 1.003525496133667,
+          "per_round_p90_ratios": [
+            1.003525496133667,
+            1.000928919670242,
+            1.0093812564169138
+          ],
+          "p90_ms": 106.265653
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "synthetic/1024-L-noise-lossy.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 13.043968000000001,
+          "candidate_over_base": 0.99257605469074,
+          "per_round_ratios": [
+            0.9836032023752718,
+            0.99257605469074,
+            1.0073034201034188
+          ],
+          "p90_candidate_over_base": 0.9920288601636145,
+          "per_round_p90_ratios": [
+            0.9862681453788572,
+            0.9920288601636145,
+            1.0081552500777535
+          ],
+          "p90_ms": 13.111921
+        },
+        "shim": {
+          "ms": 15.728045,
+          "candidate_over_base": 0.9849085786844696,
+          "per_round_ratios": [
+            0.9809584680339534,
+            0.9849085786844696,
+            0.9895499844313681
+          ],
+          "p90_candidate_over_base": 0.9845938774161891,
+          "per_round_p90_ratios": [
+            0.9796259366269681,
+            0.9845938774161891,
+            0.9875977803077195
+          ],
+          "p90_ms": 15.767245
+        },
+        "ffi": {
+          "ms": 21.683656,
+          "candidate_over_base": 0.9885025668459143,
+          "per_round_ratios": [
+            0.9332273501238018,
+            0.9885025668459143,
+            0.9906550010707292
+          ],
+          "p90_candidate_over_base": 0.9906631046255475,
+          "per_round_p90_ratios": [
+            0.9384584856916081,
+            0.9906631046255475,
+            0.9923302718892959
+          ],
+          "p90_ms": 21.897202
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "synthetic/1024-L-noise-lossy.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 13.141530000000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 13.192718000000001
+        },
+        "shim": {
+          "ms": 15.990144,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 16.013958
+        },
+        "ffi": {
+          "ms": 22.155206,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 22.209738
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "synthetic/1024-L-smooth-lossless.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 4.234271,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 4.324305000000001
+        },
+        "shim": {
+          "ms": 3.592615,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 3.6150450000000003
+        },
+        "ffi": {
+          "ms": 9.823656000000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 9.919386000000001
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "synthetic/1024-L-smooth-lossless.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 4.232303,
+          "candidate_over_base": 0.9995352210569423,
+          "per_round_ratios": [
+            1.012963093627057,
+            0.9995352210569423,
+            0.984863030284468
+          ],
+          "p90_candidate_over_base": 0.9952629466995763,
+          "per_round_p90_ratios": [
+            0.9952629466995763,
+            0.9875929195558593,
+            1.0003609726493983
+          ],
+          "p90_ms": 4.270653
+        },
+        "shim": {
+          "ms": 2.964614,
+          "candidate_over_base": 0.825196688206223,
+          "per_round_ratios": [
+            0.8353860270109701,
+            0.825196688206223,
+            0.8231174583844448
+          ],
+          "p90_candidate_over_base": 0.8435057822399092,
+          "per_round_p90_ratios": [
+            0.8435057822399092,
+            0.8502068438982088,
+            0.8390125703859186
+          ],
+          "p90_ms": 3.0649119999999996
+        },
+        "ffi": {
+          "ms": 9.271388,
+          "candidate_over_base": 0.9338871620214836,
+          "per_round_ratios": [
+            0.9550296753062198,
+            0.9338871620214836,
+            0.9107137751631151
+          ],
+          "p90_candidate_over_base": 0.9483268413482552,
+          "per_round_p90_ratios": [
+            0.9513451739855673,
+            0.9483268413482552,
+            0.9156307082441324
+          ],
+          "p90_ms": 9.43676
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "synthetic/1024-L-smooth-lossy.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 6.549231,
+          "candidate_over_base": 1.000606392838056,
+          "per_round_ratios": [
+            1.0050284653377346,
+            1.000606392838056,
+            1.000040999908872
+          ],
+          "p90_candidate_over_base": 1.0034449141147064,
+          "per_round_p90_ratios": [
+            1.0107513415150209,
+            1.0034449141147064,
+            0.9962621003112002
+          ],
+          "p90_ms": 6.589404
+        },
+        "shim": {
+          "ms": 6.224074,
+          "candidate_over_base": 0.9812929332733983,
+          "per_round_ratios": [
+            0.9861447467051743,
+            0.9779068579930837,
+            0.9812929332733983
+          ],
+          "p90_candidate_over_base": 0.9797092746519408,
+          "per_round_p90_ratios": [
+            0.9854458821108056,
+            0.9724192578396677,
+            0.9797092746519408
+          ],
+          "p90_ms": 6.262416
+        },
+        "ffi": {
+          "ms": 12.279784,
+          "candidate_over_base": 0.9904954078677891,
+          "per_round_ratios": [
+            0.9904954078677891,
+            0.9842652651166727,
+            1.0039975765568414
+          ],
+          "p90_candidate_over_base": 1.0006550779300611,
+          "per_round_p90_ratios": [
+            1.0006550779300611,
+            0.9761596331931768,
+            1.0170922547484305
+          ],
+          "p90_ms": 12.31535
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "synthetic/1024-L-smooth-lossy.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 6.545262,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 6.566782
+        },
+        "shim": {
+          "ms": 6.3646899999999995,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 6.432956
+        },
+        "ffi": {
+          "ms": 12.476092000000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 12.616123
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "synthetic/1024-RGB-noise-lossless.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 321.92637099999996,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 322.201954
+        },
+        "shim": {
+          "ms": 299.649588,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 300.284374
+        },
+        "ffi": {
+          "ms": 317.67969,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 318.465201
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "synthetic/1024-RGB-noise-lossless.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 322.23906800000003,
+          "candidate_over_base": 0.9993760704755705,
+          "per_round_ratios": [
+            0.9993760704755705,
+            0.9992548482460296,
+            1.001983824257698
+          ],
+          "p90_candidate_over_base": 1.001342198564072,
+          "per_round_p90_ratios": [
+            0.9999716043866604,
+            1.001342198564072,
+            1.0024864938743774
+          ],
+          "p90_ms": 322.634413
+        },
+        "shim": {
+          "ms": 300.521232,
+          "candidate_over_base": 1.000297839202886,
+          "per_round_ratios": [
+            1.000297839202886,
+            0.9999380376254681,
+            1.0030796642423214
+          ],
+          "p90_candidate_over_base": 1.002229188040647,
+          "per_round_p90_ratios": [
+            1.0000975005158372,
+            1.002229188040647,
+            1.0034003367754327
+          ],
+          "p90_ms": 301.30544199999997
+        },
+        "ffi": {
+          "ms": 317.10042599999997,
+          "candidate_over_base": 1.0030163511108177,
+          "per_round_ratios": [
+            1.0030163511108177,
+            1.0032294961300388,
+            0.9951334597436808
+          ],
+          "p90_candidate_over_base": 1.0001121635250552,
+          "per_round_p90_ratios": [
+            1.0001121635250552,
+            1.0042826003759695,
+            0.994783448883007
+          ],
+          "p90_ms": 318.046324
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "synthetic/1024-RGB-noise-lossy.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 38.954497,
+          "candidate_over_base": 0.9979991338521272,
+          "per_round_ratios": [
+            1.0027661959641838,
+            0.9880035775557638,
+            0.9979991338521272
+          ],
+          "p90_candidate_over_base": 1.0020927040386438,
+          "per_round_p90_ratios": [
+            1.003660275283379,
+            0.9822357555883937,
+            1.0020927040386438
+          ],
+          "p90_ms": 39.278203999999995
+        },
+        "shim": {
+          "ms": 47.207628,
+          "candidate_over_base": 0.9871631683201332,
+          "per_round_ratios": [
+            0.9898970392995297,
+            0.9871631683201332,
+            0.9850451942705424
+          ],
+          "p90_candidate_over_base": 0.9915455704831914,
+          "per_round_p90_ratios": [
+            0.9837902262131895,
+            0.9915455704831914,
+            0.9933845043018071
+          ],
+          "p90_ms": 47.495336
+        },
+        "ffi": {
+          "ms": 63.657357000000005,
+          "candidate_over_base": 0.9834030446631641,
+          "per_round_ratios": [
+            0.99796438892693,
+            0.9834030446631641,
+            0.9825336814213256
+          ],
+          "p90_candidate_over_base": 0.9841871602148835,
+          "per_round_p90_ratios": [
+            1.0004296266217083,
+            0.9834516514251861,
+            0.9841871602148835
+          ],
+          "p90_ms": 64.20397200000001
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "synthetic/1024-RGB-noise-lossy.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 39.032596,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 39.194593
+        },
+        "shim": {
+          "ms": 47.817468,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 48.04039100000001
+        },
+        "ffi": {
+          "ms": 64.788982,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 65.23553100000001
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "synthetic/1024-RGB-smooth-lossless.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 14.486333,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 14.629437
+        },
+        "shim": {
+          "ms": 15.207216,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 15.326103999999999
+        },
+        "ffi": {
+          "ms": 32.105558,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 32.307153
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "synthetic/1024-RGB-smooth-lossless.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 14.504603,
+          "candidate_over_base": 1.002265975714604,
+          "per_round_ratios": [
+            1.002265975714604,
+            1.0032212549012554,
+            1.0010149566491395
+          ],
+          "p90_candidate_over_base": 1.0020416035668056,
+          "per_round_p90_ratios": [
+            1.0058913804819958,
+            1.0020416035668056,
+            0.9946160607547646
+          ],
+          "p90_ms": 14.57807
+        },
+        "shim": {
+          "ms": 15.003772999999999,
+          "candidate_over_base": 0.9626602217227704,
+          "per_round_ratios": [
+            0.9626602217227704,
+            0.9611734031326071,
+            0.98662194316172
+          ],
+          "p90_candidate_over_base": 0.9699667370439516,
+          "per_round_p90_ratios": [
+            0.9699667370439516,
+            0.9650578382643102,
+            0.9900531146076001
+          ],
+          "p90_ms": 15.173656999999999
+        },
+        "ffi": {
+          "ms": 31.478373,
+          "candidate_over_base": 0.9780693680043093,
+          "per_round_ratios": [
+            0.9780693680043093,
+            0.9737327188061982,
+            0.9804649089107873
+          ],
+          "p90_candidate_over_base": 0.9737212256483937,
+          "per_round_p90_ratios": [
+            0.9369916698070083,
+            0.9737212256483937,
+            0.9881876313892468
+          ],
+          "p90_ms": 31.925528999999997
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "synthetic/1024-RGB-smooth-lossy.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 22.074842,
+          "candidate_over_base": 1.000731940766547,
+          "per_round_ratios": [
+            1.0003339539605594,
+            1.000731940766547,
+            1.0062856034486098
+          ],
+          "p90_candidate_over_base": 1.0029673316595216,
+          "per_round_p90_ratios": [
+            1.0029673316595216,
+            0.997151380230117,
+            1.0130408296269153
+          ],
+          "p90_ms": 22.293404
+        },
+        "shim": {
+          "ms": 25.059432,
+          "candidate_over_base": 0.9830790378277183,
+          "per_round_ratios": [
+            0.9823775903131029,
+            0.9838372603633566,
+            0.9830790378277183
+          ],
+          "p90_candidate_over_base": 0.9841500249483389,
+          "per_round_p90_ratios": [
+            0.9826034077752285,
+            0.9841500249483389,
+            0.9843622424451787
+          ],
+          "p90_ms": 25.144242
+        },
+        "ffi": {
+          "ms": 41.386675000000004,
+          "candidate_over_base": 0.9664861335753635,
+          "per_round_ratios": [
+            0.9664861335753635,
+            0.9988577497568846,
+            0.9596974498865082
+          ],
+          "p90_candidate_over_base": 0.9564556491302099,
+          "per_round_p90_ratios": [
+            0.9564556491302099,
+            1.0136414356996506,
+            0.9550419210503112
+          ],
+          "p90_ms": 42.343238
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "synthetic/1024-RGB-smooth-lossy.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 22.046866,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 22.170035
+        },
+        "shim": {
+          "ms": 25.471115,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 25.546791000000002
+        },
+        "ffi": {
+          "ms": 42.813271,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 43.65945
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "synthetic/256-L-noise-lossless.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 6.831188,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 6.852299
+        },
+        "shim": {
+          "ms": 6.370161,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 6.3892
+        },
+        "ffi": {
+          "ms": 6.698589,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 6.729578
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "synthetic/256-L-noise-lossless.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 6.8394759999999994,
+          "candidate_over_base": 1.0009375363488708,
+          "per_round_ratios": [
+            1.0009375363488708,
+            1.0020615626471983,
+            1.0003993448870094
+          ],
+          "p90_candidate_over_base": 1.0011353820834517,
+          "per_round_p90_ratios": [
+            1.0011944422311656,
+            0.9995775140576908,
+            1.0011353820834517
+          ],
+          "p90_ms": 6.855689999999999
+        },
+        "shim": {
+          "ms": 6.363745,
+          "candidate_over_base": 1.0005814201277048,
+          "per_round_ratios": [
+            0.9963666544490477,
+            1.0006643474160228,
+            1.0005814201277048
+          ],
+          "p90_candidate_over_base": 1.0031420144389547,
+          "per_round_p90_ratios": [
+            0.9995074048725489,
+            1.0073682151130032,
+            1.0031420144389547
+          ],
+          "p90_ms": 6.393583
+        },
+        "ffi": {
+          "ms": 6.717291,
+          "candidate_over_base": 1.0027187696673707,
+          "per_round_ratios": [
+            1.0027187696673707,
+            1.0022713738669442,
+            1.0047382341753852
+          ],
+          "p90_candidate_over_base": 1.001649880572006,
+          "per_round_p90_ratios": [
+            1.001649880572006,
+            0.9970282379632449,
+            1.0062754564632934
+          ],
+          "p90_ms": 6.7406809999999995
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "synthetic/256-L-noise-lossy.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.795686,
+          "candidate_over_base": 1.0077196195718856,
+          "per_round_ratios": [
+            1.0093656880666444,
+            1.0077196195718856,
+            0.992302421254437
+          ],
+          "p90_candidate_over_base": 0.9858049026795295,
+          "per_round_p90_ratios": [
+            1.195875660275923,
+            0.9338334113996477,
+            0.9858049026795295
+          ],
+          "p90_ms": 0.823388
+        },
+        "shim": {
+          "ms": 1.00596,
+          "candidate_over_base": 0.9859105235922284,
+          "per_round_ratios": [
+            0.9859105235922284,
+            1.0033313688328183,
+            0.9854093119949792
+          ],
+          "p90_candidate_over_base": 0.9977776418017503,
+          "per_round_p90_ratios": [
+            0.9813515288916,
+            1.1226628175187383,
+            0.9977776418017503
+          ],
+          "p90_ms": 1.17055
+        },
+        "ffi": {
+          "ms": 1.3558350000000001,
+          "candidate_over_base": 0.9864171641061488,
+          "per_round_ratios": [
+            0.9770568127904516,
+            0.9895089073937572,
+            0.9864171641061488
+          ],
+          "p90_candidate_over_base": 0.9674193555253908,
+          "per_round_p90_ratios": [
+            0.9619910046552914,
+            0.9852578420494971,
+            0.9674193555253908
+          ],
+          "p90_ms": 1.391545
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "synthetic/256-L-noise-lossy.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.7905829999999999,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.8238759999999999
+        },
+        "shim": {
+          "ms": 1.01976,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.0458230000000002
+        },
+        "ffi": {
+          "ms": 1.37021,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.441173
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "synthetic/256-L-smooth-lossless.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.32177100000000003,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.343051
+        },
+        "shim": {
+          "ms": 0.287294,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.458316
+        },
+        "ffi": {
+          "ms": 0.680318,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.83038
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "synthetic/256-L-smooth-lossless.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.32226,
+          "candidate_over_base": 1.005444351485334,
+          "per_round_ratios": [
+            1.005444351485334,
+            1.0015197143309993,
+            1.0156790751330365
+          ],
+          "p90_candidate_over_base": 1.4492568160419297,
+          "per_round_p90_ratios": [
+            1.7296185523224559,
+            1.4492568160419297,
+            1.0534287446757615
+          ],
+          "p90_ms": 0.5680919999999999
+        },
+        "shim": {
+          "ms": 0.253864,
+          "candidate_over_base": 0.88785070239306,
+          "per_round_ratios": [
+            0.8836383634882734,
+            0.8893525587436696,
+            0.88785070239306
+          ],
+          "p90_candidate_over_base": 1.0236474397577218,
+          "per_round_p90_ratios": [
+            1.5643623499583517,
+            0.9100535315067456,
+            1.0236474397577218
+          ],
+          "p90_ms": 0.469154
+        },
+        "ffi": {
+          "ms": 0.6369600000000001,
+          "candidate_over_base": 0.9415986541203996,
+          "per_round_ratios": [
+            0.9613342625720026,
+            0.936268039358065,
+            0.9415986541203996
+          ],
+          "p90_candidate_over_base": 0.8770736351981862,
+          "per_round_p90_ratios": [
+            0.8770736351981862,
+            1.1443788262939831,
+            0.7696620824200968
+          ],
+          "p90_ms": 0.814253
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "synthetic/256-L-smooth-lossy.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.47624299999999997,
+          "candidate_over_base": 1.016355667622167,
+          "per_round_ratios": [
+            1.016355667622167,
+            1.0202576335673446,
+            0.9894631932874406
+          ],
+          "p90_candidate_over_base": 0.9675893759474482,
+          "per_round_p90_ratios": [
+            0.9626797375278244,
+            0.9675893759474482,
+            1.0239755257105867
+          ],
+          "p90_ms": 0.7300270000000001
+        },
+        "shim": {
+          "ms": 0.480594,
+          "candidate_over_base": 0.9823261188539412,
+          "per_round_ratios": [
+            0.9694692059572871,
+            0.9915804445607015,
+            0.9823261188539412
+          ],
+          "p90_candidate_over_base": 0.8821367226424824,
+          "per_round_p90_ratios": [
+            0.8646014990050962,
+            0.8821367226424824,
+            1.0260783533053337
+          ],
+          "p90_ms": 0.6855249999999999
+        },
+        "ffi": {
+          "ms": 0.86265,
+          "candidate_over_base": 0.9878197153520436,
+          "per_round_ratios": [
+            0.973109619081138,
+            0.9878197153520436,
+            0.9939233286195246
+          ],
+          "p90_candidate_over_base": 0.9142354929252972,
+          "per_round_p90_ratios": [
+            0.9142354929252972,
+            0.9029511163698166,
+            0.9669428231169908
+          ],
+          "p90_ms": 0.8888809999999999
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "synthetic/256-L-smooth-lossy.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.46678699999999995,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.758328
+        },
+        "shim": {
+          "ms": 0.48933699999999997,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.7737269999999999
+        },
+        "ffi": {
+          "ms": 0.87617,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.9702430000000001
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "synthetic/256-RGB-noise-lossless.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 20.359139,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 20.378809
+        },
+        "shim": {
+          "ms": 18.907383000000003,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 18.928116000000003
+        },
+        "ffi": {
+          "ms": 19.795481,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 19.808553
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "synthetic/256-RGB-noise-lossless.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 20.360529999999997,
+          "candidate_over_base": 1.0000683231250596,
+          "per_round_ratios": [
+            1.0000683231250596,
+            1.0010821299045438,
+            0.9993245854387142
+          ],
+          "p90_candidate_over_base": 1.0004651891089416,
+          "per_round_p90_ratios": [
+            1.0004651891089416,
+            1.0015264613054036,
+            0.9995569354393812
+          ],
+          "p90_ms": 20.388289
+        },
+        "shim": {
+          "ms": 18.896368,
+          "candidate_over_base": 0.9992079241210022,
+          "per_round_ratios": [
+            0.9992079241210022,
+            0.9984795703449404,
+            0.9994174233419821
+          ],
+          "p90_candidate_over_base": 0.99911391587441,
+          "per_round_p90_ratios": [
+            0.999963651955641,
+            0.9988913295525683,
+            0.99911391587441
+          ],
+          "p90_ms": 18.927428
+        },
+        "ffi": {
+          "ms": 19.856934000000003,
+          "candidate_over_base": 1.002275710801416,
+          "per_round_ratios": [
+            1.0020437371731754,
+            1.0031043953920595,
+            1.002275710801416
+          ],
+          "p90_candidate_over_base": 1.0019551808961396,
+          "per_round_p90_ratios": [
+            1.001735189995008,
+            1.0040739472489486,
+            1.0019551808961396
+          ],
+          "p90_ms": 19.889252
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "synthetic/256-RGB-noise-lossy.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 2.420081,
+          "candidate_over_base": 0.997699109024533,
+          "per_round_ratios": [
+            0.997699109024533,
+            1.0062736149335987,
+            0.9926986210561313
+          ],
+          "p90_candidate_over_base": 0.9997012811185576,
+          "per_round_p90_ratios": [
+            0.9997012811185576,
+            1.0017118915672318,
+            0.998822209871366
+          ],
+          "p90_ms": 2.48902
+        },
+        "shim": {
+          "ms": 2.94608,
+          "candidate_over_base": 0.9778898665677961,
+          "per_round_ratios": [
+            0.9754880004218762,
+            0.9879982972874283,
+            0.9778898665677961
+          ],
+          "p90_candidate_over_base": 0.986511844569999,
+          "per_round_p90_ratios": [
+            0.9689909159686066,
+            0.986511844569999,
+            0.9914312980239236
+          ],
+          "p90_ms": 3.0111790000000003
+        },
+        "ffi": {
+          "ms": 3.967896,
+          "candidate_over_base": 0.9870300685226228,
+          "per_round_ratios": [
+            0.9927098353226462,
+            0.9870300685226228,
+            0.9865430803427134
+          ],
+          "p90_candidate_over_base": 0.9864790043977719,
+          "per_round_p90_ratios": [
+            0.9864790043977719,
+            0.99404680635054,
+            0.9790208451920622
+          ],
+          "p90_ms": 3.9902539999999997
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "synthetic/256-RGB-noise-lossy.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 2.433239,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 2.490636
+        },
+        "shim": {
+          "ms": 3.012691,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 3.03885
+        },
+        "ffi": {
+          "ms": 4.02202,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 4.07576
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "synthetic/256-RGB-smooth-lossless.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.847067,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.8975359999999999
+        },
+        "shim": {
+          "ms": 0.740906,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.786959
+        },
+        "ffi": {
+          "ms": 1.768969,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.829574
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "synthetic/256-RGB-smooth-lossless.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.851931,
+          "candidate_over_base": 0.9970024152623488,
+          "per_round_ratios": [
+            0.9970024152623488,
+            0.9820569093117782,
+            1.012339180105211
+          ],
+          "p90_candidate_over_base": 1.1729601932401597,
+          "per_round_p90_ratios": [
+            0.8693235804098594,
+            1.1729601932401597,
+            1.1974061224089763
+          ],
+          "p90_ms": 1.038478
+        },
+        "shim": {
+          "ms": 0.615778,
+          "candidate_over_base": 0.8311148782706579,
+          "per_round_ratios": [
+            0.8580896055094106,
+            0.8271115848025121,
+            0.8311148782706579
+          ],
+          "p90_candidate_over_base": 0.8049923820681891,
+          "per_round_p90_ratios": [
+            1.1376422862045155,
+            0.6967381423043809,
+            0.8049923820681891
+          ],
+          "p90_ms": 0.6368959999999999
+        },
+        "ffi": {
+          "ms": 1.648512,
+          "candidate_over_base": 0.925008868714175,
+          "per_round_ratios": [
+            0.9183998430089384,
+            0.925008868714175,
+            0.9319055336752651
+          ],
+          "p90_candidate_over_base": 0.941288606277392,
+          "per_round_p90_ratios": [
+            0.941288606277392,
+            0.9219102370278546,
+            0.9586939589964133
+          ],
+          "p90_ms": 1.708477
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "synthetic/256-RGB-smooth-lossy.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 1.284295,
+          "candidate_over_base": 1.0057634197576293,
+          "per_round_ratios": [
+            1.0057634197576293,
+            0.9866280920050919,
+            1.0063493580903187
+          ],
+          "p90_candidate_over_base": 0.9884320099335072,
+          "per_round_p90_ratios": [
+            0.8831698865279293,
+            0.9884320099335072,
+            1.00997135310321
+          ],
+          "p90_ms": 1.3206849999999999
+        },
+        "shim": {
+          "ms": 1.2553219999999998,
+          "candidate_over_base": 0.9694239231233625,
+          "per_round_ratios": [
+            0.9789751642108727,
+            0.9694239231233625,
+            0.9690620418882522
+          ],
+          "p90_candidate_over_base": 1.0177322176816217,
+          "per_round_p90_ratios": [
+            1.0213119264252168,
+            0.9691403264241716,
+            1.0177322176816217
+          ],
+          "p90_ms": 1.335628
+        },
+        "ffi": {
+          "ms": 2.309495,
+          "candidate_over_base": 0.9889292523184878,
+          "per_round_ratios": [
+            0.9889292523184878,
+            0.9782875175475438,
+            1.0067927597951623
+          ],
+          "p90_candidate_over_base": 0.9846163853655302,
+          "per_round_p90_ratios": [
+            0.9846163853655302,
+            0.9695768815993134,
+            1.009271295478057
+          ],
+          "p90_ms": 2.342445
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "synthetic/256-RGB-smooth-lossy.jp2",
+      "group": "synthetic",
+      "backends": {
+        "openjpeg": {
+          "ms": 1.282016,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.311118
+        },
+        "shim": {
+          "ms": 1.295399,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.323062
+        },
+        "ffi": {
+          "ms": 2.293913,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 2.334902
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "ht/1024-L-noise-lossless.j2k",
+      "group": "ht",
+      "backends": {
+        "openjpeg": {
+          "ms": 10.392165,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 10.451129000000002
+        },
+        "shim": {
+          "ms": 10.661067999999998,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 10.811513999999999
+        },
+        "ffi": {
+          "ms": 19.785951,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 19.871833
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "ht/1024-L-noise-lossless.j2k",
+      "group": "ht",
+      "backends": {
+        "openjpeg": {
+          "ms": 10.428419,
+          "candidate_over_base": 1.004703788204464,
+          "per_round_ratios": [
+            1.004703788204464,
+            1.0053422756684451,
+            1.0034885897211985
+          ],
+          "p90_candidate_over_base": 1.0048168001753686,
+          "per_round_p90_ratios": [
+            1.0040676180205426,
+            1.0084519788728383,
+            1.0048168001753686
+          ],
+          "p90_ms": 10.50147
+        },
+        "shim": {
+          "ms": 10.686041999999999,
+          "candidate_over_base": 1.001891333468932,
+          "per_round_ratios": [
+            1.001891333468932,
+            1.0005110568526092,
+            1.0023425420417542
+          ],
+          "p90_candidate_over_base": 1.0016122626303772,
+          "per_round_p90_ratios": [
+            1.0016122626303772,
+            0.9825091576440368,
+            1.003190510596829
+          ],
+          "p90_ms": 10.717328
+        },
+        "ffi": {
+          "ms": 19.104235,
+          "candidate_over_base": 0.9967971213514074,
+          "per_round_ratios": [
+            0.9967971213514074,
+            0.9027112817184896,
+            1.0070063672444425
+          ],
+          "p90_candidate_over_base": 0.9996119130026908,
+          "per_round_p90_ratios": [
+            0.9996119130026908,
+            0.8950616550070489,
+            1.0131123006330296
+          ],
+          "p90_ms": 19.299455000000002
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "ht/1024-RGB-noise-lossless.j2k",
+      "group": "ht",
+      "backends": {
+        "openjpeg": {
+          "ms": 31.2563,
+          "candidate_over_base": 0.9897967877010044,
+          "per_round_ratios": [
+            0.9557176476390192,
+            0.9946994636834116,
+            0.9897967877010044
+          ],
+          "p90_candidate_over_base": 0.9810852782648303,
+          "per_round_p90_ratios": [
+            0.9501108275962374,
+            0.9932385715303759,
+            0.9810852782648303
+          ],
+          "p90_ms": 31.317864
+        },
+        "shim": {
+          "ms": 32.662268,
+          "candidate_over_base": 0.9983828071358374,
+          "per_round_ratios": [
+            0.9896641218308836,
+            0.9989198590990784,
+            0.9983828071358374
+          ],
+          "p90_candidate_over_base": 0.9951433601148382,
+          "per_round_p90_ratios": [
+            0.9630071160577063,
+            0.9951433601148382,
+            0.998050447535564
+          ],
+          "p90_ms": 32.718609
+        },
+        "ffi": {
+          "ms": 59.550891,
+          "candidate_over_base": 0.9970645787307554,
+          "per_round_ratios": [
+            0.9811625793512915,
+            0.9970645787307554,
+            1.0081259832890257
+          ],
+          "p90_candidate_over_base": 0.9905705488245,
+          "per_round_p90_ratios": [
+            0.9301593849568334,
+            1.0054314334681234,
+            0.9905705488245
+          ],
+          "p90_ms": 60.40826
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "ht/1024-RGB-noise-lossless.j2k",
+      "group": "ht",
+      "backends": {
+        "openjpeg": {
+          "ms": 31.422858,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 31.531059000000003
+        },
+        "shim": {
+          "ms": 32.697586,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 32.87828699999999
+        },
+        "ffi": {
+          "ms": 59.571688,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 60.60119400000001
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "ht/256-L-smooth-lossless.j2k",
+      "group": "ht",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.31272500000000003,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.488498
+        },
+        "shim": {
+          "ms": 0.272103,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.447819
+        },
+        "ffi": {
+          "ms": 0.8511230000000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.004209
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "ht/256-L-smooth-lossless.j2k",
+      "group": "ht",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.313348,
+          "candidate_over_base": 0.9932176832680469,
+          "per_round_ratios": [
+            1.004587758923047,
+            0.9857562988324116,
+            0.9932176832680469
+          ],
+          "p90_candidate_over_base": 1.0578057637902305,
+          "per_round_p90_ratios": [
+            1.7999046627444586,
+            0.5450606836863912,
+            1.0578057637902305
+          ],
+          "p90_ms": 0.516736
+        },
+        "shim": {
+          "ms": 0.234697,
+          "candidate_over_base": 0.8625299978317034,
+          "per_round_ratios": [
+            0.8625299978317034,
+            0.9039376637928811,
+            0.8196337316092894
+          ],
+          "p90_candidate_over_base": 0.9074722180211691,
+          "per_round_p90_ratios": [
+            0.8639739404611926,
+            0.9074722180211691,
+            0.9617390061609713
+          ],
+          "p90_ms": 0.42602100000000004
+        },
+        "ffi": {
+          "ms": 0.8147089999999999,
+          "candidate_over_base": 0.9619233498115292,
+          "per_round_ratios": [
+            0.9619233498115292,
+            0.9450819681761624,
+            0.9770520624961022
+          ],
+          "p90_candidate_over_base": 0.9446518265898097,
+          "per_round_p90_ratios": [
+            0.9446518265898097,
+            0.9563792035018255,
+            0.8352952423250539
+          ],
+          "p90_ms": 0.8388110000000001
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "ht/256-RGB-noise-lossless.j2k",
+      "group": "ht",
+      "backends": {
+        "openjpeg": {
+          "ms": 2.1212910000000003,
+          "candidate_over_base": 1.003705041136117,
+          "per_round_ratios": [
+            0.9976806470643275,
+            1.003705041136117,
+            1.0126281901646763
+          ],
+          "p90_candidate_over_base": 0.9995865045237534,
+          "per_round_p90_ratios": [
+            1.007893511714323,
+            0.9995865045237534,
+            0.9989644622044994
+          ],
+          "p90_ms": 2.146417
+        },
+        "shim": {
+          "ms": 2.2004699999999997,
+          "candidate_over_base": 1.0022649196781361,
+          "per_round_ratios": [
+            0.9757731707884807,
+            1.0022649196781361,
+            1.0057801724453155
+          ],
+          "p90_candidate_over_base": 1.0022949521896258,
+          "per_round_p90_ratios": [
+            0.9826855518095196,
+            1.0022949521896258,
+            1.0056110968823695
+          ],
+          "p90_ms": 2.2694409999999996
+        },
+        "ffi": {
+          "ms": 3.86911,
+          "candidate_over_base": 1.0044504534955778,
+          "per_round_ratios": [
+            0.9644676821174938,
+            1.0044504534955778,
+            1.0171241650013179
+          ],
+          "p90_candidate_over_base": 1.0002399684787169,
+          "per_round_p90_ratios": [
+            0.9558670250221359,
+            1.0002399684787169,
+            1.0284421710838847
+          ],
+          "p90_ms": 3.9347939999999997
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "ht/256-RGB-noise-lossless.j2k",
+      "group": "ht",
+      "backends": {
+        "openjpeg": {
+          "ms": 2.096333,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 2.1486419999999997
+        },
+        "shim": {
+          "ms": 2.187824,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 2.2567779999999997
+        },
+        "ffi": {
+          "ms": 3.851967,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 3.93385
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "embedded/8ac3ec64-255.jp2",
+      "group": "embedded",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.167509,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.195139
+        },
+        "shim": {
+          "ms": 0.16391,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.16955
+        },
+        "ffi": {
+          "ms": 0.23170500000000002,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.29235
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "embedded/8ac3ec64-255.jp2",
+      "group": "embedded",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.17750899999999997,
+          "candidate_over_base": 1.0670878694792274,
+          "per_round_ratios": [
+            1.114807577945799,
+            1.0265060384815146,
+            1.0670878694792274
+          ],
+          "p90_candidate_over_base": 1.049892640630525,
+          "per_round_p90_ratios": [
+            1.049892640630525,
+            0.43924843868029917,
+            1.0641388323655434
+          ],
+          "p90_ms": 0.204875
+        },
+        "shim": {
+          "ms": 0.157118,
+          "candidate_over_base": 0.9448050759563175,
+          "per_round_ratios": [
+            0.8999302877807551,
+            0.9761913637775708,
+            0.9448050759563175
+          ],
+          "p90_candidate_over_base": 0.9861223601658547,
+          "per_round_p90_ratios": [
+            0.933598273502474,
+            0.9861223601658547,
+            2.5383249778826302
+          ],
+          "p90_ms": 0.17736500000000002
+        },
+        "ffi": {
+          "ms": 0.22919399999999998,
+          "candidate_over_base": 0.9546708098659933,
+          "per_round_ratios": [
+            0.9371956181277677,
+            1.0065084657688477,
+            0.9546708098659933
+          ],
+          "p90_candidate_over_base": 0.9193877201983923,
+          "per_round_p90_ratios": [
+            0.8920270257992812,
+            1.6306960542289821,
+            0.9193877201983923
+          ],
+          "p90_ms": 0.29455000000000003
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "embedded/8ac3ec64-256.jp2",
+      "group": "embedded",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.171238,
+          "candidate_over_base": 1.0170168410973681,
+          "per_round_ratios": [
+            1.0449903185390486,
+            1.0170168410973681,
+            0.9927703858306519
+          ],
+          "p90_candidate_over_base": 1.1998555151680632,
+          "per_round_p90_ratios": [
+            2.3425561883144517,
+            1.1998555151680632,
+            1.1333677005165708
+          ],
+          "p90_ms": 0.21325899999999998
+        },
+        "shim": {
+          "ms": 0.162374,
+          "candidate_over_base": 0.9872620372228201,
+          "per_round_ratios": [
+            0.9998143700111941,
+            0.9872620372228201,
+            0.9372726244276535
+          ],
+          "p90_candidate_over_base": 0.9959496796190699,
+          "per_round_p90_ratios": [
+            1.076168431567687,
+            0.9959496796190699,
+            0.9247005810506346
+          ],
+          "p90_ms": 0.169421
+        },
+        "ffi": {
+          "ms": 0.22347399999999998,
+          "candidate_over_base": 0.9657189970578018,
+          "per_round_ratios": [
+            0.9657189970578018,
+            0.9619555090197609,
+            0.9798998500381482
+          ],
+          "p90_candidate_over_base": 0.9619802905934841,
+          "per_round_p90_ratios": [
+            0.9619802905934841,
+            0.9717760191577333,
+            0.9044450707627887
+          ],
+          "p90_ms": 0.26955900000000005
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "embedded/8ac3ec64-256.jp2",
+      "group": "embedded",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.17248500000000003,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.188164
+        },
+        "shim": {
+          "ms": 0.16794900000000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.177093
+        },
+        "ffi": {
+          "ms": 0.22805799999999998,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.29518900000000003
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "embedded/5e4434bd-257.jp2",
+      "group": "embedded",
+      "backends": {
+        "openjpeg": {
+          "ms": 5.817932,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 5.883728
+        },
+        "shim": {
+          "ms": 4.534349,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 4.605072
+        },
+        "ffi": {
+          "ms": 13.002797000000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 13.124284
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "embedded/5e4434bd-257.jp2",
+      "group": "embedded",
+      "backends": {
+        "openjpeg": {
+          "ms": 5.855754,
+          "candidate_over_base": 1.0052952221962803,
+          "per_round_ratios": [
+            1.0052952221962803,
+            1.0065009353839132,
+            0.994646628761365
+          ],
+          "p90_candidate_over_base": 1.0050088991197417,
+          "per_round_p90_ratios": [
+            1.0336200875629709,
+            1.0050088991197417,
+            0.9882258327214839
+          ],
+          "p90_ms": 5.913199
+        },
+        "shim": {
+          "ms": 3.994255,
+          "candidate_over_base": 0.8757204678704472,
+          "per_round_ratios": [
+            0.7972940973079201,
+            0.8808883039219081,
+            0.8757204678704472
+          ],
+          "p90_candidate_over_base": 0.8643032539713279,
+          "per_round_p90_ratios": [
+            0.7937392159549733,
+            0.8878801460650343,
+            0.8643032539713279
+          ],
+          "p90_ms": 4.088752
+        },
+        "ffi": {
+          "ms": 12.881442999999999,
+          "candidate_over_base": 0.9906670849356487,
+          "per_round_ratios": [
+            1.0030022050565701,
+            0.9906670849356487,
+            0.9480466864234717
+          ],
+          "p90_candidate_over_base": 0.9893328600943154,
+          "per_round_p90_ratios": [
+            0.9893328600943154,
+            0.9952888858546493,
+            0.9490766677569279
+          ],
+          "p90_ms": 13.062453999999999
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "embedded/77e45cf2-264.jp2",
+      "group": "embedded",
+      "backends": {
+        "openjpeg": {
+          "ms": 41.874464,
+          "candidate_over_base": 0.9869378681675482,
+          "per_round_ratios": [
+            0.9869378681675482,
+            0.9982096225336548,
+            0.9669676839997371
+          ],
+          "p90_candidate_over_base": 0.9985891203842425,
+          "per_round_p90_ratios": [
+            0.9865758570593297,
+            1.0032275459641917,
+            0.9985891203842425
+          ],
+          "p90_ms": 43.008708
+        },
+        "shim": {
+          "ms": 47.195867,
+          "candidate_over_base": 0.974574041152142,
+          "per_round_ratios": [
+            0.9831483200683176,
+            0.974574041152142,
+            0.9364391244400466
+          ],
+          "p90_candidate_over_base": 0.9689125027632366,
+          "per_round_p90_ratios": [
+            0.9821139432358758,
+            0.9689125027632366,
+            0.9374236950309888
+          ],
+          "p90_ms": 47.733473
+        },
+        "ffi": {
+          "ms": 100.881125,
+          "candidate_over_base": 0.9900672927384304,
+          "per_round_ratios": [
+            1.0017185565206452,
+            0.9900672927384304,
+            0.9481353206722275
+          ],
+          "p90_candidate_over_base": 0.9900956943151089,
+          "per_round_p90_ratios": [
+            1.0117599038829346,
+            0.9900956943151089,
+            0.9647305775237718
+          ],
+          "p90_ms": 104.35421099999999
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "embedded/77e45cf2-264.jp2",
+      "group": "embedded",
+      "backends": {
+        "openjpeg": {
+          "ms": 42.664169,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 43.593919
+        },
+        "shim": {
+          "ms": 49.128099,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 49.447288
+        },
+        "ffi": {
+          "ms": 106.17573399999999,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 106.783951
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "embedded/53ccd6a1-271.jp2",
+      "group": "embedded",
+      "backends": {
+        "openjpeg": {
+          "ms": 124.904599,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 127.343749
+        },
+        "shim": {
+          "ms": 77.469021,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 78.407458
+        },
+        "ffi": {
+          "ms": 247.543522,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 257.643893
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "embedded/53ccd6a1-271.jp2",
+      "group": "embedded",
+      "backends": {
+        "openjpeg": {
+          "ms": 114.578565,
+          "candidate_over_base": 0.917328632550992,
+          "per_round_ratios": [
+            0.7697883762881631,
+            0.998040130546216,
+            0.917328632550992
+          ],
+          "p90_candidate_over_base": 0.923655655842204,
+          "per_round_p90_ratios": [
+            0.6768559720117213,
+            1.0127771930553022,
+            0.923655655842204
+          ],
+          "p90_ms": 117.621774
+        },
+        "shim": {
+          "ms": 67.821924,
+          "candidate_over_base": 0.8749304969547376,
+          "per_round_ratios": [
+            0.8685722988209787,
+            0.8754715513960091,
+            0.8749304969547376
+          ],
+          "p90_candidate_over_base": 0.8690822242955512,
+          "per_round_p90_ratios": [
+            0.8617976354401944,
+            0.8690822242955512,
+            0.8738006282862482
+          ],
+          "p90_ms": 68.142528
+        },
+        "ffi": {
+          "ms": 235.775651,
+          "candidate_over_base": 0.9538201879208084,
+          "per_round_ratios": [
+            0.9538201879208084,
+            0.9604583984484854,
+            0.9512564299703226
+          ],
+          "p90_candidate_over_base": 0.9372890142187217,
+          "per_round_p90_ratios": [
+            0.9627203040283202,
+            0.9123072656955166,
+            0.9372890142187217
+          ],
+          "p90_ms": 237.635992
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "embedded/98cfa38a-280.jp2",
+      "group": "embedded",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.114928,
+          "candidate_over_base": 0.9696020874103066,
+          "per_round_ratios": [
+            0.9380346065948416,
+            0.9696020874103066,
+            1.005393848528668
+          ],
+          "p90_candidate_over_base": 0.9893066221830543,
+          "per_round_p90_ratios": [
+            0.983242763751295,
+            1.0091470658113566,
+            0.9893066221830543
+          ],
+          "p90_ms": 0.131903
+        },
+        "shim": {
+          "ms": 0.140776,
+          "candidate_over_base": 0.9788686854639642,
+          "per_round_ratios": [
+            0.9788686854639642,
+            1.0200378206729226,
+            0.9730818247748604
+          ],
+          "p90_candidate_over_base": 1.0841102955762745,
+          "per_round_p90_ratios": [
+            0.7393040668080337,
+            2.5863199049407797,
+            1.0841102955762745
+          ],
+          "p90_ms": 0.16394999999999998
+        },
+        "ffi": {
+          "ms": 0.198835,
+          "candidate_over_base": 0.9922015172420764,
+          "per_round_ratios": [
+            1.0146915374355503,
+            0.9758533532919438,
+            0.9922015172420764
+          ],
+          "p90_candidate_over_base": 0.9779201348033875,
+          "per_round_p90_ratios": [
+            1.8841499721963868,
+            0.9779201348033875,
+            0.5349069781782791
+          ],
+          "p90_ms": 0.201963
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "embedded/98cfa38a-280.jp2",
+      "group": "embedded",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.12251999999999999,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.13415100000000002
+        },
+        "shim": {
+          "ms": 0.14202299999999998,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.15653399999999998
+        },
+        "ffi": {
+          "ms": 0.200932,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.20652299999999998
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "corpus/fx/FRC_8.2.4_part1/FRC_10_8.2.4_View_C.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 57.885678,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 58.339400999999995
+        },
+        "shim": {
+          "ms": 58.859992,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 59.013631000000004
+        },
+        "ffi": {
+          "ms": 61.485027,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 62.356016000000004
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "corpus/fx/FRC_8.2.4_part1/FRC_10_8.2.4_View_C.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 57.748614,
+          "candidate_over_base": 1.0039588045388719,
+          "per_round_ratios": [
+            1.0053165298009161,
+            0.9923205356599606,
+            1.0039588045388719
+          ],
+          "p90_candidate_over_base": 0.9940909889970889,
+          "per_round_p90_ratios": [
+            0.9940909889970889,
+            0.9905089872280314,
+            0.9994665215529831
+          ],
+          "p90_ms": 57.924563
+        },
+        "shim": {
+          "ms": 58.430713000000004,
+          "candidate_over_base": 0.9944531264461619,
+          "per_round_ratios": [
+            0.9944531264461619,
+            0.9952887331028631,
+            0.9927067778058822
+          ],
+          "p90_candidate_over_base": 0.997145811956563,
+          "per_round_p90_ratios": [
+            1.0025636959072415,
+            0.997145811956563,
+            0.9957740972797057
+          ],
+          "p90_ms": 58.845195
+        },
+        "ffi": {
+          "ms": 62.026050000000005,
+          "candidate_over_base": 1.0087992642501402,
+          "per_round_ratios": [
+            0.9984352261405687,
+            1.0137011786507648,
+            1.0087992642501402
+          ],
+          "p90_candidate_over_base": 0.9971973446085125,
+          "per_round_p90_ratios": [
+            1.0052182997547316,
+            0.9947969254482196,
+            0.9971973446085125
+          ],
+          "p90_ms": 62.136627
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "corpus/fx/action/123.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 53.555515,
+          "candidate_over_base": 1.00088893332673,
+          "per_round_ratios": [
+            1.0003268689189664,
+            1.00088893332673,
+            1.0034358395385579
+          ],
+          "p90_candidate_over_base": 1.0002756951385454,
+          "per_round_p90_ratios": [
+            1.0002756951385454,
+            0.9987118721938131,
+            1.011006186125889
+          ],
+          "p90_ms": 54.090672
+        },
+        "shim": {
+          "ms": 58.65063,
+          "candidate_over_base": 0.9877469662978797,
+          "per_round_ratios": [
+            0.9851014256761994,
+            0.9877469662978797,
+            0.9893846438657178
+          ],
+          "p90_candidate_over_base": 0.9783437135806987,
+          "per_round_p90_ratios": [
+            0.9783437135806987,
+            0.9893455588478637,
+            0.9727358507618689
+          ],
+          "p90_ms": 58.967531
+        },
+        "ffi": {
+          "ms": 111.627309,
+          "candidate_over_base": 0.9863137046700627,
+          "per_round_ratios": [
+            0.9853590320298564,
+            0.9911219771249605,
+            0.9863137046700627
+          ],
+          "p90_candidate_over_base": 0.996013827824855,
+          "per_round_p90_ratios": [
+            0.9973345994216664,
+            0.996013827824855,
+            0.9873607242774084
+          ],
+          "p90_ms": 112.34930499999999
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "corpus/fx/action/123.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 53.507949999999994,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 53.80522
+        },
+        "shim": {
+          "ms": 59.378192999999996,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 60.412228000000006
+        },
+        "ffi": {
+          "ms": 112.64925699999999,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 113.055687
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "resources/bug_1396264.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.571436,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.809902
+        },
+        "shim": {
+          "ms": 0.5591090000000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.7483529999999999
+        },
+        "ffi": {
+          "ms": 0.683086,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.930526
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "resources/bug_1396264.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.5996180000000001,
+          "candidate_over_base": 1.0546313017506663,
+          "per_round_ratios": [
+            1.0375378077394262,
+            1.0546313017506663,
+            1.0972217361174303
+          ],
+          "p90_candidate_over_base": 0.9820249039200615,
+          "per_round_p90_ratios": [
+            0.9820249039200615,
+            0.7696054584381813,
+            1.251220036930011
+          ],
+          "p90_ms": 0.798509
+        },
+        "shim": {
+          "ms": 0.535671,
+          "candidate_over_base": 0.9648113438478816,
+          "per_round_ratios": [
+            0.9669228912530866,
+            0.9648113438478816,
+            0.9580797304282349
+          ],
+          "p90_candidate_over_base": 1.0023197608615186,
+          "per_round_p90_ratios": [
+            0.6997390997645154,
+            1.0301914570133257,
+            1.0023197608615186
+          ],
+          "p90_ms": 0.748738
+        },
+        "ffi": {
+          "ms": 0.6755180000000001,
+          "candidate_over_base": 0.9718942296486743,
+          "per_round_ratios": [
+            0.9526357534186213,
+            0.9718942296486743,
+            1.0422640780223866
+          ],
+          "p90_candidate_over_base": 0.9568861757845396,
+          "per_round_p90_ratios": [
+            0.9572141941571645,
+            0.9568861757845396,
+            0.8270666268325657
+          ],
+          "p90_ms": 0.7696069999999999
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "resources/jpx_lzw.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 8.686919,
+          "candidate_over_base": 0.9840227474850419,
+          "per_round_ratios": [
+            1.0133918425187127,
+            0.9840227474850419,
+            0.94755077057528
+          ],
+          "p90_candidate_over_base": 0.9934735292205504,
+          "per_round_p90_ratios": [
+            1.0206501866104816,
+            0.9934735292205504,
+            0.9442670421673599
+          ],
+          "p90_ms": 8.816831
+        },
+        "shim": {
+          "ms": 6.980282,
+          "candidate_over_base": 0.927948423079179,
+          "per_round_ratios": [
+            0.9367700400298681,
+            0.927948423079179,
+            0.9264388655500702
+          ],
+          "p90_candidate_over_base": 0.9353486398204033,
+          "per_round_p90_ratios": [
+            0.9353486398204033,
+            0.9124226802610841,
+            0.9403927623269637
+          ],
+          "p90_ms": 7.00212
+        },
+        "ffi": {
+          "ms": 16.128621,
+          "candidate_over_base": 0.9499511736119688,
+          "per_round_ratios": [
+            0.9629974968566843,
+            0.9499511736119688,
+            0.8988767983740586
+          ],
+          "p90_candidate_over_base": 0.9565078480672979,
+          "per_round_p90_ratios": [
+            0.9640872892284156,
+            0.9565078480672979,
+            0.8898545041576954
+          ],
+          "p90_ms": 16.189026
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "resources/jpx_lzw.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 8.777880999999999,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 8.786216
+        },
+        "shim": {
+          "ms": 7.451435999999999,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 7.495822
+        },
+        "ffi": {
+          "ms": 16.943097,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 17.049618
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "resources/pixel/bug_1012369.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.5838840000000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.7619049999999999
+        },
+        "shim": {
+          "ms": 0.545926,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.673693
+        },
+        "ffi": {
+          "ms": 0.6920449999999999,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.93471
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/bug_1012369.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.5793959999999999,
+          "candidate_over_base": 0.9923135417308917,
+          "per_round_ratios": [
+            1.0011086437920897,
+            0.9721202996436075,
+            0.9923135417308917
+          ],
+          "p90_candidate_over_base": 0.8208805559748262,
+          "per_round_p90_ratios": [
+            1.1863571992530673,
+            0.8208805559748262,
+            0.7708165399769928
+          ],
+          "p90_ms": 0.649295
+        },
+        "shim": {
+          "ms": 0.5468379999999999,
+          "candidate_over_base": 1.0016705560826924,
+          "per_round_ratios": [
+            1.008136106533648,
+            0.9805122795377071,
+            1.0016705560826924
+          ],
+          "p90_candidate_over_base": 1.130710872756582,
+          "per_round_p90_ratios": [
+            1.130710872756582,
+            1.2412852530787288,
+            1.0281933047708953
+          ],
+          "p90_ms": 0.761752
+        },
+        "ffi": {
+          "ms": 0.67623,
+          "candidate_over_base": 0.9608016819715481,
+          "per_round_ratios": [
+            0.9238089513416631,
+            1.0173209954450702,
+            0.9608016819715481
+          ],
+          "p90_candidate_over_base": 0.9379885612948309,
+          "per_round_p90_ratios": [
+            0.9379885612948309,
+            0.9031795958104653,
+            0.9735722104082721
+          ],
+          "p90_ms": 0.844211
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/bug_1258634.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 2.23366,
+          "candidate_over_base": 1.0006343392568195,
+          "per_round_ratios": [
+            1.0006343392568195,
+            0.9959571531073467,
+            1.0193929702581048
+          ],
+          "p90_candidate_over_base": 0.9924424414935826,
+          "per_round_p90_ratios": [
+            0.9725545998672999,
+            0.9924424414935826,
+            0.9980247517005272
+          ],
+          "p90_ms": 2.2397310000000004
+        },
+        "shim": {
+          "ms": 2.436512,
+          "candidate_over_base": 0.9895347069658506,
+          "per_round_ratios": [
+            1.0399130747889387,
+            0.9895347069658506,
+            0.9755616308475354
+          ],
+          "p90_candidate_over_base": 1.0084771188963308,
+          "per_round_p90_ratios": [
+            1.0770263887013607,
+            0.9854425911091604,
+            1.0084771188963308
+          ],
+          "p90_ms": 2.560543
+        },
+        "ffi": {
+          "ms": 3.178312,
+          "candidate_over_base": 0.9950057175731591,
+          "per_round_ratios": [
+            1.0047107393603738,
+            0.9844144384872537,
+            0.9950057175731591
+          ],
+          "p90_candidate_over_base": 1.0084007549212746,
+          "per_round_p90_ratios": [
+            1.0084007549212746,
+            0.9967273111497839,
+            1.0257750868581499
+          ],
+          "p90_ms": 3.21867
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "resources/pixel/bug_1258634.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 2.232244,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 2.3029360000000003
+        },
+        "shim": {
+          "ms": 2.363411,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 2.463007
+        },
+        "ffi": {
+          "ms": 3.16341,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 3.191856
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "resources/pixel/bug_1469.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 1.1761579999999998,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.2289949999999998
+        },
+        "shim": {
+          "ms": 1.60746,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.672119
+        },
+        "ffi": {
+          "ms": 1.75425,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.79616
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/bug_1469.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 1.153952,
+          "candidate_over_base": 0.9906551670778926,
+          "per_round_ratios": [
+            1.00100896782504,
+            0.9906551670778926,
+            0.980905547787133
+          ],
+          "p90_candidate_over_base": 0.980960289960605,
+          "per_round_p90_ratios": [
+            0.980960289960605,
+            0.9715453495486421,
+            0.9847493277027165
+          ],
+          "p90_ms": 1.2020609999999998
+        },
+        "shim": {
+          "ms": 1.5632940000000002,
+          "candidate_over_base": 0.9744044939663199,
+          "per_round_ratios": [
+            0.9833420492974932,
+            0.9725243551939085,
+            0.9744044939663199
+          ],
+          "p90_candidate_over_base": 1.0217580208107198,
+          "per_round_p90_ratios": [
+            0.9675394817237113,
+            1.033643362004163,
+            1.0217580208107198
+          ],
+          "p90_ms": 1.666568
+        },
+        "ffi": {
+          "ms": 1.7078209999999998,
+          "candidate_over_base": 0.9717154696706866,
+          "per_round_ratios": [
+            0.9855721818440929,
+            0.9717154696706866,
+            0.9627726474005515
+          ],
+          "p90_candidate_over_base": 0.9938268305718866,
+          "per_round_p90_ratios": [
+            1.0311418298256756,
+            0.9853796336560734,
+            0.9938268305718866
+          ],
+          "p90_ms": 1.785072
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/bug_304.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 8.954722,
+          "candidate_over_base": 0.9975705534321168,
+          "per_round_ratios": [
+            1.0230171936284178,
+            0.9975705534321168,
+            0.9966748738320217
+          ],
+          "p90_candidate_over_base": 1.0009052067492217,
+          "per_round_p90_ratios": [
+            1.0247382633370095,
+            1.0009052067492217,
+            0.9961538521564045
+          ],
+          "p90_ms": 9.039261
+        },
+        "shim": {
+          "ms": 7.045734,
+          "candidate_over_base": 0.9233739677805672,
+          "per_round_ratios": [
+            0.915441625010508,
+            0.9459327594082642,
+            0.9233739677805672
+          ],
+          "p90_candidate_over_base": 0.9272494431939522,
+          "per_round_p90_ratios": [
+            0.9130695508010088,
+            0.9538174720713947,
+            0.9272494431939522
+          ],
+          "p90_ms": 7.058885
+        },
+        "ffi": {
+          "ms": 15.647969999999999,
+          "candidate_over_base": 0.9691232576278656,
+          "per_round_ratios": [
+            0.9691232576278656,
+            0.958577270833186,
+            0.9754264738496667
+          ],
+          "p90_candidate_over_base": 0.9684916410981801,
+          "per_round_p90_ratios": [
+            0.9684916410981801,
+            0.9628289105729774,
+            0.9740595155430025
+          ],
+          "p90_ms": 15.705935
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "resources/pixel/bug_304.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 8.944623,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 8.970533999999999
+        },
+        "shim": {
+          "ms": 7.577725,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 7.612446
+        },
+        "ffi": {
+          "ms": 16.088208,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 16.216903
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "resources/pixel/bug_453723.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 11.113695,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 11.189098
+        },
+        "shim": {
+          "ms": 10.465022999999999,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 10.476782
+        },
+        "ffi": {
+          "ms": 24.417492,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 24.802509999999998
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/bug_453723.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 10.967967,
+          "candidate_over_base": 0.9907320030253188,
+          "per_round_ratios": [
+            0.9907320030253188,
+            1.0183842027642032,
+            0.9847851682091331
+          ],
+          "p90_candidate_over_base": 0.9872294044540693,
+          "per_round_p90_ratios": [
+            0.9872294044540693,
+            1.0265910189557632,
+            0.9812493375247943
+          ],
+          "p90_ms": 11.024835999999999
+        },
+        "shim": {
+          "ms": 9.78261,
+          "candidate_over_base": 0.944044808401614,
+          "per_round_ratios": [
+            0.9347910654376967,
+            1.0004605142430543,
+            0.944044808401614
+          ],
+          "p90_candidate_over_base": 0.9441251571160623,
+          "per_round_p90_ratios": [
+            0.9367929961700071,
+            0.9986725420448734,
+            0.9441251571160623
+          ],
+          "p90_ms": 9.814575999999999
+        },
+        "ffi": {
+          "ms": 23.677124,
+          "candidate_over_base": 0.9583449458422617,
+          "per_round_ratios": [
+            0.9710120924786215,
+            0.9283066531679921,
+            0.9583449458422617
+          ],
+          "p90_candidate_over_base": 0.9524442082676311,
+          "per_round_p90_ratios": [
+            0.9740688985572321,
+            0.9317315001074156,
+            0.9524442082676311
+          ],
+          "p90_ms": 23.853724
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/bug_71.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 2.061127,
+          "candidate_over_base": 1.0178922681005502,
+          "per_round_ratios": [
+            1.0219173804179027,
+            0.9791793873797515,
+            1.0178922681005502
+          ],
+          "p90_candidate_over_base": 1.0002803461706937,
+          "per_round_p90_ratios": [
+            1.0180358416455757,
+            0.9948880753677419,
+            1.0002803461706937
+          ],
+          "p90_ms": 2.1122669999999997
+        },
+        "shim": {
+          "ms": 2.062239,
+          "candidate_over_base": 0.9867073028795793,
+          "per_round_ratios": [
+            1.001426211405612,
+            0.9807267913664837,
+            0.9867073028795793
+          ],
+          "p90_candidate_over_base": 0.9918328562037843,
+          "per_round_p90_ratios": [
+            1.0636820809751766,
+            0.9810091935146276,
+            0.9918328562037843
+          ],
+          "p90_ms": 2.193462
+        },
+        "ffi": {
+          "ms": 2.355916,
+          "candidate_over_base": 0.997075469614949,
+          "per_round_ratios": [
+            1.0092043921661358,
+            0.9924875501132708,
+            0.997075469614949
+          ],
+          "p90_candidate_over_base": 1.0149815223404055,
+          "per_round_p90_ratios": [
+            1.0149815223404055,
+            0.997427350314659,
+            1.025602788072404
+          ],
+          "p90_ms": 2.436663
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "resources/pixel/bug_71.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 2.0248969999999997,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 2.111675
+        },
+        "shim": {
+          "ms": 2.0792620000000004,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 2.151058
+        },
+        "ffi": {
+          "ms": 2.354908,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 2.377195
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "resources/pixel/jpxdecode.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.600306,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.769048
+        },
+        "shim": {
+          "ms": 0.622345,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.8055979999999999
+        },
+        "ffi": {
+          "ms": 0.920414,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.009856
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/jpxdecode.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.598442,
+          "candidate_over_base": 0.9964558155552917,
+          "per_round_ratios": [
+            1.0130999856739729,
+            0.9964558155552917,
+            0.9831896877474642
+          ],
+          "p90_candidate_over_base": 0.9082879092072277,
+          "per_round_p90_ratios": [
+            1.0580358210719307,
+            0.9082879092072277,
+            0.758862177000281
+          ],
+          "p90_ms": 0.723739
+        },
+        "shim": {
+          "ms": 0.607394,
+          "candidate_over_base": 0.9890595773078277,
+          "per_round_ratios": [
+            1.0011440599667387,
+            0.9741980910404647,
+            0.9890595773078277
+          ],
+          "p90_candidate_over_base": 0.8115012784609765,
+          "per_round_p90_ratios": [
+            0.9625586104308185,
+            0.76592171281458,
+            0.8115012784609765
+          ],
+          "p90_ms": 0.666486
+        },
+        "ffi": {
+          "ms": 0.902008,
+          "candidate_over_base": 0.990935600718807,
+          "per_round_ratios": [
+            0.9965716912069349,
+            0.9722491624528306,
+            0.990935600718807
+          ],
+          "p90_candidate_over_base": 0.9115022339818747,
+          "per_round_p90_ratios": [
+            0.9979424000068302,
+            0.8544603645674615,
+            0.9115022339818747
+          ],
+          "p90_ms": 0.9337089999999999
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/jpxdecode_indexed.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.33374000000000004,
+          "candidate_over_base": 1.0148635906947987,
+          "per_round_ratios": [
+            0.9479257201611024,
+            1.0148635906947987,
+            1.0455694101154684
+          ],
+          "p90_candidate_over_base": 1.4231635990105236,
+          "per_round_p90_ratios": [
+            1.4231635990105236,
+            1.5492421456415595,
+            1.367844639525891
+          ],
+          "p90_ms": 0.543102
+        },
+        "shim": {
+          "ms": 0.35772899999999996,
+          "candidate_over_base": 0.9800311217528999,
+          "per_round_ratios": [
+            0.966241842255009,
+            0.9800311217528999,
+            0.9833105091763895
+          ],
+          "p90_candidate_over_base": 1.0051424592484361,
+          "per_round_p90_ratios": [
+            0.557254993628364,
+            1.026292605255288,
+            1.0051424592484361
+          ],
+          "p90_ms": 0.380928
+        },
+        "ffi": {
+          "ms": 0.44706799999999997,
+          "candidate_over_base": 1.0074751210459942,
+          "per_round_ratios": [
+            1.0074751210459942,
+            0.9795651593970921,
+            1.0240395077111961
+          ],
+          "p90_candidate_over_base": 1.076593689982875,
+          "per_round_p90_ratios": [
+            1.076593689982875,
+            1.000228140218488,
+            1.3372434147650292
+          ],
+          "p90_ms": 0.603058
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "resources/pixel/jpxdecode_indexed.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.325284,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.360761
+        },
+        "shim": {
+          "ms": 0.367289,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.525624
+        },
+        "ffi": {
+          "ms": 0.44982,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.45586
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "resources/pixel/jpxdecode_indexed2.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.340587,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.521463
+        },
+        "shim": {
+          "ms": 0.349922,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.5287350000000001
+        },
+        "ffi": {
+          "ms": 0.41438200000000003,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.436685
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/jpxdecode_indexed2.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.31698000000000004,
+          "candidate_over_base": 0.9246494424041236,
+          "per_round_ratios": [
+            0.9233617254915778,
+            0.9246494424041236,
+            1.063784310899451
+          ],
+          "p90_candidate_over_base": 0.6425825034566212,
+          "per_round_p90_ratios": [
+            0.6425825034566212,
+            0.8534100134660165,
+            0.5859588101291772
+          ],
+          "p90_ms": 0.351098
+        },
+        "shim": {
+          "ms": 0.336443,
+          "candidate_over_base": 0.9614799869685243,
+          "per_round_ratios": [
+            1.0444613843399428,
+            0.9174548988269101,
+            0.9614799869685243
+          ],
+          "p90_candidate_over_base": 0.676934961037302,
+          "per_round_p90_ratios": [
+            1.2250503560384691,
+            0.676934961037302,
+            0.6503291432259932
+          ],
+          "p90_ms": 0.35061000000000003
+        },
+        "ffi": {
+          "ms": 0.414086,
+          "candidate_over_base": 0.9972416755554053,
+          "per_round_ratios": [
+            1.0611315798535106,
+            0.9972416755554053,
+            0.9663053497462226
+          ],
+          "p90_candidate_over_base": 1.0477214736445386,
+          "per_round_p90_ratios": [
+            1.4043859305107307,
+            0.9953284404089904,
+            1.0477214736445386
+          ],
+          "p90_ms": 0.608769
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/jpxdecode_smask_in_data_2.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.387064,
+          "candidate_over_base": 0.9633657969600505,
+          "per_round_ratios": [
+            1.022455465417747,
+            0.9633657969600505,
+            0.9147363796356729
+          ],
+          "p90_candidate_over_base": 0.8712636680513776,
+          "per_round_p90_ratios": [
+            1.051332064001723,
+            0.8712636680513776,
+            0.6446532131726334
+          ],
+          "p90_ms": 0.429589
+        },
+        "shim": {
+          "ms": 0.375793,
+          "candidate_over_base": 0.9841043475574753,
+          "per_round_ratios": [
+            0.9841043475574753,
+            0.9664463532558379,
+            1.015221521661501
+          ],
+          "p90_candidate_over_base": 0.9469825588456171,
+          "per_round_p90_ratios": [
+            0.7091866327577745,
+            0.9469825588456171,
+            1.0096609970298511
+          ],
+          "p90_ms": 0.38208
+        },
+        "ffi": {
+          "ms": 0.40523899999999996,
+          "candidate_over_base": 0.9956952365040013,
+          "per_round_ratios": [
+            1.007283870241376,
+            0.9956952365040013,
+            0.9747393814504486
+          ],
+          "p90_candidate_over_base": 1.5017177878386445,
+          "per_round_p90_ratios": [
+            1.5017177878386445,
+            1.693850613133201,
+            1.0432466211662643
+          ],
+          "p90_ms": 0.6189450000000001
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "resources/pixel/jpxdecode_smask_in_data_2.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.393767,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.502632
+        },
+        "shim": {
+          "ms": 0.388471,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.403471
+        },
+        "ffi": {
+          "ms": 0.406991,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.409862
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "resources/pixel/jpxdecode_with_mismatch_colorspace.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.461235,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.533614
+        },
+        "shim": {
+          "ms": 0.477298,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.708004
+        },
+        "ffi": {
+          "ms": 0.72289,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.8030700000000001
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/jpxdecode_with_mismatch_colorspace.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.46254700000000004,
+          "candidate_over_base": 1.0028445369497112,
+          "per_round_ratios": [
+            1.0310570808546473,
+            0.9896100186555506,
+            1.0028445369497112
+          ],
+          "p90_candidate_over_base": 0.963611084853641,
+          "per_round_p90_ratios": [
+            0.7172181296386834,
+            0.963611084853641,
+            0.9709771482757198
+          ],
+          "p90_ms": 0.518127
+        },
+        "shim": {
+          "ms": 0.46534699999999996,
+          "candidate_over_base": 0.9749611353913068,
+          "per_round_ratios": [
+            0.9749611353913068,
+            1.0307743066562296,
+            0.9416173006923132
+          ],
+          "p90_candidate_over_base": 1.0517369958361817,
+          "per_round_p90_ratios": [
+            1.505180363661734,
+            1.0517369958361817,
+            0.994190797028077
+          ],
+          "p90_ms": 0.733506
+        },
+        "ffi": {
+          "ms": 0.7310099999999999,
+          "candidate_over_base": 1.0112326910041638,
+          "per_round_ratios": [
+            1.017497507408247,
+            1.0112326910041638,
+            0.9991876033476771
+          ],
+          "p90_candidate_over_base": 0.9357503081923119,
+          "per_round_p90_ratios": [
+            0.9357503081923119,
+            0.9991627181214437,
+            0.8001455421756589
+          ],
+          "p90_ms": 0.751473
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/jpxdecode_without_bitspercomponent.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.617105,
+          "candidate_over_base": 0.9940720217144423,
+          "per_round_ratios": [
+            0.9940720217144423,
+            0.944394396502837,
+            0.9996034747127189
+          ],
+          "p90_candidate_over_base": 0.8206227947130534,
+          "per_round_p90_ratios": [
+            0.8112652074756836,
+            0.8206227947130534,
+            1.195779630593197
+          ],
+          "p90_ms": 0.8633460000000001
+        },
+        "shim": {
+          "ms": 0.612633,
+          "candidate_over_base": 0.9937013152116126,
+          "per_round_ratios": [
+            0.9842679840944694,
+            0.9937013152116126,
+            0.9965385918635021
+          ],
+          "p90_candidate_over_base": 0.7776122099886766,
+          "per_round_p90_ratios": [
+            0.7692264014072593,
+            0.9883339981155584,
+            0.7776122099886766
+          ],
+          "p90_ms": 0.663807
+        },
+        "ffi": {
+          "ms": 0.903047,
+          "candidate_over_base": 1.0025620961644495,
+          "per_round_ratios": [
+            1.0025620961644495,
+            1.0110498413608906,
+            0.9643930033351524
+          ],
+          "p90_candidate_over_base": 0.8850675921637687,
+          "per_round_p90_ratios": [
+            0.7687491394431984,
+            0.8850675921637687,
+            0.9947232386211027
+          ],
+          "p90_ms": 0.9435650000000001
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "resources/pixel/jpxdecode_without_bitspercomponent.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.6207849999999999,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.853347
+        },
+        "shim": {
+          "ms": 0.616801,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.83014
+        },
+        "ffi": {
+          "ms": 0.908631,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.135545
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "resources/pixel/jpxdecode_without_colorspace.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.60781,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.8501470000000001
+        },
+        "shim": {
+          "ms": 0.601706,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.8073250000000001
+        },
+        "ffi": {
+          "ms": 0.890656,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.0771169999999999
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/jpxdecode_without_colorspace.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.593219,
+          "candidate_over_base": 0.9617133643737352,
+          "per_round_ratios": [
+            0.9170818807924497,
+            0.9900853189661644,
+            0.9617133643737352
+          ],
+          "p90_candidate_over_base": 0.9134973128176656,
+          "per_round_p90_ratios": [
+            0.9134973128176656,
+            1.1496711840201947,
+            0.7384750839382079
+          ],
+          "p90_ms": 0.7766069999999999
+        },
+        "shim": {
+          "ms": 0.5971069999999999,
+          "candidate_over_base": 0.9969162907335121,
+          "per_round_ratios": [
+            1.006076057077709,
+            0.9748048726874257,
+            0.9969162907335121
+          ],
+          "p90_candidate_over_base": 1.0001696962189948,
+          "per_round_p90_ratios": [
+            1.2275215056618778,
+            0.8258334313189201,
+            1.0001696962189948
+          ],
+          "p90_ms": 0.8076939999999999
+        },
+        "ffi": {
+          "ms": 0.8967759999999999,
+          "candidate_over_base": 1.0068713397765243,
+          "per_round_ratios": [
+            1.0205340114431023,
+            1.0068713397765243,
+            0.9522579626093816
+          ],
+          "p90_candidate_over_base": 1.124895438471401,
+          "per_round_p90_ratios": [
+            0.983090072602872,
+            1.124895438471401,
+            1.1461187297037263
+          ],
+          "p90_ms": 1.211644
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/jpxdecode_without_smaskindata.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.365537,
+          "candidate_over_base": 0.9795927664865792,
+          "per_round_ratios": [
+            0.9795927664865792,
+            1.0442329738269465,
+            0.9740848997088098
+          ],
+          "p90_candidate_over_base": 0.9470655581912195,
+          "per_round_p90_ratios": [
+            0.6734781227760576,
+            1.5117003802322122,
+            0.9470655581912195
+          ],
+          "p90_ms": 0.396519
+        },
+        "shim": {
+          "ms": 0.408774,
+          "candidate_over_base": 1.0236983203568146,
+          "per_round_ratios": [
+            1.0240585930303772,
+            1.0236983203568146,
+            0.9860644192403771
+          ],
+          "p90_candidate_over_base": 0.939386301771623,
+          "per_round_p90_ratios": [
+            0.8467040688461048,
+            1.001194102760684,
+            0.939386301771623
+          ],
+          "p90_ms": 0.442701
+        },
+        "ffi": {
+          "ms": 0.568524,
+          "candidate_over_base": 0.9829562078964198,
+          "per_round_ratios": [
+            1.0210894926324487,
+            0.9485106425575506,
+            0.9829562078964198
+          ],
+          "p90_candidate_over_base": 0.9667987556477297,
+          "per_round_p90_ratios": [
+            1.0240330466980998,
+            0.8608698170824219,
+            0.9667987556477297
+          ],
+          "p90_ms": 0.6241530000000001
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "resources/pixel/jpxdecode_without_smaskindata.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.362993,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.400911
+        },
+        "shim": {
+          "ms": 0.401686,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.442173
+        },
+        "ffi": {
+          "ms": 0.570765,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.725026
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "resources/pixel/lzw1.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 8.465397000000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 8.484219999999999
+        },
+        "shim": {
+          "ms": 7.230594,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 7.277247999999999
+        },
+        "ffi": {
+          "ms": 16.097165,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 16.290003000000002
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/lzw1.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 8.490219999999999,
+          "candidate_over_base": 1.008073401989783,
+          "per_round_ratios": [
+            0.9976858734445649,
+            1.022617063670496,
+            1.008073401989783
+          ],
+          "p90_candidate_over_base": 1.0086604361665241,
+          "per_round_p90_ratios": [
+            1.0003393358493768,
+            1.0232875180933905,
+            1.0086604361665241
+          ],
+          "p90_ms": 8.535097
+        },
+        "shim": {
+          "ms": 6.744066,
+          "candidate_over_base": 0.925971601618622,
+          "per_round_ratios": [
+            0.9500293337543063,
+            0.925971601618622,
+            0.9164526455226224
+          ],
+          "p90_candidate_over_base": 0.940458833542952,
+          "per_round_p90_ratios": [
+            0.943687235173463,
+            0.940458833542952,
+            0.9226953650610781
+          ],
+          "p90_ms": 6.796326
+        },
+        "ffi": {
+          "ms": 15.513907999999999,
+          "candidate_over_base": 0.9650594374847993,
+          "per_round_ratios": [
+            0.9650594374847993,
+            0.9561207013819356,
+            0.9693222738883375
+          ],
+          "p90_candidate_over_base": 0.9611734688150793,
+          "per_round_p90_ratios": [
+            0.9611734688150793,
+            0.9600806089477086,
+            0.9623765189920773
+          ],
+          "p90_ms": 15.639716
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/synthetic-1024-L-noise-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 112.28910400000001,
+          "candidate_over_base": 1.0004894188001154,
+          "per_round_ratios": [
+            0.9947675817603334,
+            1.0011354284817884,
+            1.0004894188001154
+          ],
+          "p90_candidate_over_base": 0.9995558690932317,
+          "per_round_p90_ratios": [
+            0.9951864500765379,
+            1.000985490564022,
+            0.9995558690932317
+          ],
+          "p90_ms": 112.380615
+        },
+        "shim": {
+          "ms": 104.94759699999999,
+          "candidate_over_base": 1.0000908917135585,
+          "per_round_ratios": [
+            1.0000908917135585,
+            1.0010802941839634,
+            1.000074737833381
+          ],
+          "p90_candidate_over_base": 1.001326320042793,
+          "per_round_p90_ratios": [
+            1.000906443985691,
+            1.001326320042793,
+            1.001973116323444
+          ],
+          "p90_ms": 105.151717
+        },
+        "ffi": {
+          "ms": 110.459856,
+          "candidate_over_base": 1.0021003328720166,
+          "per_round_ratios": [
+            1.0021003328720166,
+            1.0035256170177445,
+            0.9876641693167965
+          ],
+          "p90_candidate_over_base": 1.0013067969949638,
+          "per_round_p90_ratios": [
+            1.0013067969949638,
+            1.0020743632498326,
+            0.9852851503476964
+          ],
+          "p90_ms": 110.64286100000001
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/synthetic-1024-L-noise-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 112.22290600000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 112.356513
+        },
+        "shim": {
+          "ms": 104.88663700000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 104.944649
+        },
+        "ffi": {
+          "ms": 110.315371,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 110.566523
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/synthetic-1024-L-noise-lossy.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 17.770575,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 17.894326
+        },
+        "shim": {
+          "ms": 20.598213,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 20.632283
+        },
+        "ffi": {
+          "ms": 26.507556,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 26.607861
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/synthetic-1024-L-noise-lossy.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 17.539977,
+          "candidate_over_base": 0.9829962733338679,
+          "per_round_ratios": [
+            0.9987550848885993,
+            0.9829962733338679,
+            0.9738130202447356
+          ],
+          "p90_candidate_over_base": 0.9784924562120976,
+          "per_round_p90_ratios": [
+            0.9870884203960527,
+            0.9784924562120976,
+            0.9755317476541858
+          ],
+          "p90_ms": 17.619628000000002
+        },
+        "shim": {
+          "ms": 20.319103,
+          "candidate_over_base": 0.9863527837932907,
+          "per_round_ratios": [
+            0.9863527837932907,
+            0.9864497954264285,
+            0.9803400738821794
+          ],
+          "p90_candidate_over_base": 0.9883707968317188,
+          "per_round_p90_ratios": [
+            0.9883707968317188,
+            0.990283818809581,
+            0.9797242043544564
+          ],
+          "p90_ms": 20.431815999999998
+        },
+        "ffi": {
+          "ms": 26.065503,
+          "candidate_over_base": 0.9833235097192665,
+          "per_round_ratios": [
+            0.993765379216418,
+            0.9816232364720252,
+            0.9833235097192665
+          ],
+          "p90_candidate_over_base": 0.9856283073637523,
+          "per_round_p90_ratios": [
+            1.0002949671098502,
+            0.9823586751879055,
+            0.9856283073637523
+          ],
+          "p90_ms": 26.203868
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/synthetic-1024-L-smooth-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 8.710424999999999,
+          "candidate_over_base": 0.9987815875469721,
+          "per_round_ratios": [
+            0.9894313217089722,
+            0.9987815875469721,
+            1.0081278847655084
+          ],
+          "p90_candidate_over_base": 0.9915937797089038,
+          "per_round_p90_ratios": [
+            0.9878188030848569,
+            0.9915937797089038,
+            1.0021492747652214
+          ],
+          "p90_ms": 8.737525999999999
+        },
+        "shim": {
+          "ms": 7.331734,
+          "candidate_over_base": 0.9166898493920959,
+          "per_round_ratios": [
+            0.9166898493920959,
+            0.9265712175945614,
+            0.914124232524292
+          ],
+          "p90_candidate_over_base": 0.9164071441797961,
+          "per_round_p90_ratios": [
+            0.9164071441797961,
+            0.9254234607900417,
+            0.9030656762840651
+          ],
+          "p90_ms": 7.408601
+        },
+        "ffi": {
+          "ms": 13.19576,
+          "candidate_over_base": 0.9669060947708427,
+          "per_round_ratios": [
+            0.9655891741406184,
+            0.9721898697219775,
+            0.9669060947708427
+          ],
+          "p90_candidate_over_base": 0.9668386172366539,
+          "per_round_p90_ratios": [
+            0.9556073047725298,
+            0.9722024916578289,
+            0.9668386172366539
+          ],
+          "p90_ms": 13.238157
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/synthetic-1024-L-smooth-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 8.803466,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 8.845272000000001
+        },
+        "shim": {
+          "ms": 7.998053,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 8.139346
+        },
+        "ffi": {
+          "ms": 13.666019,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 13.853135
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/synthetic-1024-L-smooth-lossy.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 10.95517,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 11.092081
+        },
+        "shim": {
+          "ms": 10.928396000000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 10.993007
+        },
+        "ffi": {
+          "ms": 16.564826,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 16.635021000000002
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/synthetic-1024-L-smooth-lossy.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 11.054549999999999,
+          "candidate_over_base": 0.995985274532481,
+          "per_round_ratios": [
+            1.010442948507541,
+            0.9678953994454416,
+            0.995985274532481
+          ],
+          "p90_candidate_over_base": 0.9889606828511259,
+          "per_round_p90_ratios": [
+            1.0074928031448498,
+            0.9705646547477735,
+            0.9889606828511259
+          ],
+          "p90_ms": 11.080964
+        },
+        "shim": {
+          "ms": 10.538941999999999,
+          "candidate_over_base": 0.9821447908762821,
+          "per_round_ratios": [
+            0.9821447908762821,
+            0.9869879657417872,
+            0.9626858323947997
+          ],
+          "p90_candidate_over_base": 0.9813933401699658,
+          "per_round_p90_ratios": [
+            0.9858981522494348,
+            0.9813933401699658,
+            0.9605686596942948
+          ],
+          "p90_ms": 10.623793
+        },
+        "ffi": {
+          "ms": 16.210548,
+          "candidate_over_base": 0.992829788386963,
+          "per_round_ratios": [
+            0.9928764594132135,
+            0.992829788386963,
+            0.9635815069835324
+          ],
+          "p90_candidate_over_base": 0.9837914690678549,
+          "per_round_p90_ratios": [
+            0.9903287080492628,
+            0.9837914690678549,
+            0.9654014864183219
+          ],
+          "p90_ms": 16.272296
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/synthetic-1024-RGB-noise-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 328.61814000000004,
+          "candidate_over_base": 0.9990427503793471,
+          "per_round_ratios": [
+            0.9990427503793471,
+            1.0018095061509382,
+            0.9947580976257976
+          ],
+          "p90_candidate_over_base": 0.9999395787037524,
+          "per_round_p90_ratios": [
+            0.9999395787037524,
+            1.0006752450489766,
+            0.9936483163426079
+          ],
+          "p90_ms": 329.05283199999997
+        },
+        "shim": {
+          "ms": 307.24028000000004,
+          "candidate_over_base": 0.9998799748088014,
+          "per_round_ratios": [
+            0.9998799748088014,
+            1.0025946155847865,
+            0.9996531744753687
+          ],
+          "p90_candidate_over_base": 1.0015379907020143,
+          "per_round_p90_ratios": [
+            0.999856929645153,
+            1.0029600790483615,
+            1.0015379907020143
+          ],
+          "p90_ms": 307.719524
+        },
+        "ffi": {
+          "ms": 324.96708,
+          "candidate_over_base": 1.0055709539880147,
+          "per_round_ratios": [
+            1.0061065776347227,
+            1.0055709539880147,
+            1.00101451152296
+          ],
+          "p90_candidate_over_base": 1.00498646027214,
+          "per_round_p90_ratios": [
+            1.0050949589983755,
+            1.00498646027214,
+            1.0014827376152189
+          ],
+          "p90_ms": 325.058611
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/synthetic-1024-RGB-noise-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 328.933011,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 329.135327
+        },
+        "shim": {
+          "ms": 307.050642,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 307.246981
+        },
+        "ffi": {
+          "ms": 323.166733,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 323.735458
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/synthetic-1024-RGB-noise-lossy.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 44.02648000000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 44.262387000000004
+        },
+        "shim": {
+          "ms": 52.651391000000004,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 52.761496
+        },
+        "ffi": {
+          "ms": 70.186,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 70.651691
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/synthetic-1024-RGB-noise-lossy.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 44.091823,
+          "candidate_over_base": 1.0016400727439747,
+          "per_round_ratios": [
+            1.0043077030005578,
+            1.0016400727439747,
+            0.998504750570963
+          ],
+          "p90_candidate_over_base": 0.9989291811126226,
+          "per_round_p90_ratios": [
+            1.0031017124275305,
+            0.9966527125465932,
+            0.9989291811126226
+          ],
+          "p90_ms": 44.21499
+        },
+        "shim": {
+          "ms": 52.197968,
+          "candidate_over_base": 0.9927027044708658,
+          "per_round_ratios": [
+            0.9927027044708658,
+            0.9939610902207693,
+            0.9829140104778656
+          ],
+          "p90_candidate_over_base": 0.9936519034593044,
+          "per_round_p90_ratios": [
+            0.9936519034593044,
+            0.9987382275893012,
+            0.9774229093949293
+          ],
+          "p90_ms": 52.313224000000005
+        },
+        "ffi": {
+          "ms": 69.641075,
+          "candidate_over_base": 0.9943691814785267,
+          "per_round_ratios": [
+            0.999541432764369,
+            0.9943691814785267,
+            0.992032438675101
+          ],
+          "p90_candidate_over_base": 0.9894590785718633,
+          "per_round_p90_ratios": [
+            0.9975264569392966,
+            0.9894590785718633,
+            0.9869986383033035
+          ],
+          "p90_ms": 69.84607000000001
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/synthetic-1024-RGB-smooth-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 19.868542,
+          "candidate_over_base": 1.0022685833338154,
+          "per_round_ratios": [
+            1.0069080259522172,
+            1.0022685833338154,
+            1.0011048231650586
+          ],
+          "p90_candidate_over_base": 1.0028662610910322,
+          "per_round_p90_ratios": [
+            1.0028662610910322,
+            1.015508385948927,
+            0.999959441992085
+          ],
+          "p90_ms": 19.948083
+        },
+        "shim": {
+          "ms": 19.785003,
+          "candidate_over_base": 0.9702406113213615,
+          "per_round_ratios": [
+            0.9720546241901662,
+            0.9702406113213615,
+            0.9567428966021487
+          ],
+          "p90_candidate_over_base": 0.9734390502660767,
+          "per_round_p90_ratios": [
+            0.9736869454848966,
+            0.9734390502660767,
+            0.9513369689865437
+          ],
+          "p90_ms": 19.818794
+        },
+        "ffi": {
+          "ms": 37.34439,
+          "candidate_over_base": 1.003746392537356,
+          "per_round_ratios": [
+            1.003746392537356,
+            1.005181648671257,
+            0.99459936037506
+          ],
+          "p90_candidate_over_base": 1.002732076332507,
+          "per_round_p90_ratios": [
+            1.002732076332507,
+            1.0062433792289405,
+            1.0023491917272325
+          ],
+          "p90_ms": 37.510307
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/synthetic-1024-RGB-smooth-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 19.784668,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 19.89107
+        },
+        "shim": {
+          "ms": 20.389062000000003,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 20.456386
+        },
+        "ffi": {
+          "ms": 37.151882,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 37.291124
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/synthetic-1024-RGB-smooth-lossy.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 27.454395,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 27.49124
+        },
+        "shim": {
+          "ms": 31.277298,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 31.736252
+        },
+        "ffi": {
+          "ms": 47.551867,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 47.925762999999996
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/synthetic-1024-RGB-smooth-lossy.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 27.315672,
+          "candidate_over_base": 0.9944266118412007,
+          "per_round_ratios": [
+            0.9944266118412007,
+            0.9566362528469846,
+            0.9997549260737576
+          ],
+          "p90_candidate_over_base": 0.9959725352512291,
+          "per_round_p90_ratios": [
+            0.9959725352512291,
+            0.9459861213874747,
+            1.0005535031681148
+          ],
+          "p90_ms": 27.38052
+        },
+        "shim": {
+          "ms": 30.429319,
+          "candidate_over_base": 0.980161997915428,
+          "per_round_ratios": [
+            0.980161997915428,
+            1.022838432536391,
+            0.9728883549979286
+          ],
+          "p90_candidate_over_base": 0.9813479544403757,
+          "per_round_p90_ratios": [
+            0.9813479544403757,
+            1.0460912649672685,
+            0.9619341930935597
+          ],
+          "p90_ms": 30.539784
+        },
+        "ffi": {
+          "ms": 46.996663,
+          "candidate_over_base": 0.9854850283796428,
+          "per_round_ratios": [
+            0.9889958819917031,
+            0.9699187057832821,
+            0.9854850283796428
+          ],
+          "p90_candidate_over_base": 0.9943394074155911,
+          "per_round_p90_ratios": [
+            0.9943394074155911,
+            0.9596475501529561,
+            0.9948790799637348
+          ],
+          "p90_ms": 47.680339
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/synthetic-256-L-noise-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 7.302389,
+          "candidate_over_base": 1.001311917700589,
+          "per_round_ratios": [
+            0.9999397493765773,
+            1.001311917700589,
+            1.001791765518352
+          ],
+          "p90_candidate_over_base": 0.9997701611430324,
+          "per_round_p90_ratios": [
+            0.9997701611430324,
+            1.0008582575443488,
+            0.996683456834019
+          ],
+          "p90_ms": 7.31072
+        },
+        "shim": {
+          "ms": 6.796973,
+          "candidate_over_base": 0.9973156577100594,
+          "per_round_ratios": [
+            1.0010509825199043,
+            0.9973156577100594,
+            0.9966314265076539
+          ],
+          "p90_candidate_over_base": 0.997827508942072,
+          "per_round_p90_ratios": [
+            1.0026670102087591,
+            0.9932341510009051,
+            0.997827508942072
+          ],
+          "p90_ms": 6.81715
+        },
+        "ffi": {
+          "ms": 7.112488999999999,
+          "candidate_over_base": 1.0015218931968362,
+          "per_round_ratios": [
+            1.0015218931968362,
+            1.0061647666351563,
+            0.9982859718442758
+          ],
+          "p90_candidate_over_base": 1.0072354298305177,
+          "per_round_p90_ratios": [
+            1.008777568570314,
+            1.0072354298305177,
+            0.9974114340033391
+          ],
+          "p90_ms": 7.170166
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/synthetic-256-L-noise-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 7.302829,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 7.335046999999999
+        },
+        "shim": {
+          "ms": 6.789837,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 6.8046310000000005
+        },
+        "ffi": {
+          "ms": 7.12182,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 7.135611
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/synthetic-256-L-noise-lossy.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 1.1924290000000002,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.266481
+        },
+        "shim": {
+          "ms": 1.386058,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.4057760000000001
+        },
+        "ffi": {
+          "ms": 1.733731,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.7797850000000002
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/synthetic-256-L-noise-lossy.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 1.197165,
+          "candidate_over_base": 0.9987189395516457,
+          "per_round_ratios": [
+            0.9987189395516457,
+            0.9812739393333338,
+            1.011546180107998
+          ],
+          "p90_candidate_over_base": 0.997733456814082,
+          "per_round_p90_ratios": [
+            0.997733456814082,
+            1.0252463321597403,
+            0.8830740412092796
+          ],
+          "p90_ms": 1.2370109999999999
+        },
+        "shim": {
+          "ms": 1.3639469999999998,
+          "candidate_over_base": 0.985828525666508,
+          "per_round_ratios": [
+            0.9789812382671611,
+            0.9995837115041362,
+            0.985828525666508
+          ],
+          "p90_candidate_over_base": 0.995931072944765,
+          "per_round_p90_ratios": [
+            1.0046965938774575,
+            0.995931072944765,
+            0.9739885497263369
+          ],
+          "p90_ms": 1.400056
+        },
+        "ffi": {
+          "ms": 1.740075,
+          "candidate_over_base": 0.9965376624938588,
+          "per_round_ratios": [
+            0.9908042251075859,
+            0.9965376624938588,
+            1.0062209531277377
+          ],
+          "p90_candidate_over_base": 1.0166750478288107,
+          "per_round_p90_ratios": [
+            0.9817270975730038,
+            1.0166750478288107,
+            1.0320277293594455
+          ],
+          "p90_ms": 1.809463
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/synthetic-256-L-smooth-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.7226269999999999,
+          "candidate_over_base": 0.9996016129143813,
+          "per_round_ratios": [
+            1.0016337739904828,
+            0.9996016129143813,
+            0.9989522104731516
+          ],
+          "p90_candidate_over_base": 0.9646166314789267,
+          "per_round_p90_ratios": [
+            0.9646166314789267,
+            0.9631739605771624,
+            1.0025140730453495
+          ],
+          "p90_ms": 0.759352
+        },
+        "shim": {
+          "ms": 0.623793,
+          "candidate_over_base": 0.9470554595782521,
+          "per_round_ratios": [
+            0.9476435649588184,
+            0.9333104915570212,
+            0.9470554595782521
+          ],
+          "p90_candidate_over_base": 1.043217309721374,
+          "per_round_p90_ratios": [
+            1.2205585238063568,
+            0.8986659802070821,
+            1.043217309721374
+          ],
+          "p90_ms": 0.785479
+        },
+        "ffi": {
+          "ms": 1.009529,
+          "candidate_over_base": 0.9653405369223781,
+          "per_round_ratios": [
+            0.9619226214547059,
+            0.9685554571046372,
+            0.9653405369223781
+          ],
+          "p90_candidate_over_base": 0.9723572371248801,
+          "per_round_p90_ratios": [
+            0.9153467599814822,
+            1.2105051493624466,
+            0.9723572371248801
+          ],
+          "p90_ms": 1.1764539999999999
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/synthetic-256-L-smooth-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.722915,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.7872060000000001
+        },
+        "shim": {
+          "ms": 0.667982,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.684286
+        },
+        "ffi": {
+          "ms": 1.045078,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.0667339999999998
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/synthetic-256-L-smooth-lossy.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.878097,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.082021
+        },
+        "shim": {
+          "ms": 0.853082,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.912439
+        },
+        "ffi": {
+          "ms": 1.220755,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.266809
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/synthetic-256-L-smooth-lossy.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.868881,
+          "candidate_over_base": 0.9837412276423231,
+          "per_round_ratios": [
+            0.9895045763736808,
+            0.9685032200755053,
+            0.9837412276423231
+          ],
+          "p90_candidate_over_base": 0.8181366165721368,
+          "per_round_p90_ratios": [
+            0.8100843242214626,
+            1.1427391614174613,
+            0.8181366165721368
+          ],
+          "p90_ms": 0.8854569999999999
+        },
+        "shim": {
+          "ms": 0.848482,
+          "candidate_over_base": 0.9921984166656979,
+          "per_round_ratios": [
+            0.9946077868247132,
+            0.9921984166656979,
+            0.9851526764301264
+          ],
+          "p90_candidate_over_base": 0.9745015797589129,
+          "per_round_p90_ratios": [
+            1.2525966151121246,
+            0.9745015797589129,
+            0.9722786947949398
+          ],
+          "p90_ms": 1.043431
+        },
+        "ffi": {
+          "ms": 1.20954,
+          "candidate_over_base": 0.9841956434619402,
+          "per_round_ratios": [
+            0.9750203767340702,
+            0.9841956434619402,
+            0.9919173098812855
+          ],
+          "p90_candidate_over_base": 1.0031828002484984,
+          "per_round_p90_ratios": [
+            0.9377537506916942,
+            1.0031828002484984,
+            1.0157952891353779
+          ],
+          "p90_ms": 1.2708409999999999
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/synthetic-256-RGB-noise-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 20.911248,
+          "candidate_over_base": 1.0006155707189281,
+          "per_round_ratios": [
+            0.9997224056764402,
+            1.0006155707189281,
+            1.001343760477927
+          ],
+          "p90_candidate_over_base": 0.9994196100172865,
+          "per_round_p90_ratios": [
+            1.002695689756006,
+            0.9977759308378285,
+            0.9994196100172865
+          ],
+          "p90_ms": 20.968274
+        },
+        "shim": {
+          "ms": 19.428587,
+          "candidate_over_base": 0.9999748348264755,
+          "per_round_ratios": [
+            1.0005730924937193,
+            0.9995975991176775,
+            0.9999748348264755
+          ],
+          "p90_candidate_over_base": 0.9994543031362249,
+          "per_round_p90_ratios": [
+            1.0013566774597804,
+            0.9994543031362249,
+            0.9990418404401679
+          ],
+          "p90_ms": 19.449538
+        },
+        "ffi": {
+          "ms": 20.390288,
+          "candidate_over_base": 1.0009961321803185,
+          "per_round_ratios": [
+            0.9999669832232028,
+            1.0009961321803185,
+            1.0018886242828724
+          ],
+          "p90_candidate_over_base": 1.0012635768205962,
+          "per_round_p90_ratios": [
+            0.9998184915078132,
+            1.0012635768205962,
+            1.004803437859418
+          ],
+          "p90_ms": 20.458845
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/synthetic-256-RGB-noise-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 20.893798999999998,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 20.937646
+        },
+        "shim": {
+          "ms": 19.417458999999997,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 19.436220000000002
+        },
+        "ffi": {
+          "ms": 20.353289,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 20.368192999999998
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/synthetic-256-RGB-noise-lossy.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 2.883868,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 2.9303690000000002
+        },
+        "shim": {
+          "ms": 3.4213850000000003,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 3.460879
+        },
+        "ffi": {
+          "ms": 4.467890000000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 4.503103
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/synthetic-256-RGB-noise-lossy.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 2.904739,
+          "candidate_over_base": 1.0045562606635055,
+          "per_round_ratios": [
+            1.0045562606635055,
+            0.989813377004893,
+            1.0097944843522657
+          ],
+          "p90_candidate_over_base": 1.0094674083707547,
+          "per_round_p90_ratios": [
+            1.0119343420454423,
+            0.9875690019487045,
+            1.0094674083707547
+          ],
+          "p90_ms": 2.944912
+        },
+        "shim": {
+          "ms": 3.399908,
+          "candidate_over_base": 0.9828755322125937,
+          "per_round_ratios": [
+            0.9815031047368243,
+            0.9828755322125937,
+            0.9994382753643499
+          ],
+          "p90_candidate_over_base": 0.9868167064888796,
+          "per_round_p90_ratios": [
+            0.9867972847360454,
+            0.9868167064888796,
+            1.0145701929145388
+          ],
+          "p90_ms": 3.4568879999999997
+        },
+        "ffi": {
+          "ms": 4.41538,
+          "candidate_over_base": 0.9882472487012884,
+          "per_round_ratios": [
+            0.9928822765199021,
+            0.975915959104317,
+            0.9882472487012884
+          ],
+          "p90_candidate_over_base": 0.9830829985456695,
+          "per_round_p90_ratios": [
+            1.0036912103992173,
+            0.9788971264726185,
+            0.9830829985456695
+          ],
+          "p90_ms": 4.472167000000001
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/synthetic-256-RGB-smooth-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 1.305038,
+          "candidate_over_base": 1.0128801287461735,
+          "per_round_ratios": [
+            1.0128801287461735,
+            0.9893682025560588,
+            1.0136687858582727
+          ],
+          "p90_candidate_over_base": 0.999207813397399,
+          "per_round_p90_ratios": [
+            1.035045164190732,
+            0.9688020769124782,
+            0.999207813397399
+          ],
+          "p90_ms": 1.335949
+        },
+        "shim": {
+          "ms": 1.049462,
+          "candidate_over_base": 0.9032978305873871,
+          "per_round_ratios": [
+            0.8934873973144066,
+            0.9032978305873871,
+            0.9076443807902802
+          ],
+          "p90_candidate_over_base": 1.0157849395316783,
+          "per_round_p90_ratios": [
+            0.8390093824842911,
+            1.0349192968176566,
+            1.0157849395316783
+          ],
+          "p90_ms": 1.238059
+        },
+        "ffi": {
+          "ms": 2.1209879999999997,
+          "candidate_over_base": 0.9462360026767789,
+          "per_round_ratios": [
+            0.951598967126825,
+            0.9294439467332695,
+            0.9462360026767789
+          ],
+          "p90_candidate_over_base": 0.947078331811781,
+          "per_round_p90_ratios": [
+            0.947078331811781,
+            0.9213198454969169,
+            0.9778107351927608
+          ],
+          "p90_ms": 2.196159
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/synthetic-256-RGB-smooth-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 1.2898,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.312822
+        },
+        "shim": {
+          "ms": 1.1589990000000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.238427
+        },
+        "ffi": {
+          "ms": 2.2415,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 2.257563
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/synthetic-256-RGB-smooth-lossy.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 1.749914,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.762425
+        },
+        "shim": {
+          "ms": 1.699798,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.736747
+        },
+        "ffi": {
+          "ms": 2.751675,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 2.7832510000000004
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/synthetic-256-RGB-smooth-lossy.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 1.75625,
+          "candidate_over_base": 0.9904195007415301,
+          "per_round_ratios": [
+            1.0051242518203751,
+            0.989382552052085,
+            0.9904195007415301
+          ],
+          "p90_candidate_over_base": 1.0037618151541712,
+          "per_round_p90_ratios": [
+            1.0458884775238662,
+            0.9701196742970734,
+            1.0037618151541712
+          ],
+          "p90_ms": 1.775449
+        },
+        "shim": {
+          "ms": 1.6851749999999999,
+          "candidate_over_base": 0.9847484785097881,
+          "per_round_ratios": [
+            0.9945781792895392,
+            0.9779766284956857,
+            0.9847484785097881
+          ],
+          "p90_candidate_over_base": 1.0039581836309546,
+          "per_round_p90_ratios": [
+            1.0063920668242068,
+            1.0039581836309546,
+            0.9631155257501525
+          ],
+          "p90_ms": 1.739283
+        },
+        "ffi": {
+          "ms": 2.747804,
+          "candidate_over_base": 0.986856890564533,
+          "per_round_ratios": [
+            0.9985932204929724,
+            0.9857885666914609,
+            0.986856890564533
+          ],
+          "p90_candidate_over_base": 0.9874283706356343,
+          "per_round_p90_ratios": [
+            1.0087221112962694,
+            0.9860912342689754,
+            0.9874283706356343
+          ],
+          "p90_ms": 2.7856889999999996
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/ht-1024-L-noise-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 15.772855,
+          "candidate_over_base": 1.0042531478637247,
+          "per_round_ratios": [
+            1.0042531478637247,
+            0.9936176816562807,
+            1.0153435506856996
+          ],
+          "p90_candidate_over_base": 1.0026782426825347,
+          "per_round_p90_ratios": [
+            1.0026782426825347,
+            0.9943241126078066,
+            1.018273555251481
+          ],
+          "p90_ms": 15.827165
+        },
+        "shim": {
+          "ms": 15.848717,
+          "candidate_over_base": 1.000625897106402,
+          "per_round_ratios": [
+            1.0079245820590164,
+            0.9873524636308281,
+            1.000625897106402
+          ],
+          "p90_candidate_over_base": 0.9990854689389552,
+          "per_round_p90_ratios": [
+            1.0040765578423847,
+            0.9858582857351844,
+            0.9990854689389552
+          ],
+          "p90_ms": 15.859086
+        },
+        "ffi": {
+          "ms": 24.167413,
+          "candidate_over_base": 0.9959990772278299,
+          "per_round_ratios": [
+            0.9915334004874747,
+            1.020707898352964,
+            0.9959990772278299
+          ],
+          "p90_candidate_over_base": 1.0024815566705294,
+          "per_round_p90_ratios": [
+            0.999233190590548,
+            1.0200103331971362,
+            1.0024815566705294
+          ],
+          "p90_ms": 24.506193
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/ht-1024-L-noise-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 15.590335,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 15.722623
+        },
+        "shim": {
+          "ms": 15.724110000000001,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 15.794698
+        },
+        "ffi": {
+          "ms": 24.322362000000002,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 24.447419
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/ht-1024-RGB-noise-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 38.154824999999995,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 38.324502
+        },
+        "shim": {
+          "ms": 39.810505,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 39.906459000000005
+        },
+        "ffi": {
+          "ms": 66.351079,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 67.111453
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/ht-1024-RGB-noise-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 38.026393,
+          "candidate_over_base": 0.9970856302681758,
+          "per_round_ratios": [
+            0.9966339250671442,
+            1.0046333925929551,
+            0.9970856302681758
+          ],
+          "p90_candidate_over_base": 1.002255233632259,
+          "per_round_p90_ratios": [
+            1.001979621287708,
+            1.006074306597248,
+            1.002255233632259
+          ],
+          "p90_ms": 38.40037
+        },
+        "shim": {
+          "ms": 39.464411,
+          "candidate_over_base": 1.0000122179511586,
+          "per_round_ratios": [
+            0.9830535683985923,
+            1.0000122179511586,
+            1.0082353349643323
+          ],
+          "p90_candidate_over_base": 1.003591902972493,
+          "per_round_p90_ratios": [
+            0.9826889927768333,
+            1.003591902972493,
+            1.007888345860633
+          ],
+          "p90_ms": 39.500898
+        },
+        "ffi": {
+          "ms": 67.56747999999999,
+          "candidate_over_base": 1.0199196976118905,
+          "per_round_ratios": [
+            1.0442238064145017,
+            1.0199196976118905,
+            1.0163416181973468
+          ],
+          "p90_candidate_over_base": 1.0449932442976613,
+          "per_round_p90_ratios": [
+            1.0857274291960588,
+            1.0449932442976613,
+            1.0222540121004002
+          ],
+          "p90_ms": 70.131015
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/ht-256-L-smooth-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.70262,
+          "candidate_over_base": 1.002442545954676,
+          "per_round_ratios": [
+            0.9978714697414675,
+            1.004886021116207,
+            1.002442545954676
+          ],
+          "p90_candidate_over_base": 1.1330502521231092,
+          "per_round_p90_ratios": [
+            1.2461779732489493,
+            1.0096498094246695,
+            1.1330502521231092
+          ],
+          "p90_ms": 0.893952
+        },
+        "shim": {
+          "ms": 0.603379,
+          "candidate_over_base": 0.9448938875734456,
+          "per_round_ratios": [
+            0.9252008533147035,
+            0.952063793406925,
+            0.9448938875734456
+          ],
+          "p90_candidate_over_base": 1.0256131341234724,
+          "per_round_p90_ratios": [
+            0.94035026017008,
+            1.0256131341234724,
+            1.2746671508469682
+          ],
+          "p90_ms": 0.834196
+        },
+        "ffi": {
+          "ms": 1.151271,
+          "candidate_over_base": 0.9692350822603538,
+          "per_round_ratios": [
+            0.9692350822603538,
+            0.9875183015481533,
+            0.9575330967526852
+          ],
+          "p90_candidate_over_base": 0.9645916151993099,
+          "per_round_p90_ratios": [
+            1.0935440201167834,
+            0.9645916151993099,
+            0.9147454451910879
+          ],
+          "p90_ms": 1.167615
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/ht-256-L-smooth-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 0.700908,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.743538
+        },
+        "shim": {
+          "ms": 0.638568,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 0.671926
+        },
+        "ffi": {
+          "ms": 1.181838,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 1.228427
+        }
+      }
+    },
+    {
+      "source": "Base",
+      "id": "wrapped/ht-256-RGB-noise-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 2.632107,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 2.690127
+        },
+        "shim": {
+          "ms": 2.730269,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 2.776179
+        },
+        "ffi": {
+          "ms": 4.355031,
+          "candidate_over_base": 1.0,
+          "per_round_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_candidate_over_base": 1.0,
+          "per_round_p90_ratios": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "p90_ms": 4.419547
+        }
+      }
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/ht-256-RGB-noise-lossless.pdf",
+      "group": "pdf",
+      "backends": {
+        "openjpeg": {
+          "ms": 2.632611,
+          "candidate_over_base": 0.9948668490367788,
+          "per_round_ratios": [
+            0.979947265298549,
+            1.0001914815773068,
+            0.9948668490367788
+          ],
+          "p90_candidate_over_base": 0.9943092581046136,
+          "per_round_p90_ratios": [
+            0.9943092581046136,
+            1.0142115967015684,
+            0.9879970849103811
+          ],
+          "p90_ms": 2.728358
+        },
+        "shim": {
+          "ms": 2.7121500000000003,
+          "candidate_over_base": 0.9985743856272151,
+          "per_round_ratios": [
+            1.0075736127099566,
+            0.9985743856272151,
+            0.9917664961162994
+          ],
+          "p90_candidate_over_base": 0.9969473388021592,
+          "per_round_p90_ratios": [
+            0.9979981418466641,
+            0.9969473388021592,
+            0.978596120783278
+          ],
+          "p90_ms": 2.767138
+        },
+        "ffi": {
+          "ms": 4.342671999999999,
+          "candidate_over_base": 1.000003791272179,
+          "per_round_ratios": [
+            1.000003791272179,
+            0.9971621327150139,
+            1.0009029213538352
+          ],
+          "p90_candidate_over_base": 0.997366472174637,
+          "per_round_p90_ratios": [
+            0.9968641111119734,
+            0.997366472174637,
+            1.009541384193745
+          ],
+          "p90_ms": 4.407908
+        }
+      }
+    }
+  ],
+  "adverse_over_5_percent": [],
+  "adverse_openjpeg_control_over_5_percent": [
+    {
+      "source": "PR539",
+      "id": "embedded/8ac3ec64-255.jp2",
+      "backend": "openjpeg",
+      "ms": 0.17750899999999997,
+      "candidate_over_base": 1.0670878694792274,
+      "per_round_ratios": [
+        1.114807577945799,
+        1.0265060384815146,
+        1.0670878694792274
+      ],
+      "p90_candidate_over_base": 1.049892640630525,
+      "per_round_p90_ratios": [
+        1.049892640630525,
+        0.43924843868029917,
+        1.0641388323655434
+      ],
+      "p90_ms": 0.204875
+    },
+    {
+      "source": "PR539",
+      "id": "resources/bug_1396264.pdf",
+      "backend": "openjpeg",
+      "ms": 0.5996180000000001,
+      "candidate_over_base": 1.0546313017506663,
+      "per_round_ratios": [
+        1.0375378077394262,
+        1.0546313017506663,
+        1.0972217361174303
+      ],
+      "p90_candidate_over_base": 0.9820249039200615,
+      "per_round_p90_ratios": [
+        0.9820249039200615,
+        0.7696054584381813,
+        1.251220036930011
+      ],
+      "p90_ms": 0.798509
+    }
+  ],
+  "adverse_p90_over_5_percent": [
+    {
+      "source": "PR539",
+      "id": "synthetic/256-L-smooth-lossless.jp2",
+      "backend": "openjpeg",
+      "ms": 0.32226,
+      "candidate_over_base": 1.005444351485334,
+      "per_round_ratios": [
+        1.005444351485334,
+        1.0015197143309993,
+        1.0156790751330365
+      ],
+      "p90_candidate_over_base": 1.4492568160419297,
+      "per_round_p90_ratios": [
+        1.7296185523224559,
+        1.4492568160419297,
+        1.0534287446757615
+      ],
+      "p90_ms": 0.5680919999999999
+    },
+    {
+      "source": "PR539",
+      "id": "synthetic/256-RGB-smooth-lossless.jp2",
+      "backend": "openjpeg",
+      "ms": 0.851931,
+      "candidate_over_base": 0.9970024152623488,
+      "per_round_ratios": [
+        0.9970024152623488,
+        0.9820569093117782,
+        1.012339180105211
+      ],
+      "p90_candidate_over_base": 1.1729601932401597,
+      "per_round_p90_ratios": [
+        0.8693235804098594,
+        1.1729601932401597,
+        1.1974061224089763
+      ],
+      "p90_ms": 1.038478
+    },
+    {
+      "source": "PR539",
+      "id": "ht/256-L-smooth-lossless.j2k",
+      "backend": "openjpeg",
+      "ms": 0.313348,
+      "candidate_over_base": 0.9932176832680469,
+      "per_round_ratios": [
+        1.004587758923047,
+        0.9857562988324116,
+        0.9932176832680469
+      ],
+      "p90_candidate_over_base": 1.0578057637902305,
+      "per_round_p90_ratios": [
+        1.7999046627444586,
+        0.5450606836863912,
+        1.0578057637902305
+      ],
+      "p90_ms": 0.516736
+    },
+    {
+      "source": "PR539",
+      "id": "embedded/8ac3ec64-256.jp2",
+      "backend": "openjpeg",
+      "ms": 0.171238,
+      "candidate_over_base": 1.0170168410973681,
+      "per_round_ratios": [
+        1.0449903185390486,
+        1.0170168410973681,
+        0.9927703858306519
+      ],
+      "p90_candidate_over_base": 1.1998555151680632,
+      "per_round_p90_ratios": [
+        2.3425561883144517,
+        1.1998555151680632,
+        1.1333677005165708
+      ],
+      "p90_ms": 0.21325899999999998
+    },
+    {
+      "source": "PR539",
+      "id": "embedded/98cfa38a-280.jp2",
+      "backend": "shim",
+      "ms": 0.140776,
+      "candidate_over_base": 0.9788686854639642,
+      "per_round_ratios": [
+        0.9788686854639642,
+        1.0200378206729226,
+        0.9730818247748604
+      ],
+      "p90_candidate_over_base": 1.0841102955762745,
+      "per_round_p90_ratios": [
+        0.7393040668080337,
+        2.5863199049407797,
+        1.0841102955762745
+      ],
+      "p90_ms": 0.16394999999999998
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/bug_1012369.pdf",
+      "backend": "shim",
+      "ms": 0.5468379999999999,
+      "candidate_over_base": 1.0016705560826924,
+      "per_round_ratios": [
+        1.008136106533648,
+        0.9805122795377071,
+        1.0016705560826924
+      ],
+      "p90_candidate_over_base": 1.130710872756582,
+      "per_round_p90_ratios": [
+        1.130710872756582,
+        1.2412852530787288,
+        1.0281933047708953
+      ],
+      "p90_ms": 0.761752
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/jpxdecode_indexed.pdf",
+      "backend": "openjpeg",
+      "ms": 0.33374000000000004,
+      "candidate_over_base": 1.0148635906947987,
+      "per_round_ratios": [
+        0.9479257201611024,
+        1.0148635906947987,
+        1.0455694101154684
+      ],
+      "p90_candidate_over_base": 1.4231635990105236,
+      "per_round_p90_ratios": [
+        1.4231635990105236,
+        1.5492421456415595,
+        1.367844639525891
+      ],
+      "p90_ms": 0.543102
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/jpxdecode_indexed.pdf",
+      "backend": "ffi",
+      "ms": 0.44706799999999997,
+      "candidate_over_base": 1.0074751210459942,
+      "per_round_ratios": [
+        1.0074751210459942,
+        0.9795651593970921,
+        1.0240395077111961
+      ],
+      "p90_candidate_over_base": 1.076593689982875,
+      "per_round_p90_ratios": [
+        1.076593689982875,
+        1.000228140218488,
+        1.3372434147650292
+      ],
+      "p90_ms": 0.603058
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/jpxdecode_smask_in_data_2.pdf",
+      "backend": "ffi",
+      "ms": 0.40523899999999996,
+      "candidate_over_base": 0.9956952365040013,
+      "per_round_ratios": [
+        1.007283870241376,
+        0.9956952365040013,
+        0.9747393814504486
+      ],
+      "p90_candidate_over_base": 1.5017177878386445,
+      "per_round_p90_ratios": [
+        1.5017177878386445,
+        1.693850613133201,
+        1.0432466211662643
+      ],
+      "p90_ms": 0.6189450000000001
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/jpxdecode_with_mismatch_colorspace.pdf",
+      "backend": "shim",
+      "ms": 0.46534699999999996,
+      "candidate_over_base": 0.9749611353913068,
+      "per_round_ratios": [
+        0.9749611353913068,
+        1.0307743066562296,
+        0.9416173006923132
+      ],
+      "p90_candidate_over_base": 1.0517369958361817,
+      "per_round_p90_ratios": [
+        1.505180363661734,
+        1.0517369958361817,
+        0.994190797028077
+      ],
+      "p90_ms": 0.733506
+    },
+    {
+      "source": "PR539",
+      "id": "resources/pixel/jpxdecode_without_colorspace.pdf",
+      "backend": "ffi",
+      "ms": 0.8967759999999999,
+      "candidate_over_base": 1.0068713397765243,
+      "per_round_ratios": [
+        1.0205340114431023,
+        1.0068713397765243,
+        0.9522579626093816
+      ],
+      "p90_candidate_over_base": 1.124895438471401,
+      "per_round_p90_ratios": [
+        0.983090072602872,
+        1.124895438471401,
+        1.1461187297037263
+      ],
+      "p90_ms": 1.211644
+    },
+    {
+      "source": "PR539",
+      "id": "wrapped/ht-256-L-smooth-lossless.pdf",
+      "backend": "openjpeg",
+      "ms": 0.70262,
+      "candidate_over_base": 1.002442545954676,
+      "per_round_ratios": [
+        0.9978714697414675,
+        1.004886021116207,
+        1.002442545954676
+      ],
+      "p90_candidate_over_base": 1.1330502521231092,
+      "per_round_p90_ratios": [
+        1.2461779732489493,
+        1.0096498094246695,
+        1.1330502521231092
+      ],
+      "p90_ms": 0.893952
+    }
+  ],
+  "source_case_rounds": 390,
+  "timed_processes": 1170,
+  "note": "Three-round original protocol; common-base block is shared by heads, so comparisons are correlated and descriptive. Ratios are medians of same-round candidate/base ratios, separately for p50 and p90. Seven/five samples make p90 near/max-sample, not a population tail estimate. No case dropped, no repeat confirmation substituted. Flags above1.05 require review, not automatic causal attribution or rejection."
+}
