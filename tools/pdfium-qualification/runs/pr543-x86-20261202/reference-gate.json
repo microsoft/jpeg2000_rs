@@ -1,0 +1,16 @@
+{
+  "total": 20,
+  "sources": {
+    "Base": {
+      "result": "PASS",
+      "controls": 10,
+      "unchanged_vs_exact_base": true
+    },
+    "PR543": {
+      "result": "PASS",
+      "controls": 10,
+      "unchanged_vs_exact_base": true
+    }
+  },
+  "note": "Preserves independent-oracle adjudications; this is not a claim that every backend matches every reference."
+}
