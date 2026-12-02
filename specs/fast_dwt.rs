@@ -83,6 +83,10 @@ pub(crate) proof fn fast_dwt_region_frame_outside(
     }
 }
 
+pub(crate) open spec fn fast_dwt_oob_code(v: i32, bound: i32) -> u32 {
+    vstd::wrapping::i32_specs::wrapping_add(v, bound) as u32
+}
+
 #[verifier::spinoff_prover]
 pub(crate) proof fn fast_dwt_oob_or_monotone(uk: u32, oob: u32, u: u32)
     ensures
@@ -94,27 +98,52 @@ pub(crate) proof fn fast_dwt_oob_or_monotone(uk: u32, oob: u32, u: u32)
 }
 
 #[verifier::spinoff_prover]
+pub(crate) proof fn fast_dwt_oob_or_trans(uk: u32, mid: u32, hi: u32)
+    requires
+        (uk | mid) == mid,
+        (mid | hi) == hi,
+    ensures
+        (uk | hi) == hi,
+{
+    assert((uk | hi) == hi) by(bit_vector)
+        requires (uk | mid) == mid, (mid | hi) == hi;
+}
+
+#[verifier::spinoff_prover]
 pub(crate) proof fn fast_dwt_oob_check_implies_range(v: i32, oob: u32, bound: i32, limit: u32)
     requires
         (bound == 67_108_864i32 && limit == 134_217_728u32)
             || (bound == 134_217_728i32 && limit == 268_435_456u32),
         oob < limit,
-        ((((v as i64) + (bound as i64)) as u32) | oob) == oob,
+        (fast_dwt_oob_code(v, bound) | oob) == oob,
     ensures
         -bound <= v && v <= bound,
 {
-    let u = ((v as i64) + (bound as i64)) as u32;
-    assert(u < limit) by(bit_vector)
+    let w = vstd::wrapping::i32_specs::wrapping_add(v, bound);
+    let s64: i64 = ((v as i64) + (bound as i64)) as i64;
+    let w64: i64 = if s64 > 2_147_483_647i64 { (s64 - 4_294_967_296i64) as i64 } else { s64 };
+    assert(w == w64 as i32);
+    let u = w as u32;
+    let u64 = s64 as u32;
+    assert(u == u64) by(bit_vector)
+        requires
+            (bound == 67_108_864i32 || bound == 134_217_728i32),
+            s64 == add(v as i64, bound as i64),
+            w64 == if s64 > 2_147_483_647i64 { sub(s64, 4_294_967_296i64) } else { s64 },
+            w == w64 as i32,
+            u == w as u32,
+            u64 == s64 as u32;
+    assert(u64 < limit) by(bit_vector)
         requires
             (limit == 134_217_728u32 || limit == 268_435_456u32),
             oob < limit,
-            (u | oob) == oob;
+            (u64 | oob) == oob;
     assert(-bound <= v && v <= bound) by(bit_vector)
         requires
             (bound == 67_108_864i32 && limit == 134_217_728u32)
                 || (bound == 134_217_728i32 && limit == 268_435_456u32),
-            u == ((v as i64) + (bound as i64)) as u32,
-            u < limit;
+            u64 == ((v as i64) + (bound as i64)) as u32,
+            u64 < limit;
 }
 
 #[verifier::spinoff_prover]
