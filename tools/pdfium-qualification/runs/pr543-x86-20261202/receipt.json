@@ -1,19 +1,33 @@
 {
-  "phase": "functional-only",
+  "phase": "complete",
   "source_results": {
     "Base": {
       "source": "a74784052f8d8f418b4a6d6a8a0a021fb12ae7be",
       "functional_gate": "PASS",
       "differences": 0,
       "represented_outcomes": 7563,
-      "actual_processes": 7563
+      "actual_processes": 7563,
+      "performance": {
+        "cases": 65,
+        "rust_median_rows_over_5_percent": 0,
+        "rust_p90_rows_over_5_percent": 0,
+        "unchanged_cpp_median_rows_over_5_percent": 0,
+        "unchanged_cpp_p90_rows_over_5_percent": 0
+      }
     },
     "PR543": {
       "source": "651771fdd0fcf7815685540b005100816e665e8b",
       "functional_gate": "PASS",
       "differences": 0,
       "represented_outcomes": 7563,
-      "actual_processes": 5042
+      "actual_processes": 5042,
+      "performance": {
+        "cases": 65,
+        "rust_median_rows_over_5_percent": 0,
+        "rust_p90_rows_over_5_percent": 2,
+        "unchanged_cpp_median_rows_over_5_percent": 0,
+        "unchanged_cpp_p90_rows_over_5_percent": 1
+      }
     }
   },
   "image_requests_per_source": 310,
@@ -34,12 +48,14 @@
     "native_port": true,
     "compiler_flags": "actual O3/native/ThinLTO/linkO3, same-revision C/Rust halves and identical shim/FFI core archives"
   },
-  "performance": "pending",
+  "performance": "completed, all adverse rows retained for owner review",
   "performance_note": "Original65-workload selection,3 rounds,7 image/5 PDF timed reps,3 warmups,CPU2; source and backend orders rotate. Each PR has a fresh paired base timing block. Shared-host comparisons are descriptive, not independent confirmatory CIs.",
   "rss_note": "Original consumer protocol captures elapsed p50/p90 and a2GiB data cap; no new per-process RSS attribution is fabricated.",
   "merge_authorization": false,
   "runtime_modified": false,
   "replacement_gate": false,
+  "timed_processes": 1170,
+  "source_case_rounds": 390,
   "files": {
     "Base/build-audit.json": "7a52f1acfda73ae0c4ffd48502a302c23cd83e9e239bd4c42ded13445d168660",
     "Base/functional-gate.json": "34e4a9366aaf16610f15f5350c6fac027782f63610438a925dd37a8b63e9ceff",
@@ -49,7 +65,7 @@
     "PR543/functional-gate.json": "0421288b02f493c2f4a89c95ae50ef234750318546eda3f77126de6015d18c1c",
     "PR543/functionality.json": "785b93aede29913e9ec1b340ee1aa899f26bc7fc9f5ae9633100e083d208ebda",
     "PR543/references.json": "d3d1be1988c223ebad8220fcf4987d16d08788d6a648591cb6efe8ba173d8eb2",
-    "README.md": "20c61865c582519589948e7db0e5316947af9737f5ad3f49e6342d685dc2e687",
+    "README.md": "99e2c7fd2b9449f6d7edbc0857dc363d36a9536fdcee258cbf4725caea82b124",
     "actual-command-projections.json.gz": "0065eefd7a2f4debfa575002900ca28feef107ea217b5af39925f452def38358",
     "adapter-sanitizers.json": "e1ed36842a59c93136dcad088de96718e00c6be2df70748f35c2cd523edb688e",
     "compiler-x86.patch": "6d0404ee82bbd9f12e00f88a7f951d48ba601ba39f1a1f5a045b7bf0f5347ee5",
@@ -58,6 +74,9 @@
     "input-verification.json": "1fd777ee888038a9b27c10cfef2b5a5f5dbcc24a51940114e22dca686c22171d",
     "native-harness-adaptations.patch": "229e784e8676543a0fc815b59b85d13d4412ccdf5a85382d523ffa15cb3e7f0e",
     "native-tests.json": "87e133b8fe7f218885b7f2d0a49c2a3782a37945f1f131e5e0d4a9ccfb3e28d2",
+    "per-case.tsv": "d7fe10e1d1d53d47502cc6152996f49445888e6c900acecad85645ceefcb1b85",
+    "performance-summary.json": "5fcf74145d69c9cfdec4d7342e660b3b777a30c1944dac1162760407dc52d27a",
+    "performance.json": "c40048feaac379c6281040a102ebd9c6e5a1cb7c373929f478b15dad5650fe21",
     "reference-gate.json": "910f087f16f985f06de01a60510e967d93ffe8c30efb0b44a04d15d1fa458f6e",
     "sources.json": "1e5af64583bd847914bc52050975a908e2ec2d9d2f87a907dfff4db079be9934",
     "targeted-tests.json": "f1be24f2a609d601695820224b4dbd13abde2a9899dbcc44f09a440e44107bdf"
