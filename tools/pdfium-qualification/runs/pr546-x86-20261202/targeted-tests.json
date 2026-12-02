@@ -1,0 +1,21 @@
+{
+  "total": 46,
+  "consumers": {
+    "BaseShim": {
+      "tests": 17,
+      "failures": 0
+    },
+    "BaseFfi": {
+      "tests": 6,
+      "failures": 0
+    },
+    "PR546Shim": {
+      "tests": 17,
+      "failures": 0
+    },
+    "PR546Ffi": {
+      "tests": 6,
+      "failures": 0
+    }
+  }
+}
