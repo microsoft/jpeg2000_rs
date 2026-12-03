@@ -8,7 +8,7 @@ single RFC, and this library does not implement every part of that family.
 
 | Profile | Selection | Qualification boundary |
 |---|---|---|
-| Default decoder | Default features; pinned verifier adds `verus` | Existing expressed contracts, explicit `--no-lifetime`, five documented Rust-only adapters; source-function coverage remains not measured |
+| Default decoder | Default features; pinned verifier adds `verus` | Existing expressed contracts with Verus lifetime analysis enabled (`workflow_flags: []`), five documented Rust-only adapters; source-function coverage remains not measured |
 | Cooperative deadlines | Opt-in `cooperative-deadlines` | Real caller-selected clock/TLS scopes and named checkpoints, native/MSRV tests and finite latency observations; not included in pinned Verus qualification |
 | Initial empty MQ compatibility | Opt-in `pdf-mq-recovery`, common PDF decode APIs only | Narrow real-MQ virtual-fill policy, actual recovery count, native scope/restoration/replay tests; not pinned Verus qualification or a normative legality decision |
 | Buffered incremental raw/JP2 input | Opt-in `incremental-input` | Explicit EOF, bounded source/sparse assembly, typed/centered strict packet snapshots and ordinary final decode; buffered replay, not saved entropy state or pinned Verus qualification |

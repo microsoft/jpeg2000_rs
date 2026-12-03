@@ -60,9 +60,8 @@ verification.
    evidence. Keep generated artifacts under ignored `target/`, retaining failed
    observations rather than relabeling or deleting them.
 
-The released verifier's documented `--no-lifetime` boundary remains explicit.
-Do not claim a separate patched lifetime-enabled candidate was run unless the
-coordinator supplies its reproducible identity and the exact run evidence.
+The pinned verifier runs with default Verus lifetime analysis enabled
+(`workflow_flags: []`; do not re-introduce `--no-lifetime`).
 Do not claim official conformance from generated vectors or solver results.
 
 ## Handoff

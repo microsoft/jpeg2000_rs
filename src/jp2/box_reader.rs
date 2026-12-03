@@ -97,15 +97,14 @@ impl BoxType {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl BoxType {
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(result, super::box_type_from_bytes_model(bytes))
+            && vstd::prelude::equal(
+                result,
+                super::box_type_from_word_model(crate::specs::part2_box_u32(bytes)),
+            ),
+    ))]
     pub const fn new(bytes: [u8; 4]) -> Self {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Self| {
-            vstd::prelude::equal(result, super::box_type_from_bytes_model(bytes))
-                && vstd::prelude::equal(
-                    result,
-                    super::box_type_from_word_model(crate::specs::part2_box_u32(bytes)),
-                )
-        });
         #[cfg(verus_keep_ghost)]
         proof! { super::box_type_from_bytes_word(bytes); }
         box_type_from_bytes(bytes)
@@ -203,10 +202,8 @@ impl BoxHeader {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> BoxReader<'a> {
-    pub fn new(input: &'a [u8], limits: &ResourceLimits) -> Result<Self, DecodeError> {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Result<Self, DecodeError>| {
-            vstd::prelude::equal(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
                 super::box_reader_outcome(result),
                 crate::specs::part2_box_reader_from_input(input.view(), *limits),
             ) && match result {
@@ -214,8 +211,9 @@ impl<'a> BoxReader<'a> {
                 Ok(reader) => {
                     vstd::prelude::equal(super::box_reader_input_reference(&reader), input)
                 }
-            }
-        });
+            },
+    ))]
+    pub fn new(input: &'a [u8], limits: &ResourceLimits) -> Result<Self, DecodeError> {
         box_reader_from_input(input, limits)
     }
 }

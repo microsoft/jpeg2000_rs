@@ -17,14 +17,14 @@ pub(crate) open spec fn fast_mq_padded(padded: Seq<u8>, input: Seq<u8>) -> bool 
         && padded[input.len() as int + 1] == 0xffu8
 }
 
+pub(crate) open spec fn fast_mq_ctx_item_ok(st: u8, c: Part1MqContext) -> bool {
+    c.0 < 47u8 && st == (((c.0 as u8) << 1u8) | if c.1 { 1u8 } else { 0u8 })
+}
+
 pub(crate) open spec fn fast_mq_ctx_match(ctx: Seq<u8>, contexts: Seq<Part1MqContext>) -> bool {
     ctx.len() == 32
         && contexts.len() == 19
-        && (forall|i: int| 0 <= i < 19 ==> {
-            let st = #[trigger] ctx[i];
-            let c = contexts[i];
-            c.0 < 47u8 && st == (((c.0 as u8) << 1u8) | if c.1 { 1u8 } else { 0u8 })
-        })
+        && (forall|i: int| 0 <= i < 19 ==> fast_mq_ctx_item_ok(#[trigger] ctx[i], contexts[i]))
         && ctx[18] == 92u8
 }
 

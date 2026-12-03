@@ -1933,6 +1933,70 @@ verus! {
     }
 
     #[verifier::spinoff_prover]
+    #[verifier::spinoff_prover]
+    proof fn fast_sample_skip_proof(
+        width: u16,
+        height: u16,
+        words: Seq<u64>,
+        ms: crate::specs::HtMagSgnState,
+        prev_exp: Seq<u8>,
+        cur_exp: Seq<u8>,
+        quads_per_row: usize,
+        stats: super::Tier1PassStatistics,
+        quad: super::HtQuadMetadata,
+        col: usize,
+        completed_u: u8,
+        shift: u8,
+        sample: u8,
+    )
+        requires
+            sample < 4,
+            stats.coefficients_scanned < 4096,
+            (quad.significance & (1u8 << sample)) == 0u8,
+            (quad.x as nat + (sample >> 1u8) as nat) < width as nat,
+            (quad.y as nat + (sample & 1u8) as nat) < height as nat,
+        ensures ({
+            let p0 = fast_plane_view(width, height, words, ms, prev_exp, cur_exp, quads_per_row, stats);
+            let next_stats = super::Tier1PassStatistics {
+                coefficients_scanned: (stats.coefficients_scanned + 1) as u32,
+                ..stats
+            };
+            let p1 = fast_plane_view(width, height, words, ms, prev_exp, cur_exp, quads_per_row, next_stats);
+            crate::specs::ht_plane_sample(
+                p0, quad, width, height, col as nat, completed_u, (shift + 1) as u16, sample,
+            ) == (Ok::<(), crate::DecodeError>(()), p1)
+        }),
+    {
+        reveal(crate::specs::ht_plane_sample);
+        reveal(fast_plane_view);
+    }
+
+    #[verifier::spinoff_prover]
+    proof fn fast_samples_extend(
+        init: crate::specs::HtPlaneState,
+        p0: crate::specs::HtPlaneState,
+        p1: crate::specs::HtPlaneState,
+        quad: super::HtQuadMetadata,
+        width: u16,
+        height: u16,
+        col: usize,
+        completed_u: u8,
+        shift: u8,
+        s: u8,
+    )
+        requires
+            s < 4,
+            crate::specs::ht_plane_samples(init, quad, width, height, col as nat, completed_u, (shift + 1) as u16, s as nat)
+                == (Ok::<(), crate::DecodeError>(()), p0),
+            crate::specs::ht_plane_sample(p0, quad, width, height, col as nat, completed_u, (shift + 1) as u16, s)
+                == (Ok::<(), crate::DecodeError>(()), p1),
+        ensures
+            crate::specs::ht_plane_samples(init, quad, width, height, col as nat, completed_u, (shift + 1) as u16, (s + 1) as nat)
+                == (Ok::<(), crate::DecodeError>(()), p1),
+    {
+        reveal_with_fuel(crate::specs::ht_plane_samples, 1);
+    }
+
     proof fn fast_sample_step_proof(
         width: u16,
         height: u16,
@@ -2638,7 +2702,6 @@ fn decode_quad_fast_48_sparse(
     while s < 4 {
         #[cfg(verus_keep_ghost)]
         proof! {
-            reveal_with_fuel(crate::specs::ht_plane_samples, 2);
             assert(
                 (s == 0u8 ==> ((s >> 1u8) == 0u8 && (s & 1u8) == 0u8))
                     && (s == 1u8 ==> ((s >> 1u8) == 0u8 && (s & 1u8) == 1u8))
@@ -2727,23 +2790,41 @@ fn decode_quad_fast_48_sparse(
                             sub(old_mbits as u64, mn as u64) < 64u64,
                             (old_mbits < 64u8 ==> (old_mbuf >> (old_mbits as u64)) == 0u64);
                 }
-                cur_ms = next_ms;
-                cur_stats = super::Tier1PassStatistics {
+                let next_stats = super::Tier1PassStatistics {
                     coefficients_scanned: (cur_stats.coefficients_scanned + 1) as u32,
                     coding_symbols: (cur_stats.coding_symbols + 1) as u32,
                     newly_significant: (cur_stats.newly_significant + 1) as u32,
                     ..cur_stats
                 };
+                fast_samples_extend(
+                    fast_plane_view(width, height, old(words)@, magsgn.ghost_state@, prev_exp@, old(cur_exp)@, quads_per_row, magsgn.ghost_stats@),
+                    fast_plane_view(width, height, w_before, cur_ms, prev_exp@, ce_before, quads_per_row, cur_stats),
+                    fast_plane_view(width, height, words@, next_ms, prev_exp@, cur_exp@, quads_per_row, next_stats),
+                    quad@, width, height, col, completed_u, shift, s,
+                );
+                cur_ms = next_ms;
+                cur_stats = next_stats;
             }
             mbuf >>= u64::from(mn);
             mbits -= mn;
         } else {
             #[cfg(verus_keep_ghost)]
             proof! {
-                cur_stats = super::Tier1PassStatistics {
+                let next_stats = super::Tier1PassStatistics {
                     coefficients_scanned: (cur_stats.coefficients_scanned + 1) as u32,
                     ..cur_stats
                 };
+                fast_sample_skip_proof(
+                    width, height, words@, cur_ms, prev_exp@, cur_exp@, quads_per_row,
+                    cur_stats, quad@, col, completed_u, shift, s,
+                );
+                fast_samples_extend(
+                    fast_plane_view(width, height, old(words)@, magsgn.ghost_state@, prev_exp@, old(cur_exp)@, quads_per_row, magsgn.ghost_stats@),
+                    fast_plane_view(width, height, words@, cur_ms, prev_exp@, cur_exp@, quads_per_row, cur_stats),
+                    fast_plane_view(width, height, words@, cur_ms, prev_exp@, cur_exp@, quads_per_row, next_stats),
+                    quad@, width, height, col, completed_u, shift, s,
+                );
+                cur_stats = next_stats;
             }
         }
         s += 1;

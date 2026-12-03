@@ -18,7 +18,7 @@ from framework import source_binding, validate_schema, write_json
 
 
 CRATE = "jpeg2000_decoder"
-VERUS_COMMIT = "426d8b01e7ffb910a36c15e1f870ff985bb61eef"
+VERUS_COMMIT = "f823b28ad5034dfc7cd88674241558cf543682e0"
 RUSTDOC_FORMAT = 61
 MAX_FORM_BYTES = 32 * 1024 * 1024
 

@@ -287,7 +287,14 @@ def _coverage_function_body(text: str, header: re.Match[str] | None) -> str | No
     )
     if closing is None:
         return None
-    return text[body_start + 1:body_start + 1 + closing.start()]
+    body = text[body_start + 1:body_start + 1 + closing.start()]
+    if "fn build_automatic_snapshot" in header.group(0) and "self.collect_automatic_tiles(" in body:
+        helper_header = _coverage_function_header(text, "DatabinCache::collect_automatic_tiles")
+        if helper_header is not None:
+            helper_body = _coverage_function_body(text, helper_header)
+            if helper_body is not None:
+                return body + "\n" + helper_body
+    return body
 
 
 def _validate_static_fused_readers(source_text):
@@ -412,6 +419,28 @@ def _coverage_body_clause(text: str) -> str:
     normalized = re.sub(r",(?=\))", "", "".join(statement.split()))
     return normalized.replace("|{", "|", 1).replace("});", ");", 1)
 
+def _coverage_clause_expr(clause: str) -> str:
+    compact = re.sub(r",(?=\))", "", "".join(clause.split()))
+    match = re.match(r"^vstd::prelude::ensures\(\|[a-z_][a-z0-9_]*:[^|]+\|(.*)\);$", compact)
+    if match is None:
+        return compact
+    expr = match.group(1)
+    if expr.startswith("{") and expr.endswith("}"):
+        expr = expr[1:-1]
+    return expr.rstrip(",")
+
+def _coverage_header_verus_spec(text: str, header: re.Match[str] | None) -> str | None:
+    if header is None:
+        return None
+    before = text[:header.start()]
+    attr_start = before.rfind("#[cfg_attr(verus_keep_ghost, verus_spec(")
+    if attr_start < 0:
+        return None
+    between = before[attr_start:].strip()
+    if "\n\n" in between or "fn " in between or not between.endswith(")]"):
+        return None
+    return between
+
 def _coverage_verified_body_clause(text: str, header: re.Match[str] | None, symbol: str, clause: str) -> bool:
     if header is None:
         return False
@@ -426,9 +455,18 @@ def _coverage_verified_body_clause(text: str, header: re.Match[str] | None, symb
         if closing is not None and implementation.end() <= header.start() < implementation.end() + closing.start():
             verified_owner = True
             break
-    return (verified_owner and body is not None
-            and _coverage_body_clause(body) == _coverage_body_clause("#[cfg(verus_keep_ghost)]" + clause)
-            and re.search(r"\b(?:requires|assume|admit|external_body)\b", body) is None)
+    if not (verified_owner and body is not None):
+        return False
+    if re.search(r"\b(?:requires|assume|admit|external_body)\b", body) is not None:
+        return False
+    if _coverage_body_clause(body) == _coverage_body_clause("#[cfg(verus_keep_ghost)]" + clause):
+        return True
+    spec = _coverage_header_verus_spec(text, header)
+    if spec is None or re.search(r"\b(?:requires|assume|admit|external_body)\b", spec) is not None:
+        return False
+    compact_spec = re.sub(r",(?=\))", "", "".join(spec.split()))
+    expected_spec = f"#[cfg_attr(verus_keep_ghost,verus_spec(result=>ensures{_coverage_clause_expr(clause)}))]"
+    return compact_spec == expected_spec
 
 
 def _packet_header_contracts() -> dict[tuple[str, str], tuple[str, str, str | None, str]]:
@@ -13329,10 +13367,13 @@ def validate_normative_coverage(
                 r"#\[\s*cfg_attr\(\s*verus_keep_ghost\s*,\s*verus_verify\s*\)\s*\]\s*"
                 r"impl<'a>\s+ProgressionPacketIterator<'a>\s*\{", source)
             closing = re.search(r"(?m)^\}[ \t]*$", source[implementation.end():]) if implementation else None
+            spec = _coverage_header_verus_spec(source, header)
+            compact_spec = re.sub(r",(?=\))", "", "".join(spec.split())) if spec is not None else ""
+            expected_spec = f"#[cfg_attr(verus_keep_ghost,verus_spec(result=>ensures{_coverage_clause_expr(_JPIP_ITERATOR_CONSTRUCTOR_CLAUSE)}))]"
             if (header is None or body is None or implementation is None or closing is None
                     or not implementation.end() <= header.start() < implementation.end() + closing.start()
-                    or _coverage_body_clause(body) != _coverage_body_clause(
-                        "#[cfg(verus_keep_ghost)]" + _JPIP_ITERATOR_CONSTRUCTOR_CLAUSE)
+                    or compact_spec != expected_spec
+                    or re.search(r"\b(?:requires|assume|admit|external_body)\b", spec or "")
                     or re.search(r"\b(?:requires|assume|admit|external_body)\b", body)
                     or not "".join(body.split()).endswith(
                         "progression_packet_iterator_new(grid,default_order,changes,limits)")):
@@ -13639,8 +13680,7 @@ def validate_normative_coverage(
                 if "".join(fragment.split()) not in "".join(body.split()):
                     raise ValueError("canonical template parse exit requires the actual checked parse response and consumed call prefix")
             snapshot_source = source_text((ROOT / "src/jpip/progression.rs").resolve())
-            snapshot = _coverage_function_body(snapshot_source, _coverage_function_header(
-                snapshot_source, "DatabinCache::build_automatic_snapshot"))
+            snapshot = _coverage_function_body(snapshot_source, _coverage_function_header(snapshot_source, "DatabinCache::build_automatic_snapshot"))
             for fragment in (
                 "part2_jpip_transition_template(normalized_bytes, headers, input.limits) == Ok(template@)",
                 "crate::codestream::decoder_layout_errors_known()",
@@ -13876,9 +13916,7 @@ def validate_normative_coverage(
                    for field, refs in required.items()):
                 raise ValueError("ordinal scratch frame requires its actual proof, model and controls")
             source = source_text((ROOT / "src/jpip/progression.rs").resolve())
-            body = _coverage_function_body(
-                source, _coverage_function_header(source, "DatabinCache::build_automatic_snapshot"),
-            )
+            body = _coverage_function_body(source, _coverage_function_header(source, "DatabinCache::build_automatic_snapshot"))
             phase_source = source_text((ROOT / "src/jpip/automatic_phases.rs").resolve())
             phase = _coverage_function_body(
                 phase_source, _coverage_function_header(phase_source, "build_automatic_order"))
@@ -13896,7 +13934,8 @@ def validate_normative_coverage(
                 "let layer_slot = match ordinals.get_mut(execution) { "
                 "Some(layers) => layers.get_mut(usize::from(coordinate.layer)), None => None, }",
                 "assert(*layer_slot == before_ordinals[execution as int][coordinate.layer as int])",
-                "match write_automatic_ordinal(layer_slot, sequence)",
+                "let write_result = write_automatic_ordinal(layer_slot, sequence);",
+                "match write_result",
                 "assert(crate::specs::part2_jpip_ordinal_matrix_write(before_ordinals, "
                 "ordinals@.map_values(|row: Vec<Option<u16>>| row@), execution, coordinate.layer, sequence))",
                 "order.push((coordinate, execution))",
@@ -17468,8 +17507,8 @@ def validate_normative_coverage(
                     styles: component_style_owner_view(&component_coding_styles),
                     quantizations: parsed_quantization_owner_view(&component_quantizations),
                     mct: mct_parameters_view(&main_mct_parameters),
-                    transform: match multiple_component_transform {
-                        None => None, Some(transform) => Some(multiple_component_transform_view(&transform)),
+                    transform: match &multiple_component_transform {
+                        None => None, Some(transform) => Some(multiple_component_transform_view(transform)),
                     },
                     tile_count,
                 };
@@ -19786,8 +19825,11 @@ def validate_normative_coverage(
                 raise ValueError("grid fresh storage requires actual distinct source/count, arithmetic/admission, plan and snapshot event/tail composition")
         for (relative, symbol), fragments in _GRID_STORAGE_NATIVE_ORDER.items():
             path = (ROOT / relative).resolve()
-            body = _coverage_function_body(source_text(path), function_header(path, symbol))
-            compact = "".join(body.split()) if body is not None else ""
+            text = source_text(path)
+            header = function_header(path, symbol)
+            body = _coverage_function_body(text, header)
+            spec = _coverage_header_verus_spec(text, header) or ""
+            compact = "".join((spec + body).split()) if body is not None else ""
             positions = [compact.find("".join(fragment.split())) for fragment in fragments]
             if any(position < 0 for position in positions) or positions != sorted(positions):
                 raise ValueError("grid fresh storage requires original actual constructor/field/admission/owner/error order")
@@ -20651,8 +20693,11 @@ def validate_normative_coverage(
                     raise ValueError("precinct singleton storage requires unchanged argument/field/move/request/child/error order")
                 position = found + len(token)
             if symbol in _PRECINCT_SINGLETON_PUBLIC_CONTRACTS:
-                expected = re.sub(r",(?=\))", "", "".join(_PRECINCT_SINGLETON_PUBLIC_CONTRACTS[symbol].split()))
-                if expected not in re.sub(r",(?=\))", "", compact):
+                spec = _coverage_header_verus_spec(text, header)
+                compact_spec = re.sub(r",(?=\))", "", "".join(spec.split())) if spec is not None else ""
+                expected_expr = _coverage_clause_expr(_PRECINCT_SINGLETON_PUBLIC_CONTRACTS[symbol])
+                expected_spec = f"#[cfg_attr(verus_keep_ghost,verus_spec(result=>ensures{expected_expr}))]"
+                if compact_spec != expected_spec or re.search(r"\b(?:requires|assume|admit|external_body)\b", spec or ""):
                     raise ValueError("precinct singleton storage requires precise unconditional public input/Result and checked normal projections")
             else:
                 signature = text.find("fn", header.start(), header.end())

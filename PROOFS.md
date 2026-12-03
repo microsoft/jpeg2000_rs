@@ -6257,31 +6257,30 @@ reproducing it locally. Do not substitute a rolling compiler without
 revalidating the source and standard-library specifications.
 
 The pinned release includes `cargo-verus` beside `verus`; put that directory
-on `PATH`. Use its required Rust toolchain (`1.98.1` for the pinned release),
+on `PATH`. Use its required Rust toolchain (`1.100.0` for the pinned release),
 separately from the ordinary decoder toolchain. The root manifest opts the
 same production crate into verification.
 
 The `verus` Cargo feature supplies the exact pinned `vstd` dependency.
 It is deliberately not a default feature: ordinary decoder builds retain an
 empty dependency graph. The frontend does not enable optional features
-automatically, so include `--features verus`. The released lifetime boundary
-below still requires `--no-lifetime`; it is not hidden by a wrapper script.
+automatically, so include `--features verus`. Default Verus lifetime analysis
+is enabled (`--no-lifetime` is not passed).
 
 From the repository root:
 
 ```sh
-RUSTUP_TOOLCHAIN=1.98.1-x86_64-unknown-linux-gnu \
-  cargo verus verify --features verus --locked --fwd-verus-args-to roots -- \
-  --no-lifetime
+RUSTUP_TOOLCHAIN=1.100.0-x86_64-unknown-linux-gnu \
+  cargo verus verify --features verus --locked --fwd-verus-args-to roots
 ```
 
 To collect the same whole-crate evidence as CI:
 
 ```sh
 mkdir -p target/validation
-RUSTUP_TOOLCHAIN=1.98.1-x86_64-unknown-linux-gnu \
+RUSTUP_TOOLCHAIN=1.100.0-x86_64-unknown-linux-gnu \
   cargo verus verify --features verus --locked --fwd-verus-args-to roots \
-  --target-dir target/verus --lib -- --no-lifetime --output-json \
+  --target-dir target/verus --lib -- --output-json \
   > target/validation/cargo-verus-output.log
 python3 validation/generate-proof-coverage.py \
   target/validation/cargo-verus-output.log
@@ -6342,9 +6341,9 @@ Cargo's exit code alone is not proof evidence. Keep this gate enabled.
 For module debugging, the pinned frontend requires `focus`:
 
 ```sh
-RUSTUP_TOOLCHAIN=1.98.1-x86_64-unknown-linux-gnu \
+RUSTUP_TOOLCHAIN=1.100.0-x86_64-unknown-linux-gnu \
   cargo verus focus --features verus --locked --fwd-verus-args-to roots -- \
-  --no-lifetime --verify-module refinement
+  --verify-module refinement
 ```
 
 Module-only results are not accepted by the whole-crate collector. CI
@@ -6360,17 +6359,15 @@ These scratch results remain debugging evidence only: final acceptance still
 requires a fresh complete production-root run and the fail-closed collector.
 Keep raw proof reports separate from disposable compiled scratch profiles.
 
-## Current lifetime-analysis limitation
+## Lifetime analysis
 
-The pinned released verifier requires `--no-lifetime` for verified-module
-constant initialization because of an upstream THIR/erasure initialization
-error. The proposed upstream fix is
-[verus-lang/verus#3266](https://github.com/verus-lang/verus/pull/3266).
-
-This flag disables Verus lifetime analysis, not Rust borrow checking.
-Documentation must not imply that lifetime analysis ran. Remove the flag
-only after a reproducibly pinned fixed verifier passes the exact production
-root and the relevant upstream regression suites.
+Default Verus lifetime analysis is enabled on the pinned stable verifier
+(`0.2026.11.29.f823b28`, Rust `1.100.0`, `vstd =0.0.0-2026-11-29-0413`) for
+both whole-crate source and packaged `.crate` verification (`workflow_flags: []`,
+`--no-lifetime` is not passed). Earlier historical `0.1.x`–`0.3.0` reports that
+used Verus `0.2026.10.04.426d8b0` retain their original `--no-lifetime`
+provenance. Source-function coverage remains `not-measured`, and official
+ISO/IEC conformance is not claimed.
 
 ## What the proofs establish
 

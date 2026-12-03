@@ -560,7 +560,7 @@ pub(crate) fn recover_pdf_tile_part_counts(
     let parsed = crate::codestream::parse_layout(&repaired[base..end], limits);
     #[cfg(verus_keep_ghost)]
     proof! {
-        if let Ok(layout) = parsed { crate::codestream::decoder_layout_complete_info_matches_raw(&layout); }
+        if let Ok(layout) = &parsed { crate::codestream::decoder_layout_complete_info_matches_raw(layout); }
         let value = match crate::codestream::complete_layout_outcome(parsed) {
             Err(failure) => Err(failure), Ok(_) => Ok((repaired@, fields, work_units)),
         };

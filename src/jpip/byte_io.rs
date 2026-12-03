@@ -205,11 +205,12 @@ pub(super) fn write_u32_be(
             .map_err(|_| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow))?,
     ];
     let mut index = 0_usize;
+    let mut failed = false;
     #[cfg_attr(
         verus_keep_ghost,
         verus_spec(
             invariant index <= source.len(), index <= bytes.len(), bytes.len() <= 4,
-                before == old(output)@, after == final(output)@,
+                before == old(output)@,
                 position as nat <= end, end <= before.len(),
                 source@ == crate::specs::part2_jpip_u32_bytes(value),
                 window == before.subrange(position as int, end as int),
@@ -220,32 +221,35 @@ pub(super) fn write_u32_be(
                     + before.subrange(end as int, before.len() as int),
                 bytes@ == source@.subrange(0, index as int)
                     + window.subrange(index as int, window.len() as int),
-                index == bytes.len() && index < 4 ==>
-                    crate::specs::part2_jpip_write_u32(before, position, value) == (
-                        Err(crate::specs::part2_jpip_cache_error(position as u64, MalformedKind::Truncated)),
-                        before.subrange(0, position as int) + bytes@
-                            + before.subrange(end as int, before.len() as int)),
-            decreases source.len() - index,
+                failed ==> index == bytes.len() && index < 4,
+            decreases (if failed { 0int } else { source.len() - index + 1 }),
         )
     )]
-    while index < source.len() {
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            if index == bytes.len() {
-                assert(index < 4);
-                assert(bytes@ =~= crate::specs::part2_jpip_u32_bytes(value).subrange(0, index as int));
-            }
+    while !failed && index < source.len() {
+        if let Some(slot) = bytes.get_mut(index) {
+            *slot = source[index];
+            index += 1;
+        } else {
+            failed = true;
         }
-        *bytes
-            .get_mut(index)
-            .ok_or_else(
-                #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
-                    ensures result == crate::specs::part2_jpip_cache_error(position as u64, MalformedKind::Truncated),
-                ))]
-                || DecodeError::malformed(position as u64, MalformedKind::Truncated),
-            )? =
-            source[index];
-        index += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(bytes@ =~= source@.subrange(0, index as int)
+            + window.subrange(index as int, window.len() as int));
+        if failed {
+            assert(index == bytes.len() && index < 4);
+            assert(bytes@ =~= crate::specs::part2_jpip_u32_bytes(value).subrange(0, index as int));
+        } else {
+            assert(index == 4 && bytes.len() == 4);
+            assert(bytes@ =~= crate::specs::part2_jpip_u32_bytes(value));
+        }
+    }
+    if failed {
+        return Err(DecodeError::malformed(
+            position as u64,
+            MalformedKind::Truncated,
+        ));
     }
     Ok(())
 }

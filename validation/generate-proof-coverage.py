@@ -10,7 +10,7 @@ from pathlib import Path
 
 from framework import report_path, report_schema, source_binding, validate_schema, write_json
 
-EXPECTED_VERUS_COMMIT = "426d8b01e7ffb910a36c15e1f870ff985bb61eef"
+EXPECTED_VERUS_COMMIT = "f823b28ad5034dfc7cd88674241558cf543682e0"
 EXPECTED_PACKAGE = "jpeg2000-decoder"
 EXPECTED_CRATE = "jpeg2000_decoder"
 RUST_ONLY_ADAPTERS = [
@@ -140,7 +140,7 @@ def generate_coverage(result: object, root: Path) -> dict:
             "commit": verus["commit"],
             "profile": verus["profile"],
             "toolchain": verus["toolchain"],
-            "workflow_flags": ["--no-lifetime"],
+            "workflow_flags": [],
         },
         "results": {
             "verus_verified_obligations": verification["verified"],
@@ -151,9 +151,7 @@ def generate_coverage(result: object, root: Path) -> dict:
         },
         "known_proof_boundary": {
             "lifetime_analysis": (
-                "disabled by --no-lifetime for this stable-release workflow; "
-                "this report does not verify lifetimes; Rust borrow checking "
-                "is checked separately by Cargo"
+                "enabled (default Verus lifetime checking; --no-lifetime is not passed)"
             ),
             "termination": [],
         },

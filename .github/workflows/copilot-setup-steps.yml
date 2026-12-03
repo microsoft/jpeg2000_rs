@@ -24,7 +24,7 @@ jobs:
           echo "RUSTUP_TOOLCHAIN=$(rustup show active-toolchain | awk '{print $1}')" >> "$GITHUB_ENV"
           rustup component add clippy rustfmt
           rustup toolchain install 1.88.0 --profile minimal
-          rustup toolchain install 1.98.1-x86_64-unknown-linux-gnu --profile minimal
+          rustup toolchain install 1.100.0-x86_64-unknown-linux-gnu --profile minimal
       - name: Install validation prerequisites
         run: |
           sudo apt-get update
@@ -36,8 +36,8 @@ jobs:
           mkdir -p .verus-tool target/validation
           curl --fail --location --retry 3 \
             --output .verus-tool/verus.zip \
-            https://github.com/verus-lang/verus/releases/download/release/0.2026.10.04.426d8b0/verus-0.2026.10.04.426d8b0-x86-linux.zip
-          echo "624018662868563a7bec0dd07be5e4dd0c3d61124b4b55105765884bf2d4d1a0  .verus-tool/verus.zip" \
+            https://github.com/verus-lang/verus/releases/download/release/0.2026.11.29.f823b28/verus-0.2026.11.29.f823b28-x86-linux.zip
+          echo "1cb9ec46bb68674a46697f1abb50b2471eda7bd91604cc5fca616821678acb16  .verus-tool/verus.zip" \
             | sha256sum --check
           unzip -q .verus-tool/verus.zip -d .verus-tool
           echo "$GITHUB_WORKSPACE/.verus-tool/verus-x86-linux" >> "$GITHUB_PATH"

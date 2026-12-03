@@ -209,11 +209,11 @@ class SourceInventoryTests(unittest.TestCase):
             "verification_entrypoint": "cargo verus verify", "source_root": "src/lib.rs",
             "source_hashes": source_hashes, "provenance": provenance,
             "verus": {"version": "fixture", "commit": inventory.VERUS_COMMIT,
-                      "profile": "release", "toolchain": "fixture", "workflow_flags": ["--no-lifetime"]},
+                      "profile": "release", "toolchain": "fixture", "workflow_flags": []},
             "results": {"verus_verified_obligations": 1, "verus_errors": 0,
                         "verified_project_functions": 1, "documented_rust_only_adapters": 0,
                         "source_function_coverage": "not-measured"},
-            "known_proof_boundary": {"lifetime_analysis": "disabled", "termination": []},
+            "known_proof_boundary": {"lifetime_analysis": "enabled", "termination": []},
             "functions": [{"function": "jpeg2000_decoder::fixture", "disposition": "verified"}],
             "rust_only_adapters": [], "scope": "Observed fixture, not complete coverage.",
         }

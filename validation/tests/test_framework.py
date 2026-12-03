@@ -1302,8 +1302,10 @@ class FrameworkTests(WorkingFiles):
             source = framework.ROOT / relative
             original = source.read_text()
             header = framework._coverage_function_header(original, method)
-            start = original.index("vstd::prelude::ensures", header.end())
-            modified = original[:start] + original[start:].replace("vstd::prelude::ensures", "unrelated_clause", 1)
+            spec = framework._coverage_header_verus_spec(original, header)
+            self.assertIsNotNone(spec)
+            start = original.rindex("#[cfg_attr(verus_keep_ghost, verus_spec(", 0, header.start())
+            modified = original[:start] + original[start:].replace("verus_spec(", "unrelated_clause(", 1)
 
             def altered(path, *args, **kwargs):
                 return modified if path == source else read_text(path, *args, **kwargs)
@@ -1418,7 +1420,7 @@ class FrameworkTests(WorkingFiles):
         read_text = Path.read_text
         for relative, before, after in (
             ("src/packet/progression.rs", "verus_keep_ghost, verus_verify", "verus_keep_ghost, unrelated_marker"),
-            ("src/packet/progression.rs", "vstd::prelude::ensures", "unrelated_clause"),
+            ("src/packet/progression.rs", "verus_spec(result =>\n        ensures vstd::prelude::equal(\n                progression_packet_iterator_outcome(result),", "verus_spec(result =>\n        ensures true && vstd::prelude::equal(\n                progression_packet_iterator_outcome(result),"),
             ("src/packet/progression.rs",
              "progression_packet_iterator_new(grid, default_order, changes, limits)",
              "progression_packet_iterator_new(grid, ProgressionOrder::Lrcp, changes, limits)"),
@@ -2966,8 +2968,8 @@ class FrameworkTests(WorkingFiles):
             ("super::box_type_from_word_model(crate::specs::part2_box_u32(bytes))",
              "super::box_type_from_word_model(0)"),
             ("#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl BoxType", "impl BoxType"),
-            ("vstd::prelude::ensures(|result: Self| {",
-             "vstd::prelude::requires(bytes[0] == 0); vstd::prelude::ensures(|result: Self| {"),
+            ("#[cfg_attr(verus_keep_ghost, verus_spec(result =>\n        ensures vstd::prelude::equal(result, super::box_type_from_bytes_model(bytes))",
+             "#[cfg_attr(verus_keep_ghost, verus_spec(result =>\n        requires bytes[0] == 0,\n        ensures vstd::prelude::equal(result, super::box_type_from_bytes_model(bytes))"),
         ):
             self.assertIn(before, original)
             changed = original.replace(before, after, 1)
@@ -3383,10 +3385,10 @@ class FrameworkTests(WorkingFiles):
         self.assertEqual(framework.validate_normative_coverage(dict(coverage, requirements=[entry]))["status"], "passed")
         for name, clause in framework._JPIP_FRAGMENT_BODY_CLAUSES.items():
             header = framework._coverage_function_header(original, name)
-            body = framework._coverage_function_body(original, header)
-            self.assertIn(framework._coverage_body_clause(clause), framework._coverage_body_clause(body))
-            start = original.index("vstd::prelude::ensures", original.find("{", header.end()))
-            changed = original[:start] + original[start:].replace("vstd::prelude::ensures", "unrelated_clause", 1)
+            spec = framework._coverage_header_verus_spec(original, header)
+            self.assertIsNotNone(spec)
+            start = original.rindex("#[cfg_attr(verus_keep_ghost, verus_spec(", 0, header.start())
+            changed = original[:start] + original[start:].replace("verus_spec(", "unrelated_clause(", 1)
 
             def altered(path, *args, **kwargs):
                 return changed if path == source else read_text(path, *args, **kwargs)
@@ -3523,12 +3525,11 @@ class FrameworkTests(WorkingFiles):
         read_text = Path.read_text
         self.assertEqual(framework.validate_normative_coverage(dict(coverage, requirements=[entry]))["status"], "passed")
         for name, clause in framework._JPIP_MESSAGE_BODY_CLAUSES.items():
-            start = framework._coverage_function_header(original, name).start()
-            body = framework._coverage_function_body(original, framework._coverage_function_header(original, name))
-            self.assertIn(framework._coverage_body_clause(clause), framework._coverage_body_clause(body))
-            body_start = original.find("{", start)
-            ensures = original.index("vstd::prelude::ensures", body_start)
-            changed = original[:ensures] + original[ensures:].replace("vstd::prelude::ensures", "unrelated_clause", 1)
+            header = framework._coverage_function_header(original, name)
+            spec = framework._coverage_header_verus_spec(original, header)
+            self.assertIsNotNone(spec)
+            start = original.rindex("#[cfg_attr(verus_keep_ghost, verus_spec(", 0, header.start())
+            changed = original[:start] + original[start:].replace("verus_spec(", "unrelated_clause(", 1)
 
             def altered(path, *args, **kwargs):
                 return changed if path == source else read_text(path, *args, **kwargs)
@@ -10960,7 +10961,7 @@ class FrameworkTests(WorkingFiles):
             ("src/packet/precinct.rs", "PacketSubbandState::try_duplicate", "zero: true", "zero: false"),
             ("src/packet/precinct.rs", "decode_jpip_precinct_packet", "precinct.subbands = subbands", "precinct.subbands = Vec::new()"),
             ("src/jpip/automatic_phases.rs", "decode_automatic_precinct", "&prefix[start..]", "&prefix[..]"),
-            ("src/jpip/progression.rs", "DatabinCache::build_automatic_snapshot", "jpip_snapshot_copy_error(", "jpip_snapshot_packet_capacity_error("),
+            ("src/jpip/progression.rs", "DatabinCache::collect_automatic_tiles", "jpip_snapshot_copy_error(", "jpip_snapshot_packet_capacity_error("),
         )
         for relative, symbol, before, after in cases:
             source = framework.ROOT / relative
@@ -11014,12 +11015,17 @@ class FrameworkTests(WorkingFiles):
         for relative, symbol, before, after in cases:
             source = framework.ROOT / relative
             original = source.read_text()
-            body = (framework._coverage_function_body(original, framework._coverage_function_header(original, symbol))
-                    if relative.startswith("src/") else framework._coverage_spec_function_body(original, symbol))
+            if relative.startswith("src/"):
+                header = framework._coverage_function_header(original, symbol)
+                body = framework._coverage_function_body(original, header)
+                spec = framework._coverage_header_verus_spec(original, header) or ""
+                section = original[original.rindex("#[cfg_attr(verus_keep_ghost, verus_spec(", 0, header.start()):original.index(body) + len(body)] if spec else body
+            else:
+                section = framework._coverage_spec_function_body(original, symbol)
             pattern = re.escape(before).replace(r"\ ", r"\s*")
-            changed_body, count = re.subn(pattern, lambda _: after, body, count=1)
+            changed_section, count = re.subn(pattern, lambda _: after, section, count=1)
             self.assertEqual(count, 1, (symbol, before))
-            changed = original.replace(body, changed_body, 1)
+            changed = original.replace(section, changed_section, 1)
 
             def altered(path, *args, **kwargs):
                 return changed if path == source else read_text(path, *args, **kwargs)

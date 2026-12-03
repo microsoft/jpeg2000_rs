@@ -50,12 +50,11 @@ class DriverControls(unittest.TestCase):
             "VERUS_ROOT": str(root or OPTIONS.verus_root),
             "JPEG2000_NAMES_OUTPUT": str(self.output),
             "LD_LIBRARY_PATH": str(OPTIONS.sdk_lib),
-            "RUSTUP_TOOLCHAIN": "1.98.1-x86_64-unknown-linux-gnu",
+            "RUSTUP_TOOLCHAIN": "1.100.0-x86_64-unknown-linux-gnu",
         }
         env.pop("__VERUS_DRIVER_VIA_CARGO__", None)
         return subprocess.run(
-            [str(OPTIONS.driver), str(self.source), "--crate-name", "identity_control",
-             "--no-lifetime"],
+            [str(OPTIONS.driver), str(self.source), "--crate-name", "identity_control"],
             env=env, capture_output=True, text=True, timeout=120,
         )
 
@@ -65,8 +64,8 @@ class DriverControls(unittest.TestCase):
         report = json.loads(self.output.read_text())
         ordinary = subprocess.run(
             [str(OPTIONS.verus_root / "verus"), str(self.source), "--crate-name",
-             "identity_control", "--no-lifetime", "--output-json"],
-            env={**os.environ, "RUSTUP_TOOLCHAIN": "1.98.1-x86_64-unknown-linux-gnu"},
+             "identity_control", "--output-json"],
+            env={**os.environ, "RUSTUP_TOOLCHAIN": "1.100.0-x86_64-unknown-linux-gnu"},
             capture_output=True, text=True, timeout=120,
         )
         self.assertEqual(ordinary.returncode, 0, ordinary.stdout + ordinary.stderr)
@@ -122,7 +121,7 @@ class DriverControls(unittest.TestCase):
         manifest.write_text(
             '[package]\nname="identity-control"\nversion="0.0.0"\nedition="2021"\n'
             'publish=false\n[workspace]\n[lib]\npath="control.rs"\n'
-            '[dependencies]\nvstd="=0.0.0-2026-10-04-0306"\n'
+            '[dependencies]\nvstd="=0.0.0-2026-11-29-0413"\n'
             '[package.metadata.verus]\nverify=true\n'
         )
         env = {
@@ -131,7 +130,7 @@ class DriverControls(unittest.TestCase):
             "JPEG2000_NAMES_OUTPUT": str(self.output),
             "JPEG2000_NAMES_CRATE": "identity_control",
             "LD_LIBRARY_PATH": str(OPTIONS.sdk_lib),
-            "RUSTUP_TOOLCHAIN": "1.98.1-x86_64-unknown-linux-gnu",
+            "RUSTUP_TOOLCHAIN": "1.100.0-x86_64-unknown-linux-gnu",
         }
         common = [
             "verus", "verify", "--manifest-path", str(manifest),
@@ -140,7 +139,7 @@ class DriverControls(unittest.TestCase):
         captured = subprocess.run(
             [str(OPTIONS.cargo_sdk / "cargo-verus"), *common,
              "--target-dir", str(self.root / "capture-build"),
-             "--lib", "--", "--no-lifetime", "--output-json"],
+             "--lib", "--", "--output-json"],
             env=env, capture_output=True, text=True, timeout=180,
         )
         self.assertEqual(captured.returncode, 0, captured.stdout + captured.stderr)
@@ -148,7 +147,7 @@ class DriverControls(unittest.TestCase):
         ordinary = subprocess.run(
             [str(OPTIONS.verus_root / "cargo-verus"), *common,
              "--target-dir", str(self.root / "pinned-build"),
-             "--lib", "--", "--no-lifetime", "--output-json"],
+             "--lib", "--", "--output-json"],
             env=env, capture_output=True, text=True, timeout=180,
         )
         self.assertEqual(ordinary.returncode, 0, ordinary.stdout + ordinary.stderr)

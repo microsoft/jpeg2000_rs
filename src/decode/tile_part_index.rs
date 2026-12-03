@@ -255,9 +255,22 @@ pub(super) fn prepare_tile_part_index(
                         == crate::specs::part2_collected_part_count(source, selected as u16, position as nat) by {
                 entry_view_at(before_entries, selected);
                 entry_view_at(entries@, selected);
+                assert(suffix_start == position + 1);
+                assert(entries_view(before_entries)[selected].0 as nat
+                    == crate::specs::part2_index_next(source, selected as u16, suffix_start as nat));
+                assert(entries_view(before_entries)[selected].1 as nat
+                    == crate::specs::part2_collected_part_count(source, selected as u16, suffix_start as nat));
                 crate::specs::part2_index_next_bounds(source, selected as u16, (position + 1) as nat);
-                reveal_with_fuel(crate::specs::part2_index_next, 1);
-                reveal_with_fuel(crate::specs::part2_collected_part_count, 1);
+                reveal_with_fuel(crate::specs::part2_index_next, 2);
+                reveal_with_fuel(crate::specs::part2_collected_part_count, 2);
+                assert(source[position as int].tile_index as usize == tile);
+                if selected == tile as int {
+                    assert(source[position as int].tile_index == selected as u16);
+                    assert(entries@[selected] == TilePartIndexEntry { head: position, count: (before_entries[selected].count + 1) as usize });
+                } else {
+                    assert(source[position as int].tile_index != selected as u16);
+                    assert(entries@[selected] == before_entries[selected]);
+                }
             }
             assert forall|i: int| position <= i < parts.len() implies #[trigger] next@[i] as nat ==
                 if (source[i].tile_index as nat) < slots {

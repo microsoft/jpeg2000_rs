@@ -252,16 +252,8 @@ impl PacketGrid {
 }
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PacketGrid {
-    pub fn new(
-        layers: u16,
-        components: u16,
-        resolutions: u8,
-        precinct_counts: Vec<u32>,
-        limits: &ResourceLimits,
-    ) -> Result<Self, DecodeError> {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Result<Self, DecodeError>| {
-            crate::specs::part1_uniform_grid_cold_result(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures crate::specs::part1_uniform_grid_cold_result(
                 layers,
                 components,
                 resolutions,
@@ -280,8 +272,15 @@ impl PacketGrid {
                     precinct_counts.view(),
                     limits,
                 ),
-            ))
-        });
+            )),
+    ))]
+    pub fn new(
+        layers: u16,
+        components: u16,
+        resolutions: u8,
+        precinct_counts: Vec<u32>,
+        limits: &ResourceLimits,
+    ) -> Result<Self, DecodeError> {
         #[cfg(verus_keep_ghost)]
         proof! {crate::specs::part2_uniform_grid_normal(layers,components,resolutions,precinct_counts@,limits);}
         let filled = crate::allocation::filled_values(resolutions, usize::from(components));
@@ -308,16 +307,8 @@ impl PacketGrid {
         result
     }
 
-    pub(crate) fn new_with_component_resolutions(
-        layers: u16,
-        components: u16,
-        component_resolutions: Vec<u8>,
-        precinct_counts: Vec<u32>,
-        limits: &ResourceLimits,
-    ) -> Result<Self, DecodeError> {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Result<Self, DecodeError>| {
-            crate::specs::part2_grid_result(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures crate::specs::part2_grid_result(
                 layers,
                 components,
                 component_resolutions.view(),
@@ -338,8 +329,15 @@ impl PacketGrid {
                     None,
                     limits,
                 ),
-            ))
-        });
+            )),
+    ))]
+    pub(crate) fn new_with_component_resolutions(
+        layers: u16,
+        components: u16,
+        component_resolutions: Vec<u8>,
+        precinct_counts: Vec<u32>,
+        limits: &ResourceLimits,
+    ) -> Result<Self, DecodeError> {
         packet_grid_new_with_component_resolutions(
             layers,
             components,
@@ -876,15 +874,8 @@ pub(crate) fn progression_packet_iterator_new<'a>(
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> ProgressionPacketIterator<'a> {
-    pub fn new(
-        grid: &'a PacketGrid,
-        default_order: ProgressionOrder,
-        changes: &'a ProgressionChanges,
-        limits: &ResourceLimits,
-    ) -> Result<Self, DecodeError> {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Result<Self, DecodeError>| {
-            vstd::prelude::equal(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
                 progression_packet_iterator_outcome(result),
                 crate::specs::part1_progression_iterator_initial(
                     packet_grid_view(grid),
@@ -892,8 +883,14 @@ impl<'a> ProgressionPacketIterator<'a> {
                     crate::codestream::progression_changes_view(changes),
                     crate::limits::resource_work_limit(limits),
                 ),
-            )
-        });
+            ),
+    ))]
+    pub fn new(
+        grid: &'a PacketGrid,
+        default_order: ProgressionOrder,
+        changes: &'a ProgressionChanges,
+        limits: &ResourceLimits,
+    ) -> Result<Self, DecodeError> {
         progression_packet_iterator_new(grid, default_order, changes, limits)
     }
 }

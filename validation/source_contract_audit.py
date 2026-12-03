@@ -14,7 +14,7 @@ from framework import validate_schema, write_json
 
 
 VALIDATION = Path(__file__).resolve().parent
-VERUS_COMMIT = "426d8b01e7ffb910a36c15e1f870ff985bb61eef"
+VERUS_COMMIT = "f823b28ad5034dfc7cd88674241558cf543682e0"
 
 
 def _digest(value: dict[str, Any]) -> str:

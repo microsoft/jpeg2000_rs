@@ -26,14 +26,13 @@ mod progressive_result_tests;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl JpipDatabinRange {
-    pub fn new(databin: DatabinId, offset: u64, length: u64) -> Result<Self, DecodeError> {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Result<Self, DecodeError>| {
-            vstd::prelude::equal(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
                 jpip_range_outcome(result),
                 crate::specs::part2_jpip_range_new(databin_id_view(databin), offset, length),
-            )
-        });
+            ),
+    ))]
+    pub fn new(databin: DatabinId, offset: u64, length: u64) -> Result<Self, DecodeError> {
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_range_view); }
         if length == 0 {
@@ -55,31 +54,28 @@ impl JpipDatabinRange {
         })
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(databin_id_view(result), jpip_range_view(*self).0),
+    ))]
     pub const fn databin(&self) -> DatabinId {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: DatabinId| {
-            vstd::prelude::equal(databin_id_view(result), jpip_range_view(*self).0)
-        });
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_range_view); }
         self.databin
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(result, jpip_range_view(*self).1),
+    ))]
     pub const fn offset(&self) -> u64 {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: u64| {
-            vstd::prelude::equal(result, jpip_range_view(*self).1)
-        });
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_range_view); }
         self.offset
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(result, jpip_range_view(*self).2),
+    ))]
     pub const fn length(&self) -> u64 {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: u64| {
-            vstd::prelude::equal(result, jpip_range_view(*self).2)
-        });
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_range_view); }
         self.length

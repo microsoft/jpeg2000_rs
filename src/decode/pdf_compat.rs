@@ -224,7 +224,7 @@ pub(super) fn prepare_pdf_input<'a>(
     };
     #[cfg(verus_keep_ghost)]
     proof_decl! {
-        let ghost file_value = match file { None => None, Some(value) => Some(jp2::raw_jp2_file_view(&value)) };
+        let ghost file_value = match &file { None => None, Some(value) => Some(jp2::raw_jp2_file_view(value)) };
     }
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -1296,7 +1296,7 @@ pub fn inspect_pdf_compatible(
         other => {
             #[cfg(verus_keep_ghost)]
             proof! {
-                if let Ok(info) = other { codestream::complete_codestream_info_known_fields(&info); }
+                if let Ok(info) = &other { codestream::complete_codestream_info_known_fields(info); }
                 crate::specs::part2_count_passthrough(input@, crate::options::decode_options_limits(options),
                     base, finish, codestream::complete_codestream_info_outcome(other));
             }

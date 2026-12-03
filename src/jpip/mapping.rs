@@ -196,14 +196,13 @@ impl JpipPrecinctMap {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl JpipPacketSelection {
-    pub const fn all_components() -> Self {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Self| {
-            vstd::prelude::equal(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
                 super::jpip_packet_selection_view(&result),
                 Seq::<u16>::empty(),
-            )
-        });
+            ),
+    ))]
+    pub const fn all_components() -> Self {
         #[cfg(verus_keep_ghost)]
         proof! { reveal(super::jpip_packet_selection_view); }
         Self {

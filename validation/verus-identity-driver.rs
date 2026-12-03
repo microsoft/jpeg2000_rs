@@ -11,7 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let verus_root = rust_verify::driver::find_verusroot().ok_or("missing pinned Verus root")?;
     let version: serde_json::Value =
         serde_json::from_slice(&std::fs::read(verus_root.path.join("version.json"))?)?;
-    if version["verus"]["commit"] != "426d8b01e7ffb910a36c15e1f870ff985bb61eef" {
+    if version["verus"]["commit"] != "f823b28ad5034dfc7cd88674241558cf543682e0" {
         return Err("unqualified Verus compiler commit".into());
     }
     let target_crate = match std::env::var("JPEG2000_NAMES_CRATE") {

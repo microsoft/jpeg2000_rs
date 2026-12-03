@@ -1146,7 +1146,7 @@ impl CompactPlane {
             forall|i:int|0<=i<final(self).entries.len() && old(state).significant_before@[i]
                 ==> final(self).entries@[i] & 0x1ff_ffff_ffffu64==old(self).entries@[i] & 0x1ff_ffff_ffffu64,
     ))]
-    #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+    #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verifier::rlimit(25))]
     #[inline(always)]
     fn sig_cell(
         &mut self,

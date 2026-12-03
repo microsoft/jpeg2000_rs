@@ -60,10 +60,6 @@ pub(super) fn decode_automatic_precinct(
     proof! {
         assert((execution as nat) < before_plan.precincts.len());
         assert(crate::packet::packet_precinct_view(precinct_decoder) == before_plan.precincts[execution as int]);
-        assert(precincts@ =~= before_precincts.update(execution as int, *final(precinct_decoder)));
-        assert(crate::decode::planning_precincts_view(precincts@)
-            =~= before_plan.precincts.update(execution as int,
-                crate::packet::packet_precinct_view(final(precinct_decoder))));
     }
     let result = crate::packet::decode_jpip_precinct_packet(
         template,
@@ -75,8 +71,12 @@ pub(super) fn decode_automatic_precinct(
     );
     #[cfg(verus_keep_ghost)]
     proof! {
+        assert(precincts@ =~= before_precincts.update(execution as int, precincts@[execution as int]));
+        assert(crate::decode::planning_precincts_view(precincts@)
+            =~= before_plan.precincts.update(execution as int,
+                crate::packet::packet_precinct_view(&precincts@[execution as int])));
         crate::specs::part2_jpip_phase_copy_observed(before_plan,execution,crate::codestream::tile_part_owned_view(template),prefix@,start,sequence,layer,limits,
-            (result,crate::packet::packet_precinct_view(precinct_decoder)));
+            (result,crate::packet::packet_precinct_view(&precincts@[execution as int])));
     }
     result
 }
@@ -284,14 +284,18 @@ pub(super) fn build_automatic_order(
             assert((execution as nat) < before_ordinals.len());
             assert((coordinate.layer as nat) < before_ordinals[execution as int].len());
             assert(*layer_slot == before_ordinals[execution as int][coordinate.layer as int]);
+        }
+        let write_result = write_automatic_ordinal(layer_slot, sequence);
+        #[cfg(verus_keep_ghost)]
+        proof! {
             assert(ordinals@ =~= before_native.update(execution as int, ordinals@[execution as int]));
             assert(ordinals@[execution as int]@ =~= before_native[execution as int]@.update(
-                coordinate.layer as int, *final(layer_slot)));
+                coordinate.layer as int, ordinals@[execution as int]@[coordinate.layer as int]));
             assert(ordinals@.map_values(|row: Vec<Option<u16>>| row@)
                 =~= before_ordinals.update(execution as int, before_ordinals[execution as int].update(
-                    coordinate.layer as int, *final(layer_slot))));
+                    coordinate.layer as int, ordinals@[execution as int]@[coordinate.layer as int])));
         }
-        match write_automatic_ordinal(layer_slot, sequence) {
+        match write_result {
             Ok(()) => {}
             Err(error) => {
                 #[cfg(verus_keep_ghost)]
