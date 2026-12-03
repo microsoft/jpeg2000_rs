@@ -49,7 +49,8 @@ class ProofCoverageTests(unittest.TestCase):
         })
         self.assertNotIn("incomplete_production_functions", report["results"])
         self.assertEqual(report["rust_only_adapters"], proof_coverage.RUST_ONLY_ADAPTERS)
-        self.assertIn("does not verify lifetimes", report["known_proof_boundary"]["lifetime_analysis"])
+        self.assertIn("enabled", report["known_proof_boundary"]["lifetime_analysis"])
+        self.assertEqual(report["verus"]["workflow_flags"], [])
         self.assertIn("No exhaustive", report["scope"])
         framework.validate_schema(VALIDATION / "proof-coverage.schema.json", report)
         self.assertEqual(report["verification_entrypoint"], "cargo verus verify")
@@ -191,7 +192,7 @@ class ProofCoverageTests(unittest.TestCase):
         self.assertEqual(package["features"]["verus"], ["dep:vstd"])
         dependency = next(d for d in package["dependencies"] if d["name"] == "vstd")
         self.assertTrue(dependency["optional"])
-        self.assertEqual(dependency["req"], "=0.0.0-2026-10-04-0306")
+        self.assertEqual(dependency["req"], "=0.0.0-2026-11-29-0413")
         tree = subprocess.run(
             ["cargo", "tree", "--locked", "--edges", "normal", "--prefix", "none"],
             cwd=framework.ROOT, capture_output=True, text=True, check=True,

@@ -972,10 +972,15 @@ proof fn private_legacy_cell_plane_len(
     ensures
         part1_legacy_cell(f, x, y, ori, causal, kind).1.plane.coefficients.len() == f.plane.coefficients.len(),
 {
-    reveal(part1_legacy_sig_cell);
-    reveal(part1_legacy_mag_cell);
-    reveal(part1_legacy_cleanup_cell);
-    reveal(part1_legacy_sign_mark);
+    if kind == 0 {
+        reveal(part1_legacy_sig_cell);
+        reveal(part1_legacy_sign_mark);
+    } else if kind == 1 {
+        reveal(part1_legacy_mag_cell);
+    } else {
+        reveal(part1_legacy_cleanup_cell);
+        reveal(part1_legacy_sign_mark);
+    }
 }
 
 #[verifier::spinoff_prover]

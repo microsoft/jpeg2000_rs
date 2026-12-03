@@ -22,11 +22,10 @@ mod result_tests;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl DatabinClass {
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(result, crate::specs::part2_jpip_class(identifier)),
+    ))]
     const fn from_identifier(identifier: u64) -> Option<Self> {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Option<Self>| {
-            vstd::prelude::equal(result, crate::specs::part2_jpip_class(identifier))
-        });
         if !crate::refinement::jpip_standard_class_assigned(identifier) {
             return None;
         }
@@ -40,29 +39,27 @@ impl DatabinClass {
         }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(result, crate::specs::part2_jpip_auxiliary(identifier)),
+    ))]
     pub const fn has_auxiliary(identifier: u64) -> bool {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: bool| {
-            vstd::prelude::equal(result, crate::specs::part2_jpip_auxiliary(identifier))
-        });
         crate::refinement::jpip_auxiliary_present(identifier)
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl DatabinId {
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
+                databin_id_outcome(result),
+                crate::specs::part2_jpip_wire_databin(class_identifier, codestream, in_class),
+            ),
+    ))]
     pub(super) fn from_wire(
         class_identifier: u64,
         codestream: u64,
         in_class: u64,
     ) -> Result<Self, DecodeError> {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Result<Self, DecodeError>| {
-            vstd::prelude::equal(
-                databin_id_outcome(result),
-                crate::specs::part2_jpip_wire_databin(class_identifier, codestream, in_class),
-            )
-        });
         #[cfg(verus_keep_ghost)]
         proof! { reveal(databin_id_view); }
         if matches!(class_identifier, 3 | 7) {
@@ -77,14 +74,13 @@ impl DatabinId {
         }
     }
 
-    pub fn new(class_identifier: u64, codestream: u64, in_class: u64) -> Result<Self, DecodeError> {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Result<Self, DecodeError>| {
-            vstd::prelude::equal(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
                 databin_id_outcome(result),
                 crate::specs::part2_jpip_databin(class_identifier, codestream, in_class),
-            )
-        });
+            ),
+    ))]
+    pub fn new(class_identifier: u64, codestream: u64, in_class: u64) -> Result<Self, DecodeError> {
         #[cfg(verus_keep_ghost)]
         proof! { reveal(databin_id_view); }
         let class = DatabinClass::from_identifier(class_identifier)
@@ -102,54 +98,49 @@ impl DatabinId {
         })
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(result, databin_id_view(*self).0),
+    ))]
     pub const fn class_identifier(&self) -> u64 {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: u64| {
-            vstd::prelude::equal(result, databin_id_view(*self).0)
-        });
         #[cfg(verus_keep_ghost)]
         proof! { reveal(databin_id_view); }
         self.class_identifier
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(result, databin_id_view(*self).1),
+    ))]
     pub const fn class(&self) -> DatabinClass {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: DatabinClass| {
-            vstd::prelude::equal(result, databin_id_view(*self).1)
-        });
         #[cfg(verus_keep_ghost)]
         proof! { reveal(databin_id_view); }
         self.class
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(result, databin_id_view(*self).2),
+    ))]
     pub const fn codestream(&self) -> u64 {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: u64| {
-            vstd::prelude::equal(result, databin_id_view(*self).2)
-        });
         #[cfg(verus_keep_ghost)]
         proof! { reveal(databin_id_view); }
         self.codestream
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(result, databin_id_view(*self).3),
+    ))]
     pub const fn in_class(&self) -> u64 {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: u64| {
-            vstd::prelude::equal(result, databin_id_view(*self).3)
-        });
         #[cfg(verus_keep_ghost)]
         proof! { reveal(databin_id_view); }
         self.in_class
     }
 
-    pub(super) const fn same_as(&self, other: Self) -> bool {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: bool| {
-            vstd::prelude::equal(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
                 result,
                 crate::specs::part2_jpip_identity(databin_id_view(*self), databin_id_view(other)),
-            )
-        });
+            ),
+    ))]
+    pub(super) const fn same_as(&self, other: Self) -> bool {
         #[cfg(verus_keep_ghost)]
         proof! { reveal(databin_id_view); }
         crate::refinement::jpip_databin_identity(
@@ -165,9 +156,10 @@ impl DatabinId {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl JpipHeaderContext {
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures jpip_context_view(result) == (None, None),
+    ))]
     pub const fn new() -> Self {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Self| jpip_context_view(result) == (None, None));
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_context_view); }
         Self {
@@ -176,17 +168,19 @@ impl JpipHeaderContext {
         }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result == jpip_context_view(*self).0,
+    ))]
     pub const fn previous_class(&self) -> Option<u64> {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Option<u64>| result == jpip_context_view(*self).0);
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_context_view); }
         self.previous_class
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures result == jpip_context_view(*self).1,
+    ))]
     pub const fn previous_codestream(&self) -> Option<u64> {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Option<u64>| result == jpip_context_view(*self).1);
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_context_view); }
         self.previous_codestream
@@ -294,12 +288,11 @@ impl<'a> JpipMessage<'a> {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl JpipMessageParser {
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(jpip_parser_context(&result), (None, None))
+                && vstd::prelude::equal(*jpip_parser_limits(&result), limits),
+    ))]
     pub const fn new(limits: ResourceLimits) -> Self {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Self| {
-            vstd::prelude::equal(jpip_parser_context(&result), (None, None))
-                && vstd::prelude::equal(*jpip_parser_limits(&result), limits)
-        });
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_parser_context); reveal(jpip_parser_limits); reveal(jpip_context_view); }
         Self {

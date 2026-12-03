@@ -548,11 +548,11 @@ pub(super) fn decode_layout_selected(
             crate::options::decode_selection_view(requested), events);
         let next = |selection: crate::specs::Part2ValidatedSelection, rest|
             crate::specs::part2_layout_after_selection_run(source, selection, limits, rest);
-        match selected {
-            Err(error) => crate::specs::part2_decode_prefix_error(root, child, next, prefix, error),
+        match &selected {
+            Err(error) => crate::specs::part2_decode_prefix_error(root, child, next, prefix, *error),
             Ok(selection) => {
                 prefix = crate::specs::part2_decode_prefix_advance(root, child, next, prefix,
-                    validated_selection_view(selection));
+                    validated_selection_view(*selection));
             },
         }
     }

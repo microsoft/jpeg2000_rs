@@ -29,15 +29,8 @@ mod transcode_result_tests;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl JpipPrecinctPacket {
-    pub fn new(
-        databin: DatabinId,
-        layer: u16,
-        offset: u64,
-        length: u64,
-    ) -> Result<Self, DecodeError> {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Result<Self, DecodeError>| {
-            vstd::prelude::equal(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
                 jpip_packet_outcome(result),
                 crate::specs::part2_jpip_packet_new(
                     databin_id_view(databin),
@@ -45,8 +38,14 @@ impl JpipPrecinctPacket {
                     offset,
                     length,
                 ),
-            )
-        });
+            ),
+    ))]
+    pub fn new(
+        databin: DatabinId,
+        layer: u16,
+        offset: u64,
+        length: u64,
+    ) -> Result<Self, DecodeError> {
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_packet_view); }
         if !matches!(databin.class(), DatabinClass::Precinct) {
@@ -61,21 +60,19 @@ impl JpipPrecinctPacket {
         })
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(jpip_range_view(result), jpip_packet_view(*self).0),
+    ))]
     pub const fn range(&self) -> JpipDatabinRange {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: JpipDatabinRange| {
-            vstd::prelude::equal(jpip_range_view(result), jpip_packet_view(*self).0)
-        });
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_packet_view); }
         self.range
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(result, jpip_packet_view(*self).1),
+    ))]
     pub const fn layer(&self) -> u16 {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: u16| {
-            vstd::prelude::equal(result, jpip_packet_view(*self).1)
-        });
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_packet_view); }
         self.layer
@@ -84,16 +81,8 @@ impl JpipPrecinctPacket {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl JpipPrecinctCodestreamPlan {
-    pub fn new(
-        main_header: DatabinId,
-        tile_header: DatabinId,
-        packets: Vec<JpipPrecinctPacket>,
-        layers: u16,
-        limits: &ResourceLimits,
-    ) -> Result<Self, DecodeError> {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Result<Self, DecodeError>| {
-            vstd::prelude::equal(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
                 jpip_plan_outcome(result),
                 crate::specs::part2_jpip_plan_new(
                     databin_id_view(main_header),
@@ -105,8 +94,15 @@ impl JpipPrecinctCodestreamPlan {
             ) && match result {
                 Err(_) => true,
                 Ok(value) => vstd::prelude::equal(*jpip_plan_packet_owner(&value), packets),
-            }
-        });
+            },
+    ))]
+    pub fn new(
+        main_header: DatabinId,
+        tile_header: DatabinId,
+        packets: Vec<JpipPrecinctPacket>,
+        layers: u16,
+        limits: &ResourceLimits,
+    ) -> Result<Self, DecodeError> {
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_plan_view); reveal(jpip_plan_packet_owner); reveal(jpip_packet_view); reveal(jpip_range_view); }
         #[cfg(verus_keep_ghost)]
@@ -247,54 +243,49 @@ impl JpipPrecinctCodestreamPlan {
         })
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(databin_id_view(result), jpip_plan_view(self).0),
+    ))]
     pub const fn main_header(&self) -> DatabinId {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: DatabinId| {
-            vstd::prelude::equal(databin_id_view(result), jpip_plan_view(self).0)
-        });
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_plan_view); }
         self.main_header
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(databin_id_view(result), jpip_plan_view(self).1),
+    ))]
     pub const fn tile_header(&self) -> DatabinId {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: DatabinId| {
-            vstd::prelude::equal(databin_id_view(result), jpip_plan_view(self).1)
-        });
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_plan_view); }
         self.tile_header
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(jpip_packets_view(result), jpip_plan_view(self).2),
+    ))]
     pub fn packets(&self) -> &[JpipPrecinctPacket] {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: &[JpipPrecinctPacket]| {
-            vstd::prelude::equal(jpip_packets_view(result), jpip_plan_view(self).2)
-        });
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_plan_view); }
         &self.packets
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(result, jpip_plan_layer_count(self)),
+    ))]
     pub fn layers(&self) -> u16 {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: u16| {
-            vstd::prelude::equal(result, jpip_plan_layer_count(self))
-        });
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_plan_view); }
         self.layer_ends.len() as u16
     }
 
-    fn packet_end_for_layers(&self, layers: u16) -> Result<usize, DecodeError> {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Result<usize, DecodeError>| {
-            vstd::prelude::equal(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
                 result,
                 crate::specs::part2_jpip_plan_packet_end(jpip_plan_view(self), layers),
-            )
-        });
+            ),
+    ))]
+    fn packet_end_for_layers(&self, layers: u16) -> Result<usize, DecodeError> {
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_plan_view); }
         if layers == 0 || layers > self.layers() {

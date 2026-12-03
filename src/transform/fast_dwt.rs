@@ -428,6 +428,7 @@ fn lift_5_3_predict_slice(t: &mut [i32], s0: &[i32], s1: &[i32]) {
                 && -350_000_000i32 <= final(target)[i] <= 350_000_000i32
         },
 ))]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verifier::rlimit(25))]
 #[inline]
 fn lift_5_3_predict_1d(target: &mut [i32], src: &[i32], low_first: bool) {
     let tn = target.len();
@@ -446,6 +447,21 @@ fn lift_5_3_predict_1d(target: &mut [i32], src: &[i32], low_first: bool) {
                 crate::specs::fast_dwt_5_3_predict_bound(sl, sl);
             }
             target[tn - 1] += (sl + sl) >> 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 <= i < target.len() implies {
+                let left = src[i];
+                let right = if i + 1 < src.len() { src[i + 1] } else { src[src.len() - 1] };
+                #[trigger] target[i] == (old(target)[i] as int + ((((left as int) + (right as int)) as i32) >> 1i32) as int) as i32
+                    && -350_000_000i32 <= target[i] <= 350_000_000i32
+            } by {
+                if i < mid_end {
+                    assert(target[i] == (old(target)[i] as int + ((((src[i] as int) + (src[i + 1] as int)) as i32) >> 1i32) as int) as i32);
+                } else {
+                    assert(tn == sn && i == tn - 1);
+                }
+            }
         }
     } else {
         let s0 = src[0];
@@ -467,6 +483,23 @@ fn lift_5_3_predict_1d(target: &mut [i32], src: &[i32], low_first: bool) {
                 crate::specs::fast_dwt_5_3_predict_bound(sl, sl);
             }
             target[tn - 1] += (sl + sl) >> 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 <= i < target.len() implies {
+                let left = if i > 0 { src[i - 1] } else { src[0] };
+                let right = if i < src.len() { src[i] } else { src[src.len() - 1] };
+                #[trigger] target[i] == (old(target)[i] as int + ((((left as int) + (right as int)) as i32) >> 1i32) as int) as i32
+                    && -350_000_000i32 <= target[i] <= 350_000_000i32
+            } by {
+                if i == 0 {
+                } else if i < mid_end {
+                    let k = i - 1;
+                    assert(target[i] == (old(target)[i] as int + ((((src[k] as int) + (src[k + 1] as int)) as i32) >> 1i32) as int) as i32);
+                } else {
+                    assert(tn > sn && i == tn - 1);
+                }
+            }
         }
     }
 }
@@ -538,6 +571,7 @@ fn lift_5_3_predict_from_zero_slice(t: &mut [i32], s0: &[i32], s1: &[i32]) {
                 && -350_000_000i32 <= final(target)[i] <= 350_000_000i32
         },
 ))]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verifier::rlimit(25))]
 #[inline]
 fn lift_5_3_predict_1d_from_zero(target: &mut [i32], src: &[i32], low_first: bool) {
     let tn = target.len();
@@ -1811,6 +1845,7 @@ fn strip16_slice_5_3_predict_from_zero(
                 == ((((src[rl][c] as int) + (src[rr][c] as int)) as i32) >> 1i32)
         },
 ))]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verifier::rlimit(25))]
 #[inline]
 fn strip16_lift_5_3_predict_from_zero(
     target: &mut [[i32; STRIP_WIDTH]],
@@ -1829,6 +1864,21 @@ fn strip16_lift_5_3_predict_from_zero(
         if tn == sn {
             strip16_row_5_3_predict_from_zero(&mut target[tn - 1], &src[sn - 1], &src[sn - 1]);
         }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|r: int, c: int| 0 <= r < target.len() && 0 <= c < STRIP_WIDTH implies {
+                let rl = r;
+                let rr = if r + 1 < src.len() { r + 1 } else { src.len() - 1 };
+                #[trigger] target[r][c]
+                    == ((((src[rl][c] as int) + (src[rr][c] as int)) as i32) >> 1i32)
+            } by {
+                if r < mid_end {
+                    assert(target[r][c] == ((((src[r][c] as int) + (src[r + 1][c] as int)) as i32) >> 1i32));
+                } else {
+                    assert(tn == sn && r == tn - 1);
+                }
+            }
+        }
     } else {
         strip16_row_5_3_predict_from_zero(&mut target[0], &src[0], &src[0]);
         let mid_end = if tn < sn { tn } else { sn };
@@ -1839,6 +1889,23 @@ fn strip16_lift_5_3_predict_from_zero(
         );
         if tn > sn {
             strip16_row_5_3_predict_from_zero(&mut target[tn - 1], &src[sn - 1], &src[sn - 1]);
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|r: int, c: int| 0 <= r < target.len() && 0 <= c < STRIP_WIDTH implies {
+                let rl = if r > 0 { r - 1 } else { 0 };
+                let rr = if r < src.len() { r } else { src.len() - 1 };
+                #[trigger] target[r][c]
+                    == ((((src[rl][c] as int) + (src[rr][c] as int)) as i32) >> 1i32)
+            } by {
+                if r == 0 {
+                } else if r < mid_end {
+                    let k = r - 1;
+                    assert(target[r][c] == ((((src[k][c] as int) + (src[k + 1][c] as int)) as i32) >> 1i32));
+                } else {
+                    assert(tn > sn && r == tn - 1);
+                }
+            }
         }
     }
 }
@@ -6022,7 +6089,7 @@ proof fn inverse_level_all_zero_proof(
 }
 
 #[verifier::spinoff_prover]
-#[verifier::rlimit(25)]
+#[verifier::rlimit(40)]
 proof fn inverse_level_after_h_half_proof(
     orig: Seq<i32>,
     after_h: Seq<i32>,

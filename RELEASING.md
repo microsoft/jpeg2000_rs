@@ -57,7 +57,7 @@ No OIDC credentials are requested or registry uploads performed. Review the
 source commit, CI producer identities and archive SHA256 in the validation
 artifact. The action pins Python 3.13 (the release checker requires Python
 3.11+; general validation retains its older supported Python profile).
-Packaging uses Rust/Cargo **1.98.1**, matching the existing Verus
+Packaging uses Rust/Cargo **1.100.0**, matching the existing Verus
 archive producer; it does not lower the runtime MSRV or change verifier pins.
 The rebuilt archive must match the actual archive and input binding downloaded
 from the successful, exact integrated-source Verus run—not merely similar

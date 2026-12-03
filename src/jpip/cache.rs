@@ -37,6 +37,12 @@ mod view_result_tests;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl JpipFragment {
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
+                jpip_fragment_outcome(result),
+                jpip_fragment_new_input(databin, offset, &bytes, is_final, auxiliary, limits),
+            ),
+    ))]
     pub fn new(
         databin: DatabinId,
         offset: u64,
@@ -45,13 +51,6 @@ impl JpipFragment {
         auxiliary: Option<u64>,
         limits: &ResourceLimits,
     ) -> Result<Self, DecodeError> {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Result<Self, DecodeError>| {
-            vstd::prelude::equal(
-                jpip_fragment_outcome(result),
-                jpip_fragment_new_input(databin, offset, &bytes, is_final, auxiliary, limits),
-            )
-        });
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_fragment_view); }
         if bytes.is_empty() && !is_final {
@@ -85,18 +84,17 @@ impl JpipFragment {
         })
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
+                jpip_fragment_outcome(result),
+                jpip_fragment_message_input(header, body, limits),
+            ),
+    ))]
     pub fn from_message(
         header: JpipMessageHeader,
         body: &[u8],
         limits: &ResourceLimits,
     ) -> Result<Self, DecodeError> {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Result<Self, DecodeError>| {
-            vstd::prelude::equal(
-                jpip_fragment_outcome(result),
-                jpip_fragment_message_input(header, body, limits),
-            )
-        });
         #[cfg(verus_keep_ghost)]
         proof! { jpip_header_fields(header); }
         if body.len() as u64 != header.length {
@@ -437,14 +435,13 @@ impl AsRef<[u8]> for JpipByteView {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl DatabinCache {
-    pub const fn new(limits: ResourceLimits) -> Self {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Self| {
-            vstd::prelude::equal(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
                 jpip_cache_view(&result),
                 crate::specs::part2_jpip_empty_cache(limits),
-            )
-        });
+            ),
+    ))]
+    pub const fn new(limits: ResourceLimits) -> Self {
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_cache_view); }
         Self {

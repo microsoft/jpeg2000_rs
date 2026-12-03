@@ -25,6 +25,64 @@ verus! {
                     && crate::specs::part2_jpip_parse_transitions(root.raw[index], index as u16).is_ok()
     }
 
+    pub(crate) proof fn lemma_filter_index_kept_pos<T>(s: Seq<T>, pred: spec_fn(int) -> bool, index: int)
+        requires
+            0 <= index < s.len(),
+            pred(index),
+        ensures
+            0 <= s.subrange(0, index).filter_index(pred).len()
+                < s.filter_index(pred).len(),
+        decreases s.len(),
+    {
+        reveal_with_fuel(Seq::filter_index, 2);
+        if index == s.len() - 1 {
+            assert(s.subrange(0, index) =~= s.drop_last());
+        } else {
+            lemma_filter_index_kept_pos(s.drop_last(), pred, index);
+            assert(s.drop_last().subrange(0, index) =~= s.subrange(0, index));
+        }
+    }
+
+    pub(crate) closed spec fn jpip_snapshot_collection_entry_root<'a>(
+        cache: &DatabinCache, stream: u64,
+        selection: Option<&crate::DecodeSelection>, packets: &JpipPacketSelection, limits: &ResourceLimits,
+        layout: &crate::codestream::CodestreamLayout<'a>, raw: &Vec<Vec<u8>>,
+        headers: &Vec<Vec<Vec<u8>>>, main: &Vec<u8>, template: &Vec<u8>,
+        count: u64, components: u16,
+        tiles: &Vec<AutomaticTile>,
+    ) -> crate::specs::Part2JpipSnapshotTileRoot<'a> {
+        let raw_view = raw@.map_values(|header: Vec<u8>| header@);
+        choose|root: crate::specs::Part2JpipSnapshotTileRoot<'a>|
+            #[trigger] jpip_snapshot_collection_entry(
+                root, cache, stream, selection, packets, limits, layout, raw, headers, main,
+                template, count, components, raw_view, tiles)
+    }
+
+    pub(crate) proof fn jpip_snapshot_collection_entry_root_holds<'a>(
+        witness: crate::specs::Part2JpipSnapshotTileRoot<'a>,
+        cache: &DatabinCache, stream: u64,
+        selection: Option<&crate::DecodeSelection>, packets: &JpipPacketSelection, limits: &ResourceLimits,
+        layout: &crate::codestream::CodestreamLayout<'a>, raw: &Vec<Vec<u8>>,
+        headers: &Vec<Vec<Vec<u8>>>, main: &Vec<u8>, template: &Vec<u8>,
+        count: u64, components: u16,
+        tiles: &Vec<AutomaticTile>,
+    )
+        requires jpip_snapshot_collection_entry(
+            witness, cache, stream, selection, packets, limits, layout, raw, headers, main,
+            template, count, components, raw@.map_values(|header: Vec<u8>| header@), tiles),
+        ensures jpip_snapshot_collection_entry(
+            jpip_snapshot_collection_entry_root(
+                cache, stream, selection, packets, limits, layout, raw, headers, main,
+                template, count, components, tiles),
+            cache, stream, selection, packets, limits, layout, raw, headers, main,
+            template, count, components, raw@.map_values(|header: Vec<u8>| header@), tiles),
+    {
+        let raw_view = raw@.map_values(|header: Vec<u8>| header@);
+        assert(jpip_snapshot_collection_entry(
+            witness, cache, stream, selection, packets, limits, layout, raw, headers, main,
+            template, count, components, raw_view, tiles));
+    }
+
     pub(crate) open spec fn jpip_snapshot_collection_ready(
         initial: crate::specs::Part2JpipSnapshotTileRoot<'_>,
         root: crate::specs::Part2JpipSnapshotTileRoot<'_>,

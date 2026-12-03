@@ -2372,7 +2372,7 @@ fn decode_private_legacy_tile_precinct_packet<'a, 'data>(
     )
 }
 
-#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verifier::rlimit(25))]
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     requires
         private_legacy_precincts_layout_ok(old(precincts)@, old(blocks).len() as nat),

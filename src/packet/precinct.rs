@@ -74,8 +74,8 @@ pub(crate) fn decode_jpip_precinct_packet(
     let copied_subbands = try_duplicate_packet_subbands(&precinct.subbands);
     #[cfg(verus_keep_ghost)]
     proof! {
-        crate::specs::part2_rollback_snapshot_subbands(initial,match copied_subbands{
-            Err(error)=>Err(error),Ok(values)=>Ok(values@.map_values(|value:PacketSubbandState|packet_subband_view(&value)))});
+        crate::specs::part2_rollback_snapshot_subbands(initial,match &copied_subbands{
+            Err(error)=>Err(*error),Ok(values)=>Ok(values@.map_values(|value:PacketSubbandState|packet_subband_view(&value)))});
         if let Err(error)=copied_subbands{
             crate::specs::part2_jpip_packet_copy_observed(initial,crate::codestream::tile_part_owned_view(template),data@,expected_sop_sequence,layer,limits,Err(error),(Err(error),initial));
         }
@@ -161,7 +161,7 @@ fn try_duplicate_packet_subbands(
         proof! {
             let child=|events|crate::specs::part2_subband_copy_run(source[index as int],index,events);
             let next=|value:crate::specs::Part1PacketSubbandState,rest|crate::specs::part2_subbands_copy_run(source,index as nat+1,source.take(index as int).push(value),rest);
-            crate::specs::part2_subband_copy_frames(source[index as int],index,match copied{Err(error)=>Err(error),Ok(value)=>Ok(packet_subband_view(&value))});
+            crate::specs::part2_subband_copy_frames(source[index as int],index,match &copied{Err(error)=>Err(*error),Ok(value)=>Ok(packet_subband_view(value))});
             if let Err(error)=copied{
                 crate::specs::part2_decode_prefix_error(root,child,next,prefix,error);
                 crate::specs::part2_subbands_copy_join(source,root,Err(error));
@@ -477,15 +477,8 @@ fn packet_singleton_execution(
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PacketPrecinctDecoder {
-    pub fn new(
-        geometry: PacketPrecinctGeometry,
-        tier1_style: Tier1CodingStyle,
-        decoders: Vec<Tier1CodeBlockDecoder>,
-        limits: &ResourceLimits,
-    ) -> Result<Self, DecodeError> {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Result<Self, DecodeError>| {
-            crate::specs::part1_precinct_singleton_storage_result(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures crate::specs::part1_precinct_singleton_storage_result(
                 geometry,
                 tier1_style,
                 packet_decoder_states(decoders.view()),
@@ -507,8 +500,14 @@ impl PacketPrecinctDecoder {
                     )],
                     limits,
                 ),
-            ))
-        });
+            )),
+    ))]
+    pub fn new(
+        geometry: PacketPrecinctGeometry,
+        tier1_style: Tier1CodingStyle,
+        decoders: Vec<Tier1CodeBlockDecoder>,
+        limits: &ResourceLimits,
+    ) -> Result<Self, DecodeError> {
         #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost initial=packet_decoder_states(decoders@);
@@ -546,17 +545,8 @@ impl PacketPrecinctDecoder {
     }
 
     /// An empty execution list represents a precinct with no nonempty subbands.
-    pub fn new_subbands(
-        component: u16,
-        resolution: u8,
-        precinct: u32,
-        tier1_style: Tier1CodingStyle,
-        executions: Vec<PacketSubbandExecution>,
-        limits: &ResourceLimits,
-    ) -> Result<Self, DecodeError> {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Result<Self, DecodeError>| {
-            crate::specs::part1_precinct_subbands_storage_result(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures crate::specs::part1_precinct_subbands_storage_result(
                 component,
                 resolution,
                 precinct,
@@ -577,8 +567,16 @@ impl PacketPrecinctDecoder {
                     packet_executions_view(executions.view()),
                     limits,
                 ),
-            ))
-        });
+            )),
+    ))]
+    pub fn new_subbands(
+        component: u16,
+        resolution: u8,
+        precinct: u32,
+        tier1_style: Tier1CodingStyle,
+        executions: Vec<PacketSubbandExecution>,
+        limits: &ResourceLimits,
+    ) -> Result<Self, DecodeError> {
         #[cfg(verus_keep_ghost)]
         proof_decl! {let ghost original=packet_executions_view(executions@);}
         let result = packet_precinct_from_subbands(

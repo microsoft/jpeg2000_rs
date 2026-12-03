@@ -626,7 +626,7 @@ fn mallat_low_count(length: u32, low_first: bool) -> u32 {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verus_spec(result =>
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover, verifier::rlimit(30), verus_spec(result =>
     requires
         selected_subbands <= plan.subbands.len(),
     ensures

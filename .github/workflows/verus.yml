@@ -26,25 +26,25 @@ jobs:
           mkdir -p .verus-tool target/validation
           curl --fail --location --retry 3 \
             --output .verus-tool/verus.zip \
-            https://github.com/verus-lang/verus/releases/download/release/0.2026.10.04.426d8b0/verus-0.2026.10.04.426d8b0-x86-linux.zip
-          echo "624018662868563a7bec0dd07be5e4dd0c3d61124b4b55105765884bf2d4d1a0  .verus-tool/verus.zip" \
+            https://github.com/verus-lang/verus/releases/download/release/0.2026.11.29.f823b28/verus-0.2026.11.29.f823b28-x86-linux.zip
+          echo "1cb9ec46bb68674a46697f1abb50b2471eda7bd91604cc5fca616821678acb16  .verus-tool/verus.zip" \
             | sha256sum --check
           unzip -q .verus-tool/verus.zip -d .verus-tool
           echo "$GITHUB_WORKSPACE/.verus-tool/verus-x86-linux" >> "$GITHUB_PATH"
       - name: Install Verus Rust toolchain
         shell: bash
-        run: rustup toolchain install 1.98.1-x86_64-unknown-linux-gnu --profile minimal
+        run: rustup toolchain install 1.100.0-x86_64-unknown-linux-gnu --profile minimal
       - name: Check fail-closed proof collection
         env:
-          RUSTUP_TOOLCHAIN: 1.98.1-x86_64-unknown-linux-gnu
+          RUSTUP_TOOLCHAIN: 1.100.0-x86_64-unknown-linux-gnu
         run: .venv/bin/python -m unittest discover -s validation/tests -p test_proof_coverage.py -v
       - name: Reject missing verification feature or missing opt-in
         shell: bash
         env:
-          RUSTUP_TOOLCHAIN: 1.98.1-x86_64-unknown-linux-gnu
+          RUSTUP_TOOLCHAIN: 1.100.0-x86_64-unknown-linux-gnu
         run: |
           if cargo verus verify --locked --target-dir target/verus-missing-feature --lib -- \
-            --no-lifetime --output-json \
+            --output-json \
             > target/validation/missing-feature-verus-output.log \
             2> target/validation/missing-feature-verus-error.log; then
             echo "Verification without its required feature was incorrectly accepted"
@@ -54,11 +54,11 @@ jobs:
       - name: Reject module-only proof evidence
         shell: bash
         env:
-          RUSTUP_TOOLCHAIN: 1.98.1-x86_64-unknown-linux-gnu
+          RUSTUP_TOOLCHAIN: 1.100.0-x86_64-unknown-linux-gnu
         run: |
           cargo verus focus --features verus --locked \
             --fwd-verus-args-to roots --target-dir target/verus-partial --lib -- \
-            --no-lifetime --output-json --verify-module refinement \
+            --output-json --verify-module refinement \
             > target/validation/partial-verus-output.log
           if .venv/bin/python validation/generate-proof-coverage.py \
             target/validation/partial-verus-output.log \
@@ -69,14 +69,14 @@ jobs:
           fi
           grep -F "partial Verus results" target/validation/partial-rejection.log
           test ! -e target/validation/rejected-partial/proof-coverage.json
-      - name: Verify production crate through Cargo (stable release; lifetime analysis disabled)
+      - name: Verify production crate through Cargo (stable release; lifetime analysis enabled)
         shell: bash
         env:
-          RUSTUP_TOOLCHAIN: 1.98.1-x86_64-unknown-linux-gnu
+          RUSTUP_TOOLCHAIN: 1.100.0-x86_64-unknown-linux-gnu
         run: |
           cargo verus verify --features verus --locked \
             --fwd-verus-args-to roots --target-dir target/verus --lib -- \
-            --no-lifetime --output-json \
+            --output-json \
             > target/validation/cargo-verus-output.log
       - name: Audit proof coverage
         shell: bash
@@ -91,10 +91,10 @@ jobs:
         env:
           RUSTUP_HOME: ${{ runner.temp }}/jpeg2000-archive-formatter
         run: rustup toolchain install 1.93.1 --profile minimal --component rustfmt
-      - name: Verify the packaged production crate (stable release; lifetime analysis disabled)
+      - name: Verify the packaged production crate (stable release; lifetime analysis enabled)
         shell: bash
         env:
-          RUSTUP_TOOLCHAIN: 1.98.1-x86_64-unknown-linux-gnu
+          RUSTUP_TOOLCHAIN: 1.100.0-x86_64-unknown-linux-gnu
         run: |
           cargo package --locked
           PACKAGE_ROOT=$(.venv/bin/python validation/check-packaged-source.py prepare)
@@ -103,7 +103,7 @@ jobs:
           cargo verus verify --manifest-path "$PACKAGE_ROOT/Cargo.toml" \
             --features verus --locked --fwd-verus-args-to roots \
             --target-dir "$GITHUB_WORKSPACE/target/verus-package" --lib -- \
-            --no-lifetime --output-json \
+            --output-json \
             > target/validation/packaged-cargo-verus-output.log
           .venv/bin/python validation/generate-proof-coverage.py \
             target/validation/packaged-cargo-verus-output.log \

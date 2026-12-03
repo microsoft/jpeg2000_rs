@@ -1880,9 +1880,9 @@ and no termination bypasses or trusted proof escapes. A Cargo exit code, a
 dependency proof or cached build output is insufficient; module-only `focus`
 results are deliberately rejected. Raw Cargo output and normalized result
 are separately hashed. It does not compare against
-committed progress output or infer coverage for absent functions. CI retains
-the stable release's `--no-lifetime` boundary explicitly; lifetime verification
-is not claimed.
+committed progress output or infer coverage for absent functions. CI runs
+the pinned stable verifier with default lifetime analysis enabled
+(`workflow_flags: []`; `--no-lifetime` is not passed).
 
 The Cargo package is `jpeg2000-decoder`; its Rust namespace is
 `jpeg2000_decoder`. Existing corpus/profile/generator and oracle subject IDs

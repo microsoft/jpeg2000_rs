@@ -230,10 +230,11 @@ impl Tier1CodeBlockDecoder {
             let ghost ordinary=crate::specs::ht_coefficient_symbols(before,coded,pass_count,maximum_u,skipped_bitplanes,work);
             let ghost cleared=crate::specs::ht_clear_refinement_state(before);
             let ghost mut committed=ordinary;
-            proof! {
-                reveal(tier1_decoder_state);
-                crate::specs::part2_ht_coeff_normal(before,coded,pass_count,maximum_u,skipped_bitplanes,work);
-            }
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            reveal(tier1_decoder_state);
+            crate::specs::part2_ht_coeff_normal(before,coded,pass_count,maximum_u,skipped_bitplanes,work);
         }
         let prepared_result = prepare_ht_cleanup_symbols(
             &self.plane,
@@ -382,8 +383,9 @@ impl Tier1CodeBlockDecoder {
         #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost sets=crate::specs::Tier1DecoderState {ht_sets_seen:(planes.ht_sets_seen+1) as u16,..planes};
-            proof! { assert(tier1_decoder_state(self)==sets); }
         }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(tier1_decoder_state(self)==sets); }
         self.next_pass = self
             .next_pass
             .checked_add(pass_count)
@@ -391,8 +393,9 @@ impl Tier1CodeBlockDecoder {
         #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost passes=crate::specs::Tier1DecoderState {next_pass:(sets.next_pass+pass_count) as u32,..sets};
-            proof! { assert(tier1_decoder_state(self)==passes); }
         }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(tier1_decoder_state(self)==passes); }
         self.decoded_segments = self
             .decoded_segments
             .checked_add(if has_refinement { 2 } else { 1 })

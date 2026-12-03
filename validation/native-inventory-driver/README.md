@@ -81,7 +81,7 @@ their trust boundary are unchanged. This optional SDK client is not a
 replacement release/proof attestor.
 
 The client requires the complete libraries from the exact Verus
-`426d8b01e7ffb910a36c15e1f870ff985bb61eef` build and its Rust 1.98.1 SDK.
+`f823b28ad5034dfc7cd88674241558cf543682e0` build and its Rust 1.100.0 SDK.
 Some binary-only distributions do not contain these development libraries.
 Choose the matching `serde_json` rlib from that same build explicitly; do not
 substitute libraries from another compiler build when multiple files exist.
@@ -89,9 +89,9 @@ substitute libraries from another compiler build when multiple files exist.
 ```sh
 export VERUS_ROOT=/path/to/pinned/full-verus-build
 export VERUS_SERDE_JSON_RLIB=/path/to/pinned/full-verus-build/deps/libserde_json-HASH.rlib
-SDK="$(rustc +1.98.1 --print sysroot)"
+SDK="$(rustc +1.100.0 --print sysroot)"
 mkdir -p target/verus-identities
-RUSTC_BOOTSTRAP=1 rustc +1.98.1 validation/verus-identity-driver.rs \
+RUSTC_BOOTSTRAP=1 rustc +1.100.0 validation/verus-identity-driver.rs \
   --edition=2021 -L "dependency=$VERUS_ROOT/deps" \
   --extern "rust_verify=$VERUS_ROOT/librust_verify.rlib" \
   --extern "vir=$VERUS_ROOT/libvir.rlib" \
@@ -119,8 +119,8 @@ status, just as for the native producer:
 ```sh
 LD_LIBRARY_PATH="$SDK/lib" \
 JPEG2000_NAMES_OUTPUT="$PWD/target/verus-identities/new-run.json" \
-RUSTUP_TOOLCHAIN=1.98.1-x86_64-unknown-linux-gnu \
-target/verus-identities/driver input.rs --crate-name control --no-lifetime
+RUSTUP_TOOLCHAIN=1.100.0-x86_64-unknown-linux-gnu \
+target/verus-identities/driver input.rs --crate-name control
 ```
 
 For Cargo captures, the unchanged pinned `cargo-verus` executable selects its
@@ -134,10 +134,10 @@ only the explicitly selected crate:
 PATH="$PWD/target/verus-identities/sdk:$PATH" \
 LD_LIBRARY_PATH="$SDK/lib" JPEG2000_NAMES_CRATE=jpeg2000_decoder \
 JPEG2000_NAMES_OUTPUT="$PWD/target/verus-identities/cargo-new-run.json" \
-RUSTUP_TOOLCHAIN=1.98.1-x86_64-unknown-linux-gnu \
+RUSTUP_TOOLCHAIN=1.100.0-x86_64-unknown-linux-gnu \
 cargo verus verify --features verus --locked --fwd-verus-args-to roots \
   --target-dir target/verus-identities/cargo-new-build --lib -- \
-  --no-lifetime --output-json
+  --output-json
 ```
 
 Direct and Cargo invocations are different profiles: dependencies, imports and

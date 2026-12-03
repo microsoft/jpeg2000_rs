@@ -314,14 +314,14 @@ def verify_registry_consumer(root, version, checksum):
                            CARGO_NET_OFFLINE="false",
                            CARGO_REGISTRIES_CRATES_IO_INDEX="sparse+https://index.crates.io/")
         for arguments in (["generate-lockfile"], ["fetch", "--locked"]):
-            subprocess.run(["cargo", "+1.98.1", *arguments], cwd=consumer, env=environment, check=True)
+            subprocess.run(["cargo", "+1.100.0", *arguments], cwd=consumer, env=environment, check=True)
         locked = tomllib.loads((consumer / "Cargo.lock").read_text())
         decoder = [entry for entry in locked["package"] if entry["name"] == PACKAGE]
         if (len(decoder) != 1 or decoder[0]["version"] != version
                 or decoder[0]["checksum"] != checksum
                 or decoder[0]["source"] != "registry+https://github.com/rust-lang/crates.io-index"):
             raise ValueError("fresh consumer did not resolve the exact published registry archive")
-        subprocess.run(["cargo", "+1.98.1", "run", "--offline", "--locked"],
+        subprocess.run(["cargo", "+1.100.0", "run", "--offline", "--locked"],
                        cwd=consumer, env=environment, check=True)
 
 

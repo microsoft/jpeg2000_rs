@@ -92,14 +92,13 @@ impl JpipProgressiveUpdate {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl JpipProgressiveDecoder {
-    pub const fn new(plan: JpipPrecinctCodestreamPlan) -> Self {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Self| {
-            vstd::prelude::equal(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
                 jpip_progressive_decoder_view(&result),
                 (jpip_plan_view(&plan), 0_u16),
-            ) && vstd::prelude::equal(*jpip_progressive_plan_owner(&result), plan)
-        });
+            ) && vstd::prelude::equal(*jpip_progressive_plan_owner(&result), plan),
+    ))]
+    pub const fn new(plan: JpipPrecinctCodestreamPlan) -> Self {
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_progressive_decoder_view); reveal(jpip_progressive_plan_owner); }
         Self {
@@ -108,24 +107,22 @@ impl JpipProgressiveDecoder {
         }
     }
 
-    pub const fn plan(&self) -> &JpipPrecinctCodestreamPlan {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: &JpipPrecinctCodestreamPlan| {
-            vstd::prelude::equal(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
                 jpip_plan_view(result),
                 jpip_progressive_decoder_view(self).0,
-            ) && vstd::prelude::equal(result, jpip_progressive_plan_owner(self))
-        });
+            ) && vstd::prelude::equal(result, jpip_progressive_plan_owner(self)),
+    ))]
+    pub const fn plan(&self) -> &JpipPrecinctCodestreamPlan {
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_progressive_decoder_view); reveal(jpip_progressive_plan_owner); }
         &self.plan
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(result, jpip_progressive_decoder_view(self).1),
+    ))]
     pub const fn decoded_layers(&self) -> u16 {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: u16| {
-            vstd::prelude::equal(result, jpip_progressive_decoder_view(self).1)
-        });
         #[cfg(verus_keep_ghost)]
         proof! { reveal(jpip_progressive_decoder_view); }
         self.decoded_layers
@@ -268,14 +265,13 @@ impl JpipProgressiveDecoder {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl JpipAutomaticProgressiveDecoder {
-    pub const fn new(codestream: u64) -> Self {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Self| {
-            vstd::prelude::equal(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
                 super::jpip_automatic_progressive_decoder_view(&result),
                 (codestream, 0_u16),
-            )
-        });
+            ),
+    ))]
+    pub const fn new(codestream: u64) -> Self {
         #[cfg(verus_keep_ghost)]
         proof! { reveal(super::jpip_automatic_progressive_decoder_view); }
         Self {
@@ -284,27 +280,25 @@ impl JpipAutomaticProgressiveDecoder {
         }
     }
 
-    pub const fn codestream(&self) -> u64 {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: u64| {
-            vstd::prelude::equal(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
                 result,
                 super::jpip_automatic_progressive_decoder_view(self).0,
-            )
-        });
+            ),
+    ))]
+    pub const fn codestream(&self) -> u64 {
         #[cfg(verus_keep_ghost)]
         proof! { reveal(super::jpip_automatic_progressive_decoder_view); }
         self.codestream
     }
 
-    pub const fn decoded_layers(&self) -> u16 {
-        #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: u16| {
-            vstd::prelude::equal(
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        ensures vstd::prelude::equal(
                 result,
                 super::jpip_automatic_progressive_decoder_view(self).1,
-            )
-        });
+            ),
+    ))]
+    pub const fn decoded_layers(&self) -> u16 {
         #[cfg(verus_keep_ghost)]
         proof! { reveal(super::jpip_automatic_progressive_decoder_view); }
         self.decoded_layers
@@ -855,1212 +849,53 @@ impl DatabinCache {
             assert(crate::specs::part2_jpip_snapshot_tile_root(tile_root));
         }
         #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost initial_tile_root = tile_root; }
-        let collect_tiles = |mut automatic_tiles: Vec<AutomaticTile>| -> Result<PreparedAutomaticTiles, DecodeError> {
+        proof_decl! {
+            let ghost initial_tile_root = tile_root;
+            let ghost empty_tiles = automatic_tiles;
+        }
         #[cfg(verus_keep_ghost)]
-        vstd::prelude::requires(super::jpip_snapshot_collection_entry(
-            initial_tile_root, self, codestream, selection, packet_selection, limits, &layout,
-            &tile_headers, &normalized_tiles, &normalized_main, &template, tile_count, components, raw_tiles, &automatic_tiles));
+        proof! {
+            assert(super::jpip_snapshot_collection_entry(
+                initial_tile_root, self, codestream, selection, packet_selection, limits, &layout,
+                &tile_headers, &normalized_tiles, &normalized_main, &template, tile_count, components,
+                raw_tiles, &empty_tiles));
+            super::jpip_snapshot_collection_entry_root_holds(
+                initial_tile_root, self, codestream, selection, packet_selection, limits, &layout,
+                &tile_headers, &normalized_tiles, &normalized_main, &template, tile_count, components,
+                &empty_tiles);
+            reveal(super::jpip_snapshot_collection_outcome);
+        }
+        let prepared_result = self.collect_automatic_tiles(
+            codestream,
+            selection,
+            packet_selection,
+            limits,
+            &layout,
+            &tile_headers,
+            &normalized_tiles,
+            &normalized_main,
+            &template,
+            tile_count,
+            components,
+            automatic_tiles,
+        );
         #[cfg(verus_keep_ghost)]
-        vstd::prelude::ensures(|result: Result<PreparedAutomaticTiles, DecodeError>| {
-            super::jpip_snapshot_collection_outcome(initial_tile_root, result)
-        });
+        proof_decl! {
+            let ghost initial_tile_root = super::jpip_snapshot_collection_entry_root(
+                self, codestream, selection, packet_selection, limits, &layout,
+                &tile_headers, &normalized_tiles, &normalized_main, &template, tile_count, components,
+                &empty_tiles);
+        }
         #[cfg(verus_keep_ghost)]
         proof! {
             reveal(super::jpip_snapshot_collection_outcome);
-            assert forall|error: DecodeError|
-                crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self), codestream,
-                    super::jpip_snapshot_selection_view(selection), super::jpip_packet_selection_view(packet_selection),
-                    limits, Err(error))
-                implies super::jpip_snapshot_collection_outcome(initial_tile_root, Err(error)) by {};
+            assert(super::jpip_snapshot_collection_entry(
+                initial_tile_root, self, codestream, selection, packet_selection, limits, &layout,
+                &tile_headers, &normalized_tiles, &normalized_main, &template, tile_count, components,
+                raw_tiles, &empty_tiles));
+            assert(super::jpip_snapshot_collection_outcome(initial_tile_root, prepared_result));
         }
-        let mut maximum_layers = 0_u16;
-        let mut tile_index = 0_usize;
-        #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost mut tile_root = initial_tile_root; }
-        #[cfg_attr(
-            verus_keep_ghost,
-            verus_spec(
-                invariant tile_index <= normalized_tiles.len(),
-                    crate::specs::part2_jpip_snapshot_tile_root(tile_root),
-                    tile_root.input == initial_tile_root.input,
-                    tile_root.prefix == initial_tile_root.prefix,
-                    super::jpip_snapshot_inputs_match(tile_root.input, self, codestream, selection, packet_selection, limits),
-                    tile_root.count == tile_count, tile_root.components == components,
-                    tile_root.main == normalized_main@,
-                    tile_root.raw == raw_tiles,
-                    tile_root.headers == normalized_tiles@.map_values(|parts: Vec<Vec<u8>>|
-                        parts@.map_values(|header: Vec<u8>| header@)),
-                    tile_root.layout == crate::codestream::decoder_layout_input_view(&layout),
-                    tile_root.tile == tile_index as nat,
-                    tile_root.before == super::jpip_automatic_tiles_view(automatic_tiles@),
-                    tile_root.maximum == maximum_layers,
-                    normalized_tiles.len() == tile_headers.len(),
-                    raw_tiles == tile_headers@.map_values(|header: Vec<u8>| header@),
-                    forall|index: int| 0 <= index < raw_tiles.len() ==>
-                        index <= u16::MAX as nat
-                            && crate::specs::part2_jpip_parse_transitions(raw_tiles[index], index as u16).is_ok(),
-                decreases normalized_tiles.len() - tile_index,
-            )
-        )]
-        while tile_index < normalized_tiles.len() {
-            #[cfg(verus_keep_ghost)]
-            proof_decl! { let ghost current_root = tile_root; }
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                crate::codestream::decoder_layout_input_fields(&layout);
-                assert(tile_index <= u16::MAX as nat);
-            }
-            let tile_number = u16::try_from(tile_index)
-                .map_err(|_| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow))?;
-            let tile_parts_iterator = layout
-                .tile_parts
-                .iter()
-                .filter(
-                    #[cfg_attr(verus_keep_ghost, verus_spec(result: bool =>
-                        ensures result == (crate::codestream::tile_part_owned_view(*part).tile_index == tile_number),
-                    ))]
-                    |part| part.tile_index == tile_number,
-                );
-            #[cfg(verus_keep_ghost)]
-            proof_decl! {
-                let ghost filtered = tile_parts_iterator;
-                let ghost source = vstd::std_specs::iter::filter_iter(filtered);
-                let ghost keep = vstd::std_specs::iter::filter_keep(filtered);
-            }
-            let tile_parts: Vec<_> = tile_parts_iterator.collect();
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                use vstd::std_specs::iter::IteratorSpec;
-                broadcast use vstd::std_specs::iter::group_iter_axioms;
-                assert(filtered.will_return_none());
-                assert(keep.len() == layout.tile_parts.len());
-                assert(tile_parts@ == filtered.remaining());
-                assert(source.remaining().subrange(0, keep.len() as int) =~= source.remaining());
-                assert(filtered.remaining()
-                    == source.remaining().subrange(0, keep.len() as int).filter_index(|index: int| keep[index]));
-                assert(tile_parts@ == source.remaining().filter_index(|index: int| keep[index]));
-                assert(source.remaining().map_values(|part: &crate::codestream::TilePartPayload<'_>|
-                    crate::codestream::tile_part_owned_view(part))
-                    =~= crate::codestream::tile_parts_owned_view(layout.tile_parts@));
-                assert forall|index: int| 0 <= index < source.remaining().len()
-                    implies keep[index] == (crate::codestream::tile_part_owned_view(
-                        #[trigger] source.remaining()[index]).tile_index == tile_number) by {
-                }
-                super::jpip_snapshot_collected_tile_parts(source.remaining(), keep, tile_parts@,
-                    crate::codestream::tile_parts_owned_view(layout.tile_parts@), tile_number);
-            }
-            #[cfg(verus_keep_ghost)]
-            proof_decl! {
-                let ghost native_parts = tile_parts@.map_values(
-                    |part: &crate::codestream::TilePartPayload<'_>| crate::codestream::tile_part_owned_view(part));
-            }
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                if native_parts.len() == 0 {
-                    super::jpip_snapshot_tile_root_error(current_root, Seq::empty(),
-                        crate::specs::part2_jpip_cache_error(0, MalformedKind::InvalidTilePart));
-                }
-            }
-            let tile_part = *tile_parts
-                .first()
-                .ok_or_else(
-                    #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
-                        ensures result == crate::specs::part2_jpip_cache_error(0, MalformedKind::InvalidTilePart),
-                    ))]
-                    || DecodeError::malformed(0, MalformedKind::InvalidTilePart),
-                )?;
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(native_parts[0] == crate::codestream::tile_part_owned_view(tile_part));
-                assert(native_parts == current_root.layout.parts.filter(
-                    |part: crate::specs::Part2OwnedTilePart| part.tile_index == current_root.tile as u16));
-                super::jpip_snapshot_plan_errors(current_root, native_parts);
-            }
-            let plan_result = crate::decode::plan_progression_tile_at_with_component_overrides(
-                &layout.info.image_size,
-                tile_number,
-                tile_part.coding_style,
-                &tile_part.component_coding_styles,
-                &tile_part.component_quantizations,
-                &tile_part.roi_shifts,
-                limits,
-            );
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                crate::specs::part2_grid_plan_public_equivalent(&layout.info.image_size,tile_part.coding_style,&tile_part.component_coding_styles,
-                    &tile_part.component_quantizations,&tile_part.roi_shifts,(tile_number,0),(false,74,false,false),limits);
-                if let Err(error)=plan_result {super::jpip_snapshot_grid_plan_error(current_root,native_parts,error);}
-            }
-            let mut plan=plan_result?;
-            #[cfg(verus_keep_ghost)]
-            proof_decl! { let ghost initial_plan = crate::decode::progression_plan_view(&plan); }
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(crate::specs::part2_progression_tile_plan(&layout.info.image_size,
-                    tile_part.coding_style, &tile_part.component_coding_styles,
-                    &tile_part.component_quantizations, &tile_part.roi_shifts,
-                    (tile_number, 0), (false, 74, false, false), limits)
-                    == Ok(crate::decode::progression_plan_view(&plan)));
-            }
-            maximum_layers = maximum_layers.max(tile_part.coding_style.layers);
-            let precinct_count = plan.precincts().len();
-            let layer_count = usize::from(tile_part.coding_style.layers);
-            let mut ordinals = vec![vec![None; layer_count]; precinct_count];
-            let mut order = Vec::new();
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                super::jpip_snapshot_iterator_errors(current_root, native_parts, initial_plan);
-            }
-            let mut iterator = crate::packet::ProgressionPacketIterator::new(
-                plan.grid(),
-                tile_part.coding_style.progression_order,
-                &tile_part.progression_changes,
-                limits,
-            )?;
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(crate::specs::part1_progression_iterator_initial(
-                    crate::decode::progression_plan_view(&plan).grid,
-                    tile_part.coding_style.progression_order,
-                    crate::codestream::progression_changes_view(&tile_part.progression_changes),
-                    crate::limits::resource_work_limit(limits))
-                    == Ok(crate::packet::progression_packet_iterator_view(&iterator)));
-            }
-            let progression_code = match tile_part.coding_style.progression_order {
-                crate::codestream::ProgressionOrder::Lrcp => 0,
-                crate::codestream::ProgressionOrder::Rlcp => 1,
-                crate::codestream::ProgressionOrder::Rpcl => 2,
-                crate::codestream::ProgressionOrder::Pcrl => 3,
-                crate::codestream::ProgressionOrder::Cprl => 4,
-            };
-            if !crate::refinement::jpip_progression_supported(progression_code) {
-                return Err(DecodeError::malformed(
-                    0,
-                    MalformedKind::InvalidProgressionOrderChange,
-                ));
-            }
-            #[cfg(verus_keep_ghost)]
-            proof_decl! {
-                let ghost order_grid = crate::decode::progression_plan_view(&plan).grid;
-                let ghost order_iterator = crate::packet::progression_packet_iterator_view(&iterator);
-                let ghost order_ordinals = ordinals@.map_values(|row: Vec<Option<u16>>| row@);
-                let ghost order_initial = order@;
-            }
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(order_initial.len() == 0);
-                assert(order_ordinals.len() == precinct_count);
-                assert forall|row: int| 0 <= row < order_ordinals.len()
-                    implies #[trigger] order_ordinals[row].len() == layer_count by {
-                }
-                assert forall|row: int, layer: int|
-                    0 <= row < order_ordinals.len() && 0 <= layer < layer_count
-                        implies #[trigger] order_ordinals[row][layer] == None::<u16> by {
-                    super::jpip_none_row_clone_law::<u16>();
-                    reveal(vstd::pervasive::cloned);
-                    reveal(vstd::pervasive::strictly_cloned);
-                }
-                assert forall|row: int| 0 <= row < order_ordinals.len()
-                    implies #[trigger] order_ordinals[row]
-                        == Seq::new(tile_part.coding_style.layers as nat, |_layer: int| None::<u16>) by {
-                    assert(order_ordinals[row] =~= Seq::new(layer_count as nat, |_layer: int| None::<u16>));
-                }
-                assert(order_ordinals =~= Seq::new(initial_plan.precincts.len(), |_row: int|
-                    Seq::new(tile_part.coding_style.layers as nat, |_layer: int| None::<u16>)));
-                super::jpip_snapshot_order_errors(current_root, native_parts, initial_plan, order_iterator);
-            }
-            build_automatic_order(&plan, &mut iterator, &mut ordinals, &mut order, limits)?;
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(crate::specs::part2_jpip_snapshot_order(order_iterator,
-                    crate::limits::resource_work_limit(limits), 0, order_ordinals, order_initial) == Ok(order@));
-                assert(super::jpip_snapshot_plan_order_known(
-                    current_root, native_parts, initial_plan, order_iterator, order@));
-                crate::specs::part2_jpip_order_phase_prefix_bounds(order_grid, order_iterator,
-                    order_ordinals, order_initial, 0, crate::limits::resource_work_limit(limits));
-                assert forall|index: int| 0 <= index < order.len()
-                    implies (#[trigger] order@[index].1 as nat) < precinct_count by {
-                }
-                assert forall|index: int| 0 <= index < order.len()
-                    implies (#[trigger] order@[index].0.layer as nat) < layer_count by {
-                }
-            }
-
-            let mut parsed = vec![vec![None; layer_count]; precinct_count];
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(parsed.len() == precinct_count);
-                assert forall|row: int| 0 <= row < parsed.len()
-                    implies #[trigger] parsed@[row]@.len() == layer_count by {
-                }
-            }
-            let mut offsets = vec![0_u64; precinct_count];
-            #[cfg(verus_keep_ghost)]
-            proof! { super::jpip_snapshot_mapping_capacity_error(current_root, native_parts, initial_plan, order_iterator, order@); }
-            let mut databins = crate::allocation::empty_with_capacity(precinct_count)?;
-            let grid = plan.grid();
-            #[cfg(verus_keep_ghost)]
-            proof_decl! {
-                let ghost mapping_input = crate::specs::Part2JpipSnapshotInput {
-                    cache: jpip_cache_view(self), stream: codestream,
-                    selected: super::jpip_snapshot_selection_view(selection),
-                    components: super::jpip_packet_selection_view(packet_selection), limits,
-                };
-                let ghost mapping_plan = crate::decode::progression_plan_view(&plan);
-                let ghost mapping_goal = crate::specs::part2_jpip_snapshot_databins(
-                    mapping_input, tile_count, components, tile_index, mapping_plan, 0, Seq::empty());
-                let ghost tile_capacity = crate::specs::Part2JpipSnapshotEvent::Capacity {
-                    site: 3, tile: tile_index, elements: precinct_count, succeeded: true };
-            }
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(databins@.map_values(|id: DatabinId| super::databin_id_view(id))
-                    =~= Seq::<crate::specs::Part2JpipDatabin>::empty());
-                assert forall|row: int, layer: int|
-                    0 <= row < parsed.len() && 0 <= layer < layer_count
-                        implies #[trigger] parsed@[row]@[layer].is_none() by {
-                    super::jpip_none_row_clone_law::<Vec<u8>>();
-                    reveal(vstd::pervasive::cloned);
-                    reveal(vstd::pervasive::strictly_cloned);
-                }
-                assert forall|row: int| 0 <= row < parsed.len()
-                    implies #[trigger] jpip_parsed_packet_matrix(parsed@)[row]
-                        == Seq::new(native_parts[0].coding_style.layers as nat, |_layer: int| None::<Seq<u8>>) by {
-                    assert(jpip_parsed_packet_matrix(parsed@)[row]
-                        =~= Seq::new(layer_count as nat, |_layer: int| None::<Seq<u8>>));
-                }
-                assert(jpip_parsed_packet_matrix(parsed@) =~= Seq::new(initial_plan.precincts.len(),
-                    |_row: int| Seq::new(native_parts[0].coding_style.layers as nat, |_layer: int| None::<Seq<u8>>)));
-                assert(offsets@ =~= Seq::new(initial_plan.precincts.len(), |_row: int| 0u64));
-                assert forall|error: DecodeError| mapping_goal == Err(error)
-                    implies crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self), codestream,
-                        super::jpip_snapshot_selection_view(selection), super::jpip_packet_selection_view(packet_selection),
-                        limits, Err(error)) by {
-                    super::jpip_snapshot_mapping_error(current_root, native_parts, initial_plan, order_iterator, order@, error);
-                }
-            }
-            let mut mapping_index = 0_usize;
-            #[cfg_attr(
-                verus_keep_ghost,
-                verus_spec(
-                    invariant mapping_index <= precinct_count,
-                        databins.len() == mapping_index,
-                        super::jpip_snapshot_inputs_match(mapping_input, self, codestream, selection, packet_selection, limits),
-                        mapping_plan == crate::decode::progression_plan_view(&plan),
-                        initial_plan == mapping_plan,
-                        super::jpip_snapshot_inputs_match(current_root.input, self, codestream, selection, packet_selection, limits),
-                        current_root.input == initial_tile_root.input,
-                        current_root.prefix == initial_tile_root.prefix,
-                        super::jpip_snapshot_root_frame(current_root, normalized_main@,
-                            tile_headers@.map_values(|header: Vec<u8>| header@),
-                            normalized_tiles@.map_values(|parts: Vec<Vec<u8>>| parts@.map_values(|header: Vec<u8>| header@)),
-                            crate::codestream::decoder_layout_input_view(&layout), super::jpip_automatic_tiles_view(automatic_tiles@)),
-                        maximum_layers == if tile_part.coding_style.layers > current_root.maximum {
-                            tile_part.coding_style.layers } else { current_root.maximum },
-                        super::jpip_snapshot_active_tile(current_root, tile_count, components, tile_index,
-                            raw_tiles, normalized_tiles@.map_values(|parts: Vec<Vec<u8>>|
-                                parts@.map_values(|header: Vec<u8>| header@))),
-                        super::jpip_snapshot_plan_order_known(current_root, native_parts, initial_plan, order_iterator, order@),
-                        native_parts[0] == crate::codestream::tile_part_owned_view(tile_part),
-                        native_parts == tile_parts@.map_values(
-                            |part: &crate::codestream::TilePartPayload<'_>| crate::codestream::tile_part_owned_view(part)),
-                        jpip_parsed_packet_matrix(parsed@) == Seq::new(initial_plan.precincts.len(),
-                            |_row: int| Seq::new(native_parts[0].coding_style.layers as nat, |_layer: int| None::<Seq<u8>>)),
-                        offsets@ == Seq::new(initial_plan.precincts.len(), |_row: int| 0u64),
-                        tile_capacity == (crate::specs::Part2JpipSnapshotEvent::Capacity {
-                            site: 3, tile: tile_index, elements: precinct_count, succeeded: true }),
-                        crate::packet::packet_grid_view(grid) == mapping_plan.grid,
-                        mapping_plan.precincts.len() == precinct_count,
-                        mapping_goal == crate::specs::part2_jpip_snapshot_databins(
-                            mapping_input, tile_count, components, tile_index, mapping_plan, 0, Seq::empty()),
-                        mapping_goal == crate::specs::part2_jpip_snapshot_databins(
-                            mapping_input, tile_count, components, tile_index, mapping_plan, mapping_index as nat,
-                            databins@.map_values(|id: DatabinId| super::databin_id_view(id))),
-                        forall|error: DecodeError| mapping_goal == Err(error) ==>
-                            crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self), codestream,
-                                super::jpip_snapshot_selection_view(selection), super::jpip_packet_selection_view(packet_selection),
-                                limits, Err(error)),
-                        tile_index < tile_headers.len(),
-                        tile_number as nat == tile_index as nat,
-                        raw_tiles == tile_headers@.map_values(|header: Vec<u8>| header@),
-                        forall|index: int| 0 <= index < raw_tiles.len() ==>
-                            index <= u16::MAX as nat
-                                && crate::specs::part2_jpip_parse_transitions(raw_tiles[index], index as u16).is_ok(),
-                        forall|index: int| 0 <= index < order.len() ==>
-                            (#[trigger] order@[index].1 as nat) < precinct_count,
-                        forall|index: int| 0 <= index < order.len() ==>
-                            (#[trigger] order@[index].0.layer as nat) < layer_count,
-                        parsed.len() == precinct_count,
-                        forall|row: int| 0 <= row < parsed.len() ==>
-                            #[trigger] parsed@[row]@.len() == layer_count,
-                    decreases precinct_count - mapping_index,
-                )
-            )]
-            while mapping_index < precinct_count {
-                #[cfg(verus_keep_ghost)]
-                proof! { reveal(crate::specs::part2_jpip_snapshot_databins); }
-                #[cfg(verus_keep_ghost)]
-                proof_decl! {
-                    let ghost before_databins = databins@.map_values(
-                        |id: DatabinId| super::databin_id_view(id));
-                }
-                let (component, resolution, precinct) = plan
-                    .precincts()
-                    .get(mapping_index)
-                    .ok_or_else(|| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow))?
-                    .coordinate();
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert((component, resolution, precinct) == (
-                        mapping_plan.precincts[mapping_index as int].component,
-                        mapping_plan.precincts[mapping_index as int].resolution,
-                        mapping_plan.precincts[mapping_index as int].precinct));
-                }
-                let in_class = automatic_precinct_in_class(
-                    tile_count,
-                    u64::from(components),
-                    tile_index as u64,
-                    component,
-                    resolution,
-                    precinct,
-                    grid,
-                )?;
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert(crate::specs::part2_jpip_snapshot_in_class(tile_count, components as u64,
-                        tile_index as u64, component, resolution, precinct,
-                        crate::packet::packet_grid_view(grid)) == Ok(in_class));
-                }
-                databins.push(DatabinId::new(0, codestream, in_class)?);
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert(databins@.map_values(|id: DatabinId| super::databin_id_view(id))
-                        =~= before_databins.push(super::databin_id_view(databins@[mapping_index as int])));
-                }
-                mapping_index += 1;
-            }
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                reveal(crate::specs::part2_jpip_snapshot_databins);
-                assert(mapping_goal == Ok(databins@.map_values(|id: DatabinId| super::databin_id_view(id))));
-                assert(tile_index < tile_headers.len());
-            }
-            let source_tile_header = tile_headers
-                .get(tile_index)
-                .ok_or_else(|| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow))?;
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(source_tile_header@ == raw_tiles[tile_index as int]);
-                assert(crate::specs::part2_jpip_parse_transitions(source_tile_header@, tile_number).is_ok());
-                assert forall|error: DecodeError|
-                    super::jpip_transitions_outcome(Err(error))
-                        != crate::specs::part2_jpip_parse_transitions(source_tile_header@, tile_number) by {
-                }
-                assert forall|error: DecodeError|
-                    super::jpip_transitions_outcome(Err(error))
-                        == crate::specs::part2_jpip_parse_transitions(source_tile_header@, tile_number)
-                    implies crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self),
-                        codestream, super::jpip_snapshot_selection_view(selection),
-                        super::jpip_packet_selection_view(packet_selection), limits, Err(error)) by {
-                }
-            }
-            let transitions = parse_tile_part_transitions(source_tile_header, tile_number)?;
-            let mut transition_index = 0_usize;
-            let mut transition_packets = 0_u64;
-            let mut transition_bytes = 0_u64;
-            let mut blocked = vec![false; precinct_count];
-            #[cfg(verus_keep_ghost)]
-            proof_decl! {
-                let ghost acquisition_input = crate::specs::Part2JpipSnapshotInput {
-                    cache: jpip_cache_view(self), stream: codestream,
-                    selected: super::jpip_snapshot_selection_view(selection),
-                    components: super::jpip_packet_selection_view(packet_selection), limits,
-                };
-                let ghost acquisition_parts = tile_parts@.map_values(
-                    |part: &crate::codestream::TilePartPayload<'_>| crate::codestream::tile_part_owned_view(part));
-                let ghost acquisition_transitions = super::jpip_transitions_view(&transitions);
-                let ghost acquisition_databins = databins@.map_values(
-                    |id: DatabinId| super::databin_id_view(id));
-                let ghost acquisition_order = order@;
-                let ghost acquisition_initial = crate::specs::Part2JpipSnapshotPacketState {
-                    precincts: crate::decode::progression_plan_view(&plan).precincts,
-                    parsed: jpip_parsed_packet_matrix(parsed@), offsets: offsets@, blocked: blocked@,
-                    transition: transition_index, packets: transition_packets, bytes: transition_bytes,
-                };
-                let ghost acquisition_goal = crate::specs::part2_jpip_snapshot_parse_packets(
-                    acquisition_input, acquisition_parts, acquisition_transitions, acquisition_databins,
-                    acquisition_order, 0, acquisition_initial);
-                let ghost copy_root=|events:Seq<crate::specs::Part2JpipSnapshotEvent>|crate::specs::part2_copy_packets_run(
-                    acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,0,acquisition_initial,events);
-                let ghost mut copy_events=Seq::<crate::specs::Part2JpipSnapshotEvent>::empty();
-            }
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(current_root.input == acquisition_input);
-                assert(acquisition_parts == native_parts);
-                let canonical = super::jpip_snapshot_initial_packets(initial_plan, native_parts[0].coding_style.layers);
-                assert(acquisition_initial.precincts == canonical.precincts);
-                assert(acquisition_initial.parsed == canonical.parsed);
-                assert(acquisition_initial.offsets == canonical.offsets);
-                assert(blocked@ =~= Seq::new(precinct_count as nat, |_index: int| false)) by {
-                    reveal(vstd::pervasive::cloned);
-                    reveal(vstd::pervasive::strictly_cloned);
-                }
-                assert(acquisition_initial.blocked == canonical.blocked);
-                assert(acquisition_initial.transition == canonical.transition);
-                assert(acquisition_initial.packets == canonical.packets);
-                assert(acquisition_initial.bytes == canonical.bytes);
-                assert(acquisition_initial == super::jpip_snapshot_initial_packets(
-                    initial_plan, native_parts[0].coding_style.layers));
-                assert forall|events:Seq<crate::specs::Part2JpipSnapshotEvent>|copy_root(copy_events+events)
-                    ==crate::specs::part2_copy_packets_run(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,0,acquisition_initial,events)
-                    by {assert(copy_events+events =~= events);}
-                super::jpip_snapshot_tile_acquisition_prefix(current_root, native_parts, initial_plan,
-                    order_iterator, acquisition_order, acquisition_databins, acquisition_transitions, acquisition_initial);
-                assert(super::jpip_snapshot_tile_acquisition_known(current_root, acquisition_parts,
-                    acquisition_transitions, acquisition_databins, acquisition_order, acquisition_initial, tile_capacity));
-                assert forall|error: DecodeError| acquisition_goal == Err(error)
-                    implies crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self), codestream,
-                        super::jpip_snapshot_selection_view(selection), super::jpip_packet_selection_view(packet_selection),
-                        limits, Err(error)) by {
-                    super::jpip_snapshot_acquisition_error(current_root, acquisition_parts, acquisition_transitions,
-                        acquisition_databins, acquisition_order, acquisition_initial, tile_capacity, error);
-                }
-            }
-            let mut order_index = 0_usize;
-            #[cfg_attr(
-                verus_keep_ghost,
-                verus_spec(
-                    invariant order_index <= order.len(),
-                        super::jpip_snapshot_inputs_match(current_root.input, self, codestream, selection, packet_selection, limits),
-                        current_root.input == initial_tile_root.input,
-                        current_root.prefix == initial_tile_root.prefix,
-                        super::jpip_snapshot_root_frame(current_root, normalized_main@,
-                            tile_headers@.map_values(|header: Vec<u8>| header@),
-                            normalized_tiles@.map_values(|parts: Vec<Vec<u8>>| parts@.map_values(|header: Vec<u8>| header@)),
-                            crate::codestream::decoder_layout_input_view(&layout), super::jpip_automatic_tiles_view(automatic_tiles@)),
-                        maximum_layers == if tile_part.coding_style.layers > current_root.maximum {
-                            tile_part.coding_style.layers } else { current_root.maximum },
-                        super::jpip_snapshot_active_tile(current_root, tile_count, components, tile_index,
-                            raw_tiles, normalized_tiles@.map_values(|parts: Vec<Vec<u8>>|
-                                parts@.map_values(|header: Vec<u8>| header@))),
-                        current_root.input == acquisition_input,
-                        acquisition_parts.len() != 0,
-                        acquisition_parts[0] == crate::codestream::tile_part_owned_view(tile_part),
-                        super::jpip_snapshot_tile_acquisition_known(current_root, acquisition_parts,
-                            acquisition_transitions, acquisition_databins, acquisition_order, acquisition_initial, tile_capacity),
-                        tile_capacity == (crate::specs::Part2JpipSnapshotEvent::Capacity {
-                            site: 3, tile: tile_index, elements: precinct_count, succeeded: true }),
-                        acquisition_input.cache == jpip_cache_view(self),
-                        acquisition_input.limits == limits,
-                        acquisition_input.selected == super::jpip_snapshot_selection_view(selection),
-                        acquisition_input.components == super::jpip_packet_selection_view(packet_selection),
-                        tile_number as nat == tile_index as nat,
-                        acquisition_parts == tile_parts@.map_values(
-                            |part: &crate::codestream::TilePartPayload<'_>| crate::codestream::tile_part_owned_view(part)),
-                        acquisition_transitions == super::jpip_transitions_view(&transitions),
-                        acquisition_databins == databins@.map_values(|id: DatabinId| super::databin_id_view(id)),
-                        acquisition_order == order@,
-                        acquisition_goal == crate::specs::part2_jpip_snapshot_parse_packets(
-                            acquisition_input, acquisition_parts, acquisition_transitions, acquisition_databins,
-                            acquisition_order, 0, acquisition_initial),
-                        forall|error: DecodeError| acquisition_goal == Err(error) ==>
-                            crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self), codestream,
-                                super::jpip_snapshot_selection_view(selection), super::jpip_packet_selection_view(packet_selection),
-                                limits, Err(error)),
-                        acquisition_goal == crate::specs::part2_jpip_snapshot_parse_packets(
-                            acquisition_input, acquisition_parts, acquisition_transitions, acquisition_databins,
-                            acquisition_order, order_index as nat, crate::specs::Part2JpipSnapshotPacketState {
-                                precincts: crate::decode::progression_plan_view(&plan).precincts,
-                                parsed: jpip_parsed_packet_matrix(parsed@), offsets: offsets@, blocked: blocked@,
-                                transition: transition_index, packets: transition_packets, bytes: transition_bytes,
-                            }),
-                        crate::decode::progression_plan_view(&plan).precincts.len()==precinct_count,
-                        forall|events:Seq<crate::specs::Part2JpipSnapshotEvent>| #[trigger] copy_root(events)==crate::specs::part2_copy_packets_run(
-                            acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,0,acquisition_initial,events),
-                        crate::specs::part2_cold_phase(copy_root,copy_events,|events|crate::specs::part2_copy_packets_run(
-                            acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,order_index as nat,
-                            crate::specs::Part2JpipSnapshotPacketState {precincts:crate::decode::progression_plan_view(&plan).precincts,
-                                parsed:jpip_parsed_packet_matrix(parsed@),offsets:offsets@,blocked:blocked@,transition:transition_index,packets:transition_packets,bytes:transition_bytes},events)),
-                        blocked.len() == precinct_count,
-                        forall|index: int| 0 <= index < order.len() ==>
-                            (#[trigger] order@[index].1 as nat) < precinct_count,
-                        forall|index: int| 0 <= index < order.len() ==>
-                            (#[trigger] order@[index].0.layer as nat) < layer_count,
-                        parsed.len() == precinct_count,
-                        forall|row: int| 0 <= row < parsed.len() ==>
-                            #[trigger] parsed@[row]@.len() == layer_count,
-                    decreases order.len() - order_index,
-                )
-            )]
-            while order_index < order.len() {
-                #[cfg(verus_keep_ghost)]
-                proof_decl! {
-                    let ghost copy_before=crate::specs::Part2JpipSnapshotPacketState {
-                        precincts:crate::decode::progression_plan_view(&plan).precincts,parsed:jpip_parsed_packet_matrix(parsed@),
-                        offsets:offsets@,blocked:blocked@,transition:transition_index,packets:transition_packets,bytes:transition_bytes};
-                }
-                #[cfg(verus_keep_ghost)]
-                proof! { reveal(crate::specs::part2_jpip_snapshot_parse_packets); }
-                let (coordinate, execution) = order[order_index];
-                #[cfg(verus_keep_ghost)]
-                proof! { assert(execution < blocked.len()); }
-                if *blocked
-                    .get(execution)
-                    .ok_or_else(|| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow))?
-                {
-                    #[cfg(verus_keep_ghost)]
-                    proof! {crate::specs::part2_copy_packets_skip(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,order_index as nat,copy_before,copy_before);}
-                    order_index += 1;
-                    continue;
-                }
-                let state = *tile_parts
-                    .get(transition_index)
-                    .ok_or_else(
-                        #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
-                            ensures result == crate::specs::part2_jpip_cache_error(0, MalformedKind::InvalidTilePart),
-                        ))]
-                        || DecodeError::malformed(0, MalformedKind::InvalidTilePart),
-                    )?;
-                let databin = *databins.get(execution).ok_or_else(
-                    #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
-                            ensures result == crate::specs::part2_jpip_range_overflow(0),
-                        ))]
-                    || DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
-                )?;
-                let prefix = self.databin_prefix(databin);
-                let offset = *offsets.get(execution).ok_or_else(
-                    #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
-                            ensures result == crate::specs::part2_jpip_range_overflow(0),
-                        ))]
-                    || DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
-                )?;
-                let start = usize::try_from(offset).map_err(
-                    #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
-                            ensures result == crate::specs::part2_jpip_range_overflow(0),
-                        ))]
-                    |_error| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
-                )?;
-                if start >= prefix.len() {
-                    *blocked.get_mut(execution).ok_or_else(|| {
-                        DecodeError::malformed(0, MalformedKind::ArithmeticOverflow)
-                    })? = true;
-                    #[cfg(verus_keep_ghost)]
-                    proof! {crate::specs::part2_copy_packets_skip(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,order_index as nat,copy_before,
-                        crate::specs::Part2JpipSnapshotPacketState {blocked:blocked@,..copy_before});}
-                    order_index += 1;
-                    continue;
-                }
-                #[cfg(verus_keep_ghost)]
-                proof! { assert((order_index & 65535usize) <= u16::MAX as usize) by(bit_vector); }
-                let sequence = u16::try_from(order_index & usize::from(u16::MAX))
-                    .map_err(|_| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow))?;
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    if execution < crate::decode::progression_plan_view(&plan).precincts.len() {
-                        super::jpip_snapshot_decode_packet_known(
-                            crate::decode::progression_plan_view(&plan).precincts[execution as int],
-                            state, prefix@.subrange(start as int, prefix.len() as int),
-                            sequence, coordinate.layer, limits);
-                    }
-                }
-                #[cfg(verus_keep_ghost)]
-                proof_decl! {
-                    let ghost copy_admit=crate::specs::Part2CopyPacketDecode {coordinate,execution,part:crate::codestream::tile_part_owned_view(state),
-                        id:super::databin_id_view(databin),prefix:prefix@,offset,sequence};
-                }
-                #[cfg(verus_keep_ghost)]
-                proof! {crate::specs::part2_copy_packets_decode(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,order_index as nat,copy_before,copy_admit);}
-                let decoded = decode_automatic_precinct(
-                    &mut plan,
-                    execution,
-                    state,
-                    &prefix,
-                    start,
-                    sequence,
-                    coordinate.layer,
-                    limits,
-                );
-                #[cfg(verus_keep_ghost)]
-                proof_decl! {let ghost copy_decoded=(decoded,crate::decode::progression_plan_view(&plan).precincts[execution as int]);}
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    let child=|events|crate::specs::part2_jpip_packet_copy_run(copy_before.precincts[execution as int],copy_admit.part,
-                        prefix@.subrange(start as int,prefix@.len() as int),sequence,coordinate.layer,limits,events);
-                    let next=|value:(Result<usize,DecodeError>,crate::specs::Part1PacketPrecinctState),rest|match crate::specs::part2_copy_packet_finish(acquisition_input,acquisition_transitions,copy_before,copy_admit,value){
-                        Err(error)=>Some((Err(error),rest)),Ok(after)=>crate::specs::part2_copy_packets_run(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,order_index as nat+1,after,rest)};
-                    crate::specs::part2_jpip_packet_copy_frames(copy_before.precincts[execution as int],copy_admit.part,
-                        prefix@.subrange(start as int,prefix@.len() as int),sequence,coordinate.layer,limits,copy_decoded);
-                    copy_events=crate::specs::part2_decode_prefix_advance(copy_root,child,next,copy_events,copy_decoded);
-                    if decoded==Err(DecodeError::AllocationFailed){
-                        assert(crate::specs::part2_cold_prefix(copy_root,copy_events,Err(DecodeError::AllocationFailed)));
-                        assert(crate::specs::part2_cold_framed(copy_root,Err(DecodeError::AllocationFailed)));
-                        crate::specs::part2_cold_framed_extensional(copy_root,
-                            |events|crate::specs::part2_copy_packets_run(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,0,acquisition_initial,events),
-                            Err(DecodeError::AllocationFailed));
-                        super::jpip_snapshot_copy_error(current_root,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,acquisition_initial,tile_capacity,DecodeError::AllocationFailed);
-                    }
-                }
-                match decoded {
-                    Ok(consumed) => {
-                        if consumed == 0 {
-                            return Err(DecodeError::malformed(
-                                offset,
-                                MalformedKind::InvalidPacketLength,
-                            ));
-                        }
-                        let end = start.checked_add(consumed).ok_or_else(
-                            #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
-                                ensures result == crate::specs::part2_jpip_range_overflow(offset),
-                            ))]
-                            || DecodeError::malformed(offset, MalformedKind::ArithmeticOverflow),
-                        )?;
-                        let packet_slice = prefix.get(start..end).ok_or_else(
-                            #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
-                                ensures result == crate::specs::part2_jpip_cache_error(offset, MalformedKind::Truncated),
-                            ))]
-                            || { DecodeError::malformed(offset, MalformedKind::Truncated) },
-                        )?;
-                        #[cfg(verus_keep_ghost)]
-                        proof_decl! {
-                            let ghost before_native = parsed@;
-                            let ghost before_parsed = jpip_parsed_packet_matrix(parsed@);
-                        }
-                        *(match parsed.get_mut(execution) {
-                            Some(layers) => layers.get_mut(usize::from(coordinate.layer)),
-                            None => None,
-                        })
-                        .ok_or_else(|| {
-                            DecodeError::malformed(0, MalformedKind::ArithmeticOverflow)
-                        })? = Some(copy_bytes(packet_slice));
-                        #[cfg(verus_keep_ghost)]
-                        proof! {
-                            assert((execution as nat) < before_parsed.len());
-                            assert((coordinate.layer as nat) < before_parsed[execution as int].len());
-                            assert(parsed@ =~= before_native.update(execution as int, parsed@[execution as int]));
-                            assert(parsed@[execution as int]@ =~= before_native[execution as int]@.update(
-                                coordinate.layer as int, parsed@[execution as int]@[coordinate.layer as int]));
-                            assert(jpip_parsed_packet_value(
-                                parsed@[execution as int]@[coordinate.layer as int]) == Some(packet_slice@));
-                            jpip_parsed_packet_matrix_update(before_native, execution as int, parsed@[execution as int]);
-                            jpip_parsed_packet_row_update(before_native[execution as int], parsed@[execution as int],
-                                coordinate.layer as int, parsed@[execution as int]@[coordinate.layer as int]);
-                            assert(jpip_parsed_packet_matrix(parsed@) == before_parsed.update(
-                                execution as int, before_parsed[execution as int].update(
-                                    coordinate.layer as int, Some(packet_slice@))));
-                            assert(crate::specs::part2_jpip_packet_matrix_write(
-                                before_parsed, jpip_parsed_packet_matrix(parsed@),
-                                execution, coordinate.layer, packet_slice@));
-                        }
-                        *offsets.get_mut(execution).ok_or_else(|| {
-                            DecodeError::malformed(0, MalformedKind::ArithmeticOverflow)
-                        })? = end as u64;
-                        transition_packets = transition_packets.checked_add(1).ok_or_else(
-                            #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
-                                    ensures result == crate::specs::part2_jpip_range_overflow(0),
-                                ))]
-                            || DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
-                        )?;
-                        transition_bytes =
-                            transition_bytes.checked_add(consumed as u64).ok_or_else(
-                                #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
-                                    ensures result == crate::specs::part2_jpip_range_overflow(0),
-                                ))]
-                                || DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
-                            )?;
-                        let transition = transitions.get(transition_index).ok_or_else(
-                            #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
-                                ensures result == crate::specs::part2_jpip_cache_error(0, MalformedKind::InvalidTilePart),
-                            ))]
-                            || { DecodeError::malformed(0, MalformedKind::InvalidTilePart) },
-                        )?;
-                        let boundary = match transition.packet_count() {
-                            Some(count) => transition_packets == count,
-                            None => match transition.data_length() {
-                                Some(length) => transition_bytes == length,
-                                None => false,
-                            },
-                        };
-                        let next_transition = transition_index.checked_add(1).ok_or_else(
-                            #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
-                                ensures result == crate::specs::part2_jpip_range_overflow(0),
-                            ))]
-                            || DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
-                        )?;
-                        if boundary && next_transition < transitions.len() {
-                            transition_index = next_transition;
-                            transition_packets = 0;
-                            transition_bytes = 0;
-                        }
-                    }
-                    Err(DecodeError::MalformedInput {
-                        kind: MalformedKind::Truncated,
-                        ..
-                    }) if !self.is_complete(databin) => {
-                        *blocked.get_mut(execution).ok_or_else(|| {
-                            DecodeError::malformed(0, MalformedKind::ArithmeticOverflow)
-                        })? = true;
-                    }
-                    Err(error) => return Err(error),
-                }
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    let after=crate::specs::Part2JpipSnapshotPacketState {precincts:crate::decode::progression_plan_view(&plan).precincts,
-                        parsed:jpip_parsed_packet_matrix(parsed@),offsets:offsets@,blocked:blocked@,transition:transition_index,packets:transition_packets,bytes:transition_bytes};
-                    assert(crate::specs::part2_copy_packet_finish(acquisition_input,acquisition_transitions,copy_before,copy_admit,copy_decoded)==Ok(after));
-                    assert(crate::specs::part2_cold_phase(copy_root,copy_events,|events|crate::specs::part2_copy_packets_run(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,order_index as nat+1,after,events)));
-                }
-                order_index += 1;
-            }
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                reveal(crate::specs::part2_jpip_snapshot_parse_packets);
-                assert(crate::specs::part2_jpip_snapshot_parse_packets(acquisition_input,
-                    acquisition_parts, acquisition_transitions, acquisition_databins, acquisition_order,
-                    0, acquisition_initial) == Ok(crate::specs::Part2JpipSnapshotPacketState {
-                        precincts: crate::decode::progression_plan_view(&plan).precincts,
-                        parsed: jpip_parsed_packet_matrix(parsed@), offsets: offsets@, blocked: blocked@,
-                        transition: transition_index, packets: transition_packets, bytes: transition_bytes,
-                    }));
-                let final_state=crate::specs::Part2JpipSnapshotPacketState {
-                    precincts:crate::decode::progression_plan_view(&plan).precincts,parsed:jpip_parsed_packet_matrix(parsed@),
-                    offsets:offsets@,blocked:blocked@,transition:transition_index,packets:transition_packets,bytes:transition_bytes};
-                crate::specs::part2_copy_packets_end(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,order_index as nat,final_state);
-                assert(crate::specs::part2_cold_prefix(copy_root,copy_events,Ok(final_state)));
-            }
-
-            let tile_is_selected = jpip_tile_selected(selection, tile_number);
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                super::jpip_snapshot_packet_capacity_error(current_root, acquisition_parts, acquisition_transitions,
-                    acquisition_databins, acquisition_order, acquisition_initial,
-                    crate::specs::Part2JpipSnapshotPacketState {
-                        precincts: crate::decode::progression_plan_view(&plan).precincts,
-                        parsed: jpip_parsed_packet_matrix(parsed@), offsets: offsets@, blocked: blocked@,
-                        transition: transition_index, packets: transition_packets, bytes: transition_bytes,
-                    }, tile_capacity,copy_events);
-            }
-            let mut packets = crate::allocation::empty_with_capacity(order.len())?;
-            #[cfg(verus_keep_ghost)]
-            proof_decl! {
-                let ghost acquisition_final = crate::specs::Part2JpipSnapshotPacketState {
-                    precincts: crate::decode::progression_plan_view(&plan).precincts,
-                    parsed: jpip_parsed_packet_matrix(parsed@), offsets: offsets@, blocked: blocked@,
-                    transition: transition_index, packets: transition_packets, bytes: transition_bytes,
-                };
-                let ghost packet_copy_events=copy_events;
-                let ghost packet_events = seq![crate::specs::Part2JpipSnapshotEvent::Capacity {
-                    site: 4, tile: tile_index, elements: order.len(), succeeded: true }];
-                let ghost packet_goal = crate::specs::part2_jpip_snapshot_make_packets(acquisition_input,
-                    tile_number, tile_part.component_coding_styles, acquisition_order,
-                    acquisition_databins, acquisition_final, 0, Seq::empty());
-            }
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(packets@.map_values(|packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet))
-                    =~= Seq::<crate::specs::Part2JpipAutomaticPacket>::empty());
-                assert forall|error: DecodeError| packet_goal == Err(error)
-                    implies crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self), codestream,
-                        super::jpip_snapshot_selection_view(selection), super::jpip_packet_selection_view(packet_selection),
-                        limits, Err(error)) by {
-                    super::jpip_snapshot_packet_error(current_root, acquisition_parts, acquisition_transitions,
-                        acquisition_databins, acquisition_order, acquisition_initial, acquisition_final, tile_capacity, error,packet_copy_events);
-                }
-            }
-            let mut order_index = 0_usize;
-            #[cfg_attr(
-                verus_keep_ghost,
-                verus_spec(
-                    invariant order_index <= order.len(),
-                        crate::specs::part2_cold_prefix(|events|crate::specs::part2_copy_packets_run(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,0,acquisition_initial,events),
-                            packet_copy_events,Ok(acquisition_final)),
-                        super::jpip_snapshot_inputs_match(current_root.input, self, codestream, selection, packet_selection, limits),
-                        current_root.input == initial_tile_root.input,
-                        current_root.prefix == initial_tile_root.prefix,
-                        super::jpip_snapshot_root_frame(current_root, normalized_main@,
-                            tile_headers@.map_values(|header: Vec<u8>| header@),
-                            normalized_tiles@.map_values(|parts: Vec<Vec<u8>>| parts@.map_values(|header: Vec<u8>| header@)),
-                            crate::codestream::decoder_layout_input_view(&layout), super::jpip_automatic_tiles_view(automatic_tiles@)),
-                        maximum_layers == if tile_part.coding_style.layers > current_root.maximum {
-                            tile_part.coding_style.layers } else { current_root.maximum },
-                        super::jpip_snapshot_active_tile(current_root, tile_count, components, tile_index,
-                            raw_tiles, normalized_tiles@.map_values(|parts: Vec<Vec<u8>>|
-                                parts@.map_values(|header: Vec<u8>| header@))),
-                        current_root.input == acquisition_input,
-                        acquisition_parts.len() != 0,
-                        acquisition_parts[0] == crate::codestream::tile_part_owned_view(tile_part),
-                        super::jpip_snapshot_tile_acquisition_known(current_root, acquisition_parts,
-                            acquisition_transitions, acquisition_databins, acquisition_order, acquisition_initial, tile_capacity),
-                        tile_capacity == (crate::specs::Part2JpipSnapshotEvent::Capacity {
-                            site: 3, tile: tile_index, elements: precinct_count, succeeded: true }),
-                        acquisition_input.cache == jpip_cache_view(self),
-                        acquisition_input.limits == limits,
-                        acquisition_input.selected == super::jpip_snapshot_selection_view(selection),
-                        acquisition_input.components == super::jpip_packet_selection_view(packet_selection),
-                        tile_number as nat == tile_index as nat,
-                        tile_is_selected == crate::specs::part2_jpip_snapshot_tile_selected(
-                            acquisition_input.selected, tile_number),
-                        acquisition_order == order@,
-                        acquisition_databins == databins@.map_values(|id: DatabinId| super::databin_id_view(id)),
-                        acquisition_final.parsed == jpip_parsed_packet_matrix(parsed@),
-                        acquisition_final.offsets == offsets@,
-                        crate::specs::part2_jpip_snapshot_parse_packets(acquisition_input,
-                            acquisition_parts, acquisition_transitions, acquisition_databins,
-                            acquisition_order, 0, acquisition_initial) == Ok(acquisition_final),
-                        packet_events == seq![crate::specs::Part2JpipSnapshotEvent::Capacity {
-                            site: 4, tile: tile_index, elements: order.len(), succeeded: true }],
-                        packet_goal == crate::specs::part2_jpip_snapshot_make_packets(acquisition_input,
-                            tile_number, tile_part.component_coding_styles, acquisition_order,
-                            acquisition_databins, acquisition_final, 0, Seq::empty()),
-                        forall|error: DecodeError| packet_goal == Err(error) ==>
-                            crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self), codestream,
-                                super::jpip_snapshot_selection_view(selection), super::jpip_packet_selection_view(packet_selection),
-                                limits, Err(error)),
-                        packet_goal == crate::specs::part2_jpip_snapshot_make_packets(acquisition_input,
-                            tile_number, tile_part.component_coding_styles, acquisition_order,
-                            acquisition_databins, acquisition_final, order_index as nat,
-                            packets@.map_values(|packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet))),
-                        parsed.len() == precinct_count,
-                        forall|row: int| 0 <= row < parsed.len() ==>
-                            #[trigger] parsed@[row]@.len() == layer_count,
-                        forall|index: int| 0 <= index < order.len() ==>
-                            (#[trigger] order@[index].1 as nat) < precinct_count
-                                && (order@[index].0.layer as nat) < layer_count,
-                    decreases order.len() - order_index,
-                )
-            )]
-            while order_index < order.len() {
-                let (coordinate, execution) = order[order_index];
-                #[cfg(verus_keep_ghost)]
-                proof_decl! {
-                    let ghost before_packets = packets@.map_values(
-                        |packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet));
-                }
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    reveal(crate::specs::part2_jpip_snapshot_make_packets);
-                    reveal(super::jpip_automatic_packet_view);
-                    assert(packet_events.drop_first() =~= Seq::<crate::specs::Part2JpipSnapshotEvent>::empty());
-                    assert forall|error: DecodeError|
-                        tile_is_selected
-                            && crate::specs::part2_jpip_snapshot_component_included(
-                                super::jpip_packet_selection_view(packet_selection), coordinate.component)
-                            && crate::specs::part2_jpip_snapshot_resolution(
-                                super::jpip_snapshot_selection_view(selection), coordinate.component,
-                                coordinate.resolution, tile_part.component_coding_styles) == Err(error)
-                        implies crate::specs::part2_jpip_snapshot_acquired_packets(acquisition_input,
-                            acquisition_parts, acquisition_transitions, acquisition_databins, acquisition_order,
-                            acquisition_initial, tile_index, tile_part.component_coding_styles, packet_copy_events+packet_events)
-                            == Some((Err(error), Seq::empty()))
-                            && crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self),
-                                codestream, super::jpip_snapshot_selection_view(selection),
-                                super::jpip_packet_selection_view(packet_selection), limits, Err(error)) by {
-                        crate::specs::part2_jpip_snapshot_acquired_resolution_error(acquisition_input,
-                            acquisition_parts, acquisition_transitions, acquisition_databins, acquisition_order,
-                            acquisition_initial, acquisition_final, tile_index, tile_part.component_coding_styles,
-                            order_index as nat, packets@.map_values(
-                                |packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet)),
-                            packet_events, Seq::empty(), error,packet_copy_events);
-                        assert(crate::specs::part2_jpip_snapshot_tile_normal_run(current_root.input, current_root.count,
-                            current_root.components, current_root.tile as usize, current_root.layout,
-                            current_root.raw, current_root.headers, seq![tile_capacity] + (packet_copy_events+packet_events))
-                            == Some((Err(error), Seq::empty())));
-                        super::jpip_snapshot_tile_root_error(current_root, seq![tile_capacity] + (packet_copy_events+packet_events), error);
-                        assert(crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self),
-                            codestream, super::jpip_snapshot_selection_view(selection),
-                            super::jpip_packet_selection_view(packet_selection), limits, Err(error)));
-                    }
-                }
-                let required = tile_is_selected
-                    && packet_selection.includes_component(coordinate.component)
-                    && jpip_resolution_selected(
-                        selection,
-                        coordinate.component,
-                        coordinate.resolution,
-                        &tile_part.component_coding_styles,
-                    )?;
-                #[cfg(verus_keep_ghost)]
-                proof! { assert(execution < parsed.len()); }
-                let parsed_layers = parsed
-                    .get(execution)
-                    .ok_or_else(|| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow))?;
-                #[cfg(verus_keep_ghost)]
-                proof! { assert((coordinate.layer as usize) < parsed_layers.len()); }
-                let packet_bytes = match parsed_layers
-                    .get(usize::from(coordinate.layer))
-                    .ok_or_else(|| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow))?
-                {
-                    Some(bytes) => Some(bytes.clone()),
-                    None => None,
-                };
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert(jpip_parsed_packet_value(packet_bytes)
-                        == acquisition_final.parsed[execution as int][coordinate.layer as int]);
-                    assert((order_index & 65535usize) <= u16::MAX as usize) by(bit_vector);
-                }
-                packets.push(AutomaticPacket {
-                    databin: *databins.get(execution).ok_or_else(
-                        #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
-                            ensures result == crate::specs::part2_jpip_range_overflow(0),
-                        ))]
-                        || DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
-                    )?,
-                    bytes: packet_bytes,
-                    next_offset: *offsets.get(execution).ok_or_else(
-                        #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
-                            ensures result == crate::specs::part2_jpip_range_overflow(0),
-                        ))]
-                        || DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
-                    )?,
-                    required,
-                    ordinal: u16::try_from(order_index & usize::from(u16::MAX)).map_err(
-                        #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
-                            ensures result == crate::specs::part2_jpip_range_overflow(0),
-                        ))]
-                        |_error| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
-                    )?,
-                    layer: coordinate.layer,
-                });
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert(packets@.map_values(|packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet))
-                        =~= before_packets.push((acquisition_databins[execution as int],
-                            acquisition_final.parsed[execution as int][coordinate.layer as int],
-                            acquisition_final.offsets[execution as int], required,
-                            ((order_index as usize) & 65535) as u16, coordinate.layer)));
-                }
-                order_index += 1;
-            }
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                reveal(crate::specs::part2_jpip_snapshot_make_packets);
-                assert(packet_goal == Ok(packets@.map_values(
-                    |packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet))));
-            }
-            #[cfg(verus_keep_ghost)]
-            proof_decl! {
-                let ghost partition_packets = packets@.map_values(
-                    |packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet));
-                let ghost partition_events = seq![tile_capacity] + (packet_copy_events+packet_events);
-            }
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert forall|error: DecodeError|
-                    crate::specs::part2_jpip_partition_automatic_tiles(current_root.headers[current_root.tile as int],
-                        acquisition_parts, acquisition_transitions, partition_packets) == Err(error)
-                    implies crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self), codestream,
-                        super::jpip_snapshot_selection_view(selection), super::jpip_packet_selection_view(packet_selection),
-                        limits, Err(error)) by {
-                    assert(partition_events =~= seq![tile_capacity] + (packet_copy_events+packet_events));
-                    crate::specs::part2_cold_prefix_at(|events|crate::specs::part2_copy_packets_run(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,0,acquisition_initial,events),
-                        packet_copy_events,Ok(acquisition_final),packet_events);
-                    assert(crate::specs::part2_jpip_snapshot_tile_normal_run(current_root.input, current_root.count,
-                        current_root.components, current_root.tile as usize, current_root.layout,
-                        current_root.raw, current_root.headers, partition_events) == Some((Err(error), Seq::empty())));
-                    super::jpip_snapshot_tile_root_error(current_root, partition_events, error);
-                }
-            }
-            let Some(parts) = partition_automatic_tile_parts(
-                normalized_tiles
-                    .get(tile_index)
-                    .ok_or_else(|| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow))?,
-                &tile_parts,
-                &transitions,
-                &packets,
-            )?
-            else {
-                #[cfg(verus_keep_ghost)]
-                proof_decl! {
-                    let ghost partition_missing_goal = crate::specs::part2_jpip_snapshot_partition_missing(
-                        current_root.input.cache, partition_packets, 0, Seq::empty());
-                }
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    crate::specs::part2_cold_prefix_at(|events|crate::specs::part2_copy_packets_run(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,0,acquisition_initial,events),
-                        packet_copy_events,Ok(acquisition_final),packet_events);
-                    assert(crate::specs::part2_jpip_snapshot_tile_normal_run(current_root.input, current_root.count,
-                        current_root.components, current_root.tile as usize, current_root.layout,
-                        current_root.raw, current_root.headers, partition_events)
-                        == Some((Ok((None, partition_packets, tile_part.coding_style.layers)), Seq::empty())));
-                }
-                let mut missing = Vec::new();
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    assert(super::jpip_missing_views(&missing)
-                        =~= Seq::<crate::specs::Part2JpipMissing>::empty());
-                }
-                let mut packet_index = 0_usize;
-                #[cfg_attr(
-                    verus_keep_ghost,
-                    verus_spec(
-                        invariant packet_index <= packets.len(),
-                            partition_packets == packets@.map_values(
-                                |packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet)),
-                            super::jpip_snapshot_inputs_match(current_root.input, self, codestream, selection, packet_selection, limits),
-                            current_root.input == initial_tile_root.input,
-                            current_root.prefix == initial_tile_root.prefix,
-                            crate::specs::part2_jpip_snapshot_tile_root(current_root), current_root.tile < current_root.headers.len(),
-                            crate::specs::part2_jpip_snapshot_tile_normal_run(current_root.input, current_root.count,
-                                current_root.components, current_root.tile as usize, current_root.layout,
-                                current_root.raw, current_root.headers, partition_events)
-                                == Some((Ok((None, partition_packets, tile_part.coding_style.layers)), Seq::empty())),
-                            partition_missing_goal == crate::specs::part2_jpip_snapshot_partition_missing(
-                                current_root.input.cache, partition_packets, 0, Seq::empty()),
-                            partition_missing_goal == crate::specs::part2_jpip_snapshot_partition_missing(
-                                current_root.input.cache, partition_packets, packet_index as nat, super::jpip_missing_views(&missing)),
-                        decreases packets.len() - packet_index,
-                    )
-                )]
-                while packet_index < packets.len() {
-                    #[cfg(verus_keep_ghost)]
-                    proof! {
-                        reveal(crate::specs::part2_jpip_snapshot_partition_missing);
-                        reveal(super::jpip_automatic_packet_view);
-                        reveal(super::jpip_missing_view);
-                        broadcast use vstd::std_specs::iter::group_iter_axioms;
-                    }
-                    #[cfg(verus_keep_ghost)]
-                    proof_decl! {
-                        let ghost before_missing = super::jpip_missing_views(&missing);
-                        let ghost before_native_missing = missing@;
-                    }
-                    let packet = packets.get(packet_index).ok_or_else(|| {
-                        DecodeError::malformed(0, MalformedKind::ArithmeticOverflow)
-                    })?;
-                    #[cfg(verus_keep_ghost)]
-                    proof! { super::jpip_missing_ref_projection(before_native_missing, before_missing, super::databin_id_view(packet.databin)); }
-                    if packet.bytes.is_none()
-                        && !missing
-                            .iter()
-                            .any(
-                                #[cfg_attr(verus_keep_ghost, verus_spec(result: bool =>
-                                    ensures result == crate::specs::part2_jpip_identity(
-                                        super::jpip_missing_view(*entry).0, super::databin_id_view(packet.databin)),
-                                ))]
-                                |entry: &JpipMissingRange| entry.databin().same_as(packet.databin),
-                            )
-                    {
-                        #[cfg(verus_keep_ghost)]
-                        proof! {
-                            assert(!(exists|index: int| 0 <= index < before_missing.len()
-                                && crate::specs::part2_jpip_identity(before_missing[index].0,
-                                    super::databin_id_view(packet.databin))));
-                        }
-                        missing.push(JpipMissingRange {
-                            databin: packet.databin,
-                            offset: packet.next_offset,
-                            length: self
-                                .status(packet.databin)
-                                .and_then(
-                                    #[cfg_attr(verus_keep_ghost, verus_spec(result: (Option<u64>) =>
-                                        ensures result == super::jpip_status_view(&status).0,
-                                    ))]
-                                    |status| status.final_length(),
-                                )
-                                .map(
-                                    #[cfg_attr(verus_keep_ghost, verus_spec(result: u64 =>
-                                        ensures result == if length > packet.next_offset { length - packet.next_offset } else { 0 },
-                                    ))]
-                                    |length| length.saturating_sub(packet.next_offset),
-                                ),
-                        });
-                        #[cfg(verus_keep_ghost)]
-                        proof! {
-                            assert(super::jpip_missing_views(&missing)
-                                =~= before_missing.push(super::jpip_missing_view(missing@[missing.len() as int - 1])));
-                        }
-                    } else {
-                        #[cfg(verus_keep_ghost)]
-                        proof! {
-                            if packet.bytes.is_none() {
-                                assert(exists|index: int| 0 <= index < before_missing.len()
-                                    && crate::specs::part2_jpip_identity(before_missing[index].0,
-                                        super::databin_id_view(packet.databin)));
-                            }
-                        }
-                    }
-                    packet_index += 1;
-                }
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    reveal(crate::specs::part2_jpip_snapshot_partition_missing);
-                    super::jpip_snapshot_tile_root_missing(current_root, partition_events, partition_packets,
-                        tile_part.coding_style.layers, super::jpip_missing_views(&missing));
-                    reveal(super::jpip_automatic_snapshot_result_view);
-                }
-                let prepared = PreparedAutomaticTiles::Missing { ranges: missing };
-                #[cfg(verus_keep_ghost)]
-                proof! {
-                    super::jpip_snapshot_collection_fields(&prepared);
-                    assert(super::jpip_snapshot_collection_outcome(initial_tile_root, Ok(prepared)));
-                }
-                return Ok(prepared);
-            };
-            #[cfg(verus_keep_ghost)]
-            proof_decl! {
-                let ghost completed_parts = parts@.map_values(
-                    |part: super::AutomaticTilePart| super::jpip_automatic_tile_part_view(&part));
-                let ghost completed_packets = packets@.map_values(
-                    |packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet));
-                let ghost mut completed_events = seq![tile_capacity] + (packet_copy_events+packet_events);
-            }
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert forall|tail: Seq<crate::specs::Part2JpipSnapshotEvent>|
-                    crate::specs::part2_jpip_snapshot_tile_normal_run(current_root.input, current_root.count,
-                        current_root.components, current_root.tile as usize, current_root.layout,
-                        current_root.raw, current_root.headers, completed_events + tail)
-                        == Some((Ok((Some(completed_parts), completed_packets, tile_part.coding_style.layers)), tail)) by {
-                    assert(completed_events + tail =~= seq![tile_capacity] + (packet_copy_events+(packet_events+tail)));
-                    assert((packet_events + tail).drop_first() =~= tail);
-                    crate::specs::part2_cold_prefix_at(|events|crate::specs::part2_copy_packets_run(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,0,acquisition_initial,events),
-                        packet_copy_events,Ok(acquisition_final),packet_events+tail);
-                    assert(crate::specs::part2_jpip_snapshot_acquired_packets(acquisition_input,
-                        acquisition_parts, acquisition_transitions, acquisition_databins, acquisition_order,
-                        acquisition_initial, tile_index, tile_part.component_coding_styles, packet_copy_events+(packet_events + tail))
-                        == Some((Ok(completed_packets), tail)));
-                    assert(super::jpip_snapshot_tile_finish(current_root, acquisition_parts,
-                        acquisition_transitions, completed_packets, tail)
-                        == Some((Ok((Some(completed_parts), completed_packets, tile_part.coding_style.layers)), tail)));
-                }
-                super::jpip_snapshot_tile_root_advance(current_root, completed_events,
-                    completed_parts, completed_packets, tile_part.coding_style.layers);
-                completed_events=crate::specs::part2_jpip_grid_normal_calls(current_root.input,current_root.tile as usize,current_root.layout)+completed_events;
-            }
-            automatic_tiles.push(AutomaticTile { parts });
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                reveal(super::jpip_automatic_tiles_view);
-                assert(super::jpip_automatic_tiles_view(automatic_tiles@)
-                    =~= current_root.before.push(completed_parts));
-                tile_root = crate::specs::Part2JpipSnapshotTileRoot {
-                    events: current_root.events + completed_events, tile: current_root.tile + 1,
-                    before: current_root.before.push(completed_parts), maximum: maximum_layers, ..current_root };
-            }
-            tile_index += 1;
-        }
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(super::jpip_snapshot_collection_ready(initial_tile_root, tile_root,
-                super::jpip_automatic_tiles_view(automatic_tiles@), maximum_layers));
-        }
-        #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost collected_tiles = super::jpip_automatic_tiles_view(automatic_tiles@); }
-        let prepared = PreparedAutomaticTiles::Ready { tiles: automatic_tiles, maximum: maximum_layers };
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            super::jpip_snapshot_collection_fields(&prepared);
-            assert(super::jpip_snapshot_collection_view(prepared)
-                == crate::specs::Part2JpipPreparedTiles::Ready { tiles: collected_tiles, maximum: maximum_layers });
-            super::jpip_snapshot_collection_ready_witness(initial_tile_root, tile_root, &prepared);
-        }
-        Ok(prepared)
-        };
-        #[cfg(verus_keep_ghost)]
-        proof! { reveal(super::jpip_snapshot_collection_outcome); }
-        let prepared = collect_tiles(automatic_tiles)?;
+        let prepared = prepared_result?;
         #[cfg(verus_keep_ghost)]
         proof! { super::jpip_snapshot_collection_fields(&prepared); }
         let (automatic_tiles, maximum_layers) = match prepared {
@@ -2565,6 +1400,1267 @@ impl DatabinCache {
             }),
             missing: Vec::new(),
         })
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+        requires super::jpip_snapshot_collection_entry(
+            super::jpip_snapshot_collection_entry_root(
+                self, codestream, selection, packet_selection, limits, layout,
+                tile_headers, normalized_tiles, normalized_main, template, tile_count, components,
+                &initial_tiles),
+            self, codestream, selection, packet_selection, limits, layout,
+            tile_headers, normalized_tiles, normalized_main, template, tile_count, components,
+            tile_headers@.map_values(|header: Vec<u8>| header@), &initial_tiles),
+        ensures super::jpip_snapshot_collection_outcome(
+            super::jpip_snapshot_collection_entry_root(
+                self, codestream, selection, packet_selection, limits, layout,
+                tile_headers, normalized_tiles, normalized_main, template, tile_count, components,
+                &initial_tiles),
+            result),
+    ))]
+    #[allow(clippy::too_many_arguments, clippy::ptr_arg, clippy::manual_map)]
+    fn collect_automatic_tiles(
+        &self,
+        codestream: u64,
+        selection: Option<&crate::DecodeSelection>,
+        packet_selection: &JpipPacketSelection,
+        limits: &ResourceLimits,
+        layout: &crate::codestream::CodestreamLayout<'_>,
+        tile_headers: &Vec<Vec<u8>>,
+        normalized_tiles: &Vec<Vec<Vec<u8>>>,
+        #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] normalized_main: &Vec<u8>,
+        #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] template: &Vec<u8>,
+        tile_count: u64,
+        components: u16,
+        initial_tiles: Vec<AutomaticTile>,
+    ) -> Result<PreparedAutomaticTiles, DecodeError> {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost raw_tiles = tile_headers@.map_values(|header: Vec<u8>| header@);
+            let ghost initial_tile_root = super::jpip_snapshot_collection_entry_root(
+                self, codestream, selection, packet_selection, limits, layout,
+                tile_headers, normalized_tiles, normalized_main, template, tile_count, components,
+                &initial_tiles);
+        }
+        let mut automatic_tiles = initial_tiles;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            reveal(super::jpip_snapshot_collection_outcome);
+            assert forall|error: DecodeError|
+                crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self), codestream,
+                    super::jpip_snapshot_selection_view(selection), super::jpip_packet_selection_view(packet_selection),
+                    limits, Err(error))
+                implies super::jpip_snapshot_collection_outcome(initial_tile_root, Err(error)) by {};
+        }
+        let mut maximum_layers = 0_u16;
+        let mut tile_index = 0_usize;
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost mut tile_root = initial_tile_root; }
+        #[cfg_attr(
+            verus_keep_ghost,
+            verus_spec(
+                invariant initial_tile_root == super::jpip_snapshot_collection_entry_root(
+                        self, codestream, selection, packet_selection, limits, layout,
+                        tile_headers, normalized_tiles, normalized_main, template, tile_count, components,
+                        &initial_tiles),
+                    tile_index <= normalized_tiles.len(),
+                    crate::specs::part2_jpip_snapshot_tile_root(tile_root),
+                    tile_root.input == initial_tile_root.input,
+                    tile_root.prefix == initial_tile_root.prefix,
+                    super::jpip_snapshot_inputs_match(tile_root.input, self, codestream, selection, packet_selection, limits),
+                    tile_root.count == tile_count, tile_root.components == components,
+                    tile_root.main == normalized_main@,
+                    tile_root.raw == raw_tiles,
+                    tile_root.headers == normalized_tiles@.map_values(|parts: Vec<Vec<u8>>|
+                        parts@.map_values(|header: Vec<u8>| header@)),
+                    tile_root.layout == crate::codestream::decoder_layout_input_view(layout),
+                    tile_root.tile == tile_index as nat,
+                    tile_root.before == super::jpip_automatic_tiles_view(automatic_tiles@),
+                    tile_root.maximum == maximum_layers,
+                    normalized_tiles.len() == tile_headers.len(),
+                    raw_tiles == tile_headers@.map_values(|header: Vec<u8>| header@),
+                    forall|index: int| 0 <= index < raw_tiles.len() ==>
+                        index <= u16::MAX as nat
+                            && crate::specs::part2_jpip_parse_transitions(raw_tiles[index], index as u16).is_ok(),
+                decreases normalized_tiles.len() - tile_index,
+            )
+        )]
+        while tile_index < normalized_tiles.len() {
+            #[cfg(verus_keep_ghost)]
+            proof_decl! { let ghost current_root = tile_root; }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                crate::codestream::decoder_layout_input_fields(layout);
+                assert(tile_index <= u16::MAX as nat);
+            }
+            let tile_number = u16::try_from(tile_index)
+                .map_err(|_| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow))?;
+            let tile_parts_iterator = layout
+                .tile_parts
+                .iter()
+                .filter(
+                    #[cfg_attr(verus_keep_ghost, verus_spec(result: bool =>
+                        ensures result == (crate::codestream::tile_part_owned_view(*part).tile_index == tile_number),
+                    ))]
+                    |part| part.tile_index == tile_number,
+                );
+            #[cfg(verus_keep_ghost)]
+            proof_decl! {
+                let ghost filtered = tile_parts_iterator;
+                let ghost source = vstd::std_specs::iter::filter_iter(filtered);
+                let ghost keep = vstd::std_specs::iter::filter_keep(filtered);
+            }
+            let tile_parts: Vec<_> = tile_parts_iterator.collect();
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                use vstd::std_specs::iter::IteratorSpec;
+                broadcast use vstd::std_specs::iter::group_iter_axioms;
+                assert(keep.len() == layout.tile_parts.len());
+                assert(tile_parts@ == filtered.remaining());
+                assert(filtered.remaining() == source.remaining().filter_index(|index: int| keep[index]));
+                assert(tile_parts@ == source.remaining().filter_index(|index: int| keep[index]));
+                assert(source.remaining().map_values(|part: &crate::codestream::TilePartPayload<'_>|
+                    crate::codestream::tile_part_owned_view(part))
+                    =~= crate::codestream::tile_parts_owned_view(layout.tile_parts@));
+                assert forall|index: int| 0 <= index < source.remaining().len()
+                    implies keep[index] == (crate::codestream::tile_part_owned_view(
+                        #[trigger] source.remaining()[index]).tile_index == tile_number) by {
+                    if keep[index] {
+                        let k = source.remaining()[..index].filter_index(|idx: int| keep[idx]).len() as int;
+                        super::lemma_filter_index_kept_pos(source.remaining(), |idx: int| keep[idx], index);
+                        assert(0 <= k < filtered.remaining().len());
+                        assert(filtered.produces()[k]);
+                    }
+                }
+                super::jpip_snapshot_collected_tile_parts(source.remaining(), keep, tile_parts@,
+                    crate::codestream::tile_parts_owned_view(layout.tile_parts@), tile_number);
+            }
+            #[cfg(verus_keep_ghost)]
+            proof_decl! {
+                let ghost native_parts = tile_parts@.map_values(
+                    |part: &crate::codestream::TilePartPayload<'_>| crate::codestream::tile_part_owned_view(part));
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if native_parts.len() == 0 {
+                    super::jpip_snapshot_tile_root_error(current_root, Seq::empty(),
+                        crate::specs::part2_jpip_cache_error(0, MalformedKind::InvalidTilePart));
+                }
+            }
+            let tile_part = *tile_parts
+                .first()
+                .ok_or_else(
+                    #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
+                        ensures result == crate::specs::part2_jpip_cache_error(0, MalformedKind::InvalidTilePart),
+                    ))]
+                    || DecodeError::malformed(0, MalformedKind::InvalidTilePart),
+                )?;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(native_parts[0] == crate::codestream::tile_part_owned_view(tile_part));
+                assert(native_parts == current_root.layout.parts.filter(
+                    |part: crate::specs::Part2OwnedTilePart| part.tile_index == current_root.tile as u16));
+                super::jpip_snapshot_plan_errors(current_root, native_parts);
+            }
+            let plan_result = crate::decode::plan_progression_tile_at_with_component_overrides(
+                &layout.info.image_size,
+                tile_number,
+                tile_part.coding_style,
+                &tile_part.component_coding_styles,
+                &tile_part.component_quantizations,
+                &tile_part.roi_shifts,
+                limits,
+            );
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                crate::specs::part2_grid_plan_public_equivalent(&layout.info.image_size,tile_part.coding_style,&tile_part.component_coding_styles,
+                    &tile_part.component_quantizations,&tile_part.roi_shifts,(tile_number,0),(false,74,false,false),limits);
+                if let Err(error)=plan_result {super::jpip_snapshot_grid_plan_error(current_root,native_parts,error);}
+            }
+            let mut plan = plan_result?;
+            #[cfg(verus_keep_ghost)]
+            proof_decl! { let ghost initial_plan = crate::decode::progression_plan_view(&plan); }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(crate::specs::part2_progression_tile_plan(&layout.info.image_size,
+                    tile_part.coding_style, &tile_part.component_coding_styles,
+                    &tile_part.component_quantizations, &tile_part.roi_shifts,
+                    (tile_number, 0), (false, 74, false, false), limits)
+                    == Ok(crate::decode::progression_plan_view(&plan)));
+            }
+            maximum_layers = maximum_layers.max(tile_part.coding_style.layers);
+            let precinct_count = plan.precincts().len();
+            let layer_count = usize::from(tile_part.coding_style.layers);
+            let mut ordinals = vec![vec![None; layer_count]; precinct_count];
+            let mut order = Vec::new();
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                super::jpip_snapshot_iterator_errors(current_root, native_parts, initial_plan);
+            }
+            let mut iterator = crate::packet::ProgressionPacketIterator::new(
+                plan.grid(),
+                tile_part.coding_style.progression_order,
+                &tile_part.progression_changes,
+                limits,
+            )?;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(crate::specs::part1_progression_iterator_initial(
+                    crate::decode::progression_plan_view(&plan).grid,
+                    tile_part.coding_style.progression_order,
+                    crate::codestream::progression_changes_view(&tile_part.progression_changes),
+                    crate::limits::resource_work_limit(limits))
+                    == Ok(crate::packet::progression_packet_iterator_view(&iterator)));
+            }
+            let progression_code = match tile_part.coding_style.progression_order {
+                crate::codestream::ProgressionOrder::Lrcp => 0,
+                crate::codestream::ProgressionOrder::Rlcp => 1,
+                crate::codestream::ProgressionOrder::Rpcl => 2,
+                crate::codestream::ProgressionOrder::Pcrl => 3,
+                crate::codestream::ProgressionOrder::Cprl => 4,
+            };
+            if !crate::refinement::jpip_progression_supported(progression_code) {
+                return Err(DecodeError::malformed(
+                    0,
+                    MalformedKind::InvalidProgressionOrderChange,
+                ));
+            }
+            #[cfg(verus_keep_ghost)]
+            proof_decl! {
+                let ghost order_grid = crate::decode::progression_plan_view(&plan).grid;
+                let ghost order_iterator = crate::packet::progression_packet_iterator_view(&iterator);
+                let ghost order_ordinals = ordinals@.map_values(|row: Vec<Option<u16>>| row@);
+                let ghost order_initial = order@;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(order_initial.len() == 0);
+                assert(order_ordinals.len() == precinct_count);
+                assert forall|row: int| 0 <= row < order_ordinals.len()
+                    implies #[trigger] order_ordinals[row].len() == layer_count by {
+                }
+                assert forall|row: int, layer: int|
+                    0 <= row < order_ordinals.len() && 0 <= layer < layer_count
+                        implies #[trigger] order_ordinals[row][layer] == None::<u16> by {
+                    super::jpip_none_row_clone_law::<u16>();
+                    reveal(vstd::pervasive::cloned);
+                    reveal(vstd::pervasive::strictly_cloned);
+                }
+                assert forall|row: int| 0 <= row < order_ordinals.len()
+                    implies #[trigger] order_ordinals[row]
+                        == Seq::new(tile_part.coding_style.layers as nat, |_layer: int| None::<u16>) by {
+                    assert(order_ordinals[row] =~= Seq::new(layer_count as nat, |_layer: int| None::<u16>));
+                }
+                assert(order_ordinals =~= Seq::new(initial_plan.precincts.len(), |_row: int|
+                    Seq::new(tile_part.coding_style.layers as nat, |_layer: int| None::<u16>)));
+                super::jpip_snapshot_order_errors(current_root, native_parts, initial_plan, order_iterator);
+            }
+            build_automatic_order(&plan, &mut iterator, &mut ordinals, &mut order, limits)?;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(crate::specs::part2_jpip_snapshot_order(order_iterator,
+                    crate::limits::resource_work_limit(limits), 0, order_ordinals, order_initial) == Ok(order@));
+                assert(super::jpip_snapshot_plan_order_known(
+                    current_root, native_parts, initial_plan, order_iterator, order@));
+                crate::specs::part2_jpip_order_phase_prefix_bounds(order_grid, order_iterator,
+                    order_ordinals, order_initial, 0, crate::limits::resource_work_limit(limits));
+                assert forall|index: int| 0 <= index < order.len()
+                    implies (#[trigger] order@[index].1 as nat) < precinct_count by {
+                }
+                assert forall|index: int| 0 <= index < order.len()
+                    implies (#[trigger] order@[index].0.layer as nat) < layer_count by {
+                }
+            }
+
+            let mut parsed = vec![vec![None; layer_count]; precinct_count];
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(parsed.len() == precinct_count);
+                assert forall|row: int| 0 <= row < parsed.len()
+                    implies #[trigger] parsed@[row]@.len() == layer_count by {
+                }
+            }
+            let mut offsets = vec![0_u64; precinct_count];
+            #[cfg(verus_keep_ghost)]
+            proof! { super::jpip_snapshot_mapping_capacity_error(current_root, native_parts, initial_plan, order_iterator, order@); }
+            let mut databins = crate::allocation::empty_with_capacity(precinct_count)?;
+            let grid = plan.grid();
+            #[cfg(verus_keep_ghost)]
+            proof_decl! {
+                let ghost mapping_input = crate::specs::Part2JpipSnapshotInput {
+                    cache: jpip_cache_view(self), stream: codestream,
+                    selected: super::jpip_snapshot_selection_view(selection),
+                    components: super::jpip_packet_selection_view(packet_selection), limits,
+                };
+                let ghost mapping_plan = crate::decode::progression_plan_view(&plan);
+                let ghost mapping_goal = crate::specs::part2_jpip_snapshot_databins(
+                    mapping_input, tile_count, components, tile_index, mapping_plan, 0, Seq::empty());
+                let ghost tile_capacity = crate::specs::Part2JpipSnapshotEvent::Capacity {
+                    site: 3, tile: tile_index, elements: precinct_count, succeeded: true };
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(databins@.map_values(|id: DatabinId| super::databin_id_view(id))
+                    =~= Seq::<crate::specs::Part2JpipDatabin>::empty());
+                assert forall|row: int, layer: int|
+                    0 <= row < parsed.len() && 0 <= layer < layer_count
+                        implies #[trigger] parsed@[row]@[layer].is_none() by {
+                    super::jpip_none_row_clone_law::<Vec<u8>>();
+                    reveal(vstd::pervasive::cloned);
+                    reveal(vstd::pervasive::strictly_cloned);
+                }
+                assert forall|row: int| 0 <= row < parsed.len()
+                    implies #[trigger] jpip_parsed_packet_matrix(parsed@)[row]
+                        == Seq::new(native_parts[0].coding_style.layers as nat, |_layer: int| None::<Seq<u8>>) by {
+                    assert(jpip_parsed_packet_matrix(parsed@)[row]
+                        =~= Seq::new(layer_count as nat, |_layer: int| None::<Seq<u8>>));
+                }
+                assert(jpip_parsed_packet_matrix(parsed@) =~= Seq::new(initial_plan.precincts.len(),
+                    |_row: int| Seq::new(native_parts[0].coding_style.layers as nat, |_layer: int| None::<Seq<u8>>)));
+                assert(offsets@ =~= Seq::new(initial_plan.precincts.len(), |_row: int| 0u64));
+                assert forall|error: DecodeError| mapping_goal == Err(error)
+                    implies crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self), codestream,
+                        super::jpip_snapshot_selection_view(selection), super::jpip_packet_selection_view(packet_selection),
+                        limits, Err(error)) by {
+                    super::jpip_snapshot_mapping_error(current_root, native_parts, initial_plan, order_iterator, order@, error);
+                }
+            }
+            let mut mapping_index = 0_usize;
+            #[cfg_attr(
+                verus_keep_ghost,
+                verus_spec(
+                    invariant initial_tile_root == super::jpip_snapshot_collection_entry_root(
+                        self, codestream, selection, packet_selection, limits, layout,
+                        tile_headers, normalized_tiles, normalized_main, template, tile_count, components,
+                        &initial_tiles),
+                    mapping_index <= precinct_count,
+                        databins.len() == mapping_index,
+                        super::jpip_snapshot_inputs_match(mapping_input, self, codestream, selection, packet_selection, limits),
+                        mapping_plan == crate::decode::progression_plan_view(&plan),
+                        initial_plan == mapping_plan,
+                        super::jpip_snapshot_inputs_match(current_root.input, self, codestream, selection, packet_selection, limits),
+                        current_root.input == initial_tile_root.input,
+                        current_root.prefix == initial_tile_root.prefix,
+                        super::jpip_snapshot_root_frame(current_root, normalized_main@,
+                            tile_headers@.map_values(|header: Vec<u8>| header@),
+                            normalized_tiles@.map_values(|parts: Vec<Vec<u8>>| parts@.map_values(|header: Vec<u8>| header@)),
+                            crate::codestream::decoder_layout_input_view(layout), super::jpip_automatic_tiles_view(automatic_tiles@)),
+                        maximum_layers == if tile_part.coding_style.layers > current_root.maximum {
+                            tile_part.coding_style.layers } else { current_root.maximum },
+                        super::jpip_snapshot_active_tile(current_root, tile_count, components, tile_index,
+                            raw_tiles, normalized_tiles@.map_values(|parts: Vec<Vec<u8>>|
+                                parts@.map_values(|header: Vec<u8>| header@))),
+                        super::jpip_snapshot_plan_order_known(current_root, native_parts, initial_plan, order_iterator, order@),
+                        native_parts[0] == crate::codestream::tile_part_owned_view(tile_part),
+                        native_parts == tile_parts@.map_values(
+                            |part: &crate::codestream::TilePartPayload<'_>| crate::codestream::tile_part_owned_view(part)),
+                        jpip_parsed_packet_matrix(parsed@) == Seq::new(initial_plan.precincts.len(),
+                            |_row: int| Seq::new(native_parts[0].coding_style.layers as nat, |_layer: int| None::<Seq<u8>>)),
+                        offsets@ == Seq::new(initial_plan.precincts.len(), |_row: int| 0u64),
+                        tile_capacity == (crate::specs::Part2JpipSnapshotEvent::Capacity {
+                            site: 3, tile: tile_index, elements: precinct_count, succeeded: true }),
+                        crate::packet::packet_grid_view(grid) == mapping_plan.grid,
+                        mapping_plan.precincts.len() == precinct_count,
+                        mapping_goal == crate::specs::part2_jpip_snapshot_databins(
+                            mapping_input, tile_count, components, tile_index, mapping_plan, 0, Seq::empty()),
+                        mapping_goal == crate::specs::part2_jpip_snapshot_databins(
+                            mapping_input, tile_count, components, tile_index, mapping_plan, mapping_index as nat,
+                            databins@.map_values(|id: DatabinId| super::databin_id_view(id))),
+                        forall|error: DecodeError| mapping_goal == Err(error) ==>
+                            crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self), codestream,
+                                super::jpip_snapshot_selection_view(selection), super::jpip_packet_selection_view(packet_selection),
+                                limits, Err(error)),
+                        tile_index < tile_headers.len(),
+                        tile_number as nat == tile_index as nat,
+                        raw_tiles == tile_headers@.map_values(|header: Vec<u8>| header@),
+                        forall|index: int| 0 <= index < raw_tiles.len() ==>
+                            index <= u16::MAX as nat
+                                && crate::specs::part2_jpip_parse_transitions(raw_tiles[index], index as u16).is_ok(),
+                        forall|index: int| 0 <= index < order.len() ==>
+                            (#[trigger] order@[index].1 as nat) < precinct_count,
+                        forall|index: int| 0 <= index < order.len() ==>
+                            (#[trigger] order@[index].0.layer as nat) < layer_count,
+                        parsed.len() == precinct_count,
+                        forall|row: int| 0 <= row < parsed.len() ==>
+                            #[trigger] parsed@[row]@.len() == layer_count,
+                    decreases precinct_count - mapping_index,
+                )
+            )]
+            while mapping_index < precinct_count {
+                #[cfg(verus_keep_ghost)]
+                proof! { reveal(crate::specs::part2_jpip_snapshot_databins); }
+                #[cfg(verus_keep_ghost)]
+                proof_decl! {
+                    let ghost before_databins = databins@.map_values(
+                        |id: DatabinId| super::databin_id_view(id));
+                }
+                let (component, resolution, precinct) = plan
+                    .precincts()
+                    .get(mapping_index)
+                    .ok_or_else(|| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow))?
+                    .coordinate();
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert((component, resolution, precinct) == (
+                        mapping_plan.precincts[mapping_index as int].component,
+                        mapping_plan.precincts[mapping_index as int].resolution,
+                        mapping_plan.precincts[mapping_index as int].precinct));
+                }
+                let in_class = automatic_precinct_in_class(
+                    tile_count,
+                    u64::from(components),
+                    tile_index as u64,
+                    component,
+                    resolution,
+                    precinct,
+                    grid,
+                )?;
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(crate::specs::part2_jpip_snapshot_in_class(tile_count, components as u64,
+                        tile_index as u64, component, resolution, precinct,
+                        crate::packet::packet_grid_view(grid)) == Ok(in_class));
+                }
+                databins.push(DatabinId::new(0, codestream, in_class)?);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(databins@.map_values(|id: DatabinId| super::databin_id_view(id))
+                        =~= before_databins.push(super::databin_id_view(databins@[mapping_index as int])));
+                }
+                mapping_index += 1;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                reveal(crate::specs::part2_jpip_snapshot_databins);
+                assert(mapping_goal == Ok(databins@.map_values(|id: DatabinId| super::databin_id_view(id))));
+                assert(tile_index < tile_headers.len());
+            }
+            let source_tile_header = tile_headers
+                .get(tile_index)
+                .ok_or_else(|| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow))?;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(source_tile_header@ == raw_tiles[tile_index as int]);
+                assert(crate::specs::part2_jpip_parse_transitions(source_tile_header@, tile_number).is_ok());
+                assert forall|error: DecodeError|
+                    super::jpip_transitions_outcome(Err(error))
+                        != crate::specs::part2_jpip_parse_transitions(source_tile_header@, tile_number) by {
+                }
+                assert forall|error: DecodeError|
+                    super::jpip_transitions_outcome(Err(error))
+                        == crate::specs::part2_jpip_parse_transitions(source_tile_header@, tile_number)
+                    implies crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self),
+                        codestream, super::jpip_snapshot_selection_view(selection),
+                        super::jpip_packet_selection_view(packet_selection), limits, Err(error)) by {
+                }
+            }
+            let transitions = parse_tile_part_transitions(source_tile_header, tile_number)?;
+            let mut transition_index = 0_usize;
+            let mut transition_packets = 0_u64;
+            let mut transition_bytes = 0_u64;
+            let mut blocked = vec![false; precinct_count];
+            #[cfg(verus_keep_ghost)]
+            proof_decl! {
+                let ghost acquisition_input = crate::specs::Part2JpipSnapshotInput {
+                    cache: jpip_cache_view(self), stream: codestream,
+                    selected: super::jpip_snapshot_selection_view(selection),
+                    components: super::jpip_packet_selection_view(packet_selection), limits,
+                };
+                let ghost acquisition_parts = tile_parts@.map_values(
+                    |part: &crate::codestream::TilePartPayload<'_>| crate::codestream::tile_part_owned_view(part));
+                let ghost acquisition_transitions = super::jpip_transitions_view(&transitions);
+                let ghost acquisition_databins = databins@.map_values(
+                    |id: DatabinId| super::databin_id_view(id));
+                let ghost acquisition_order = order@;
+                let ghost acquisition_initial = crate::specs::Part2JpipSnapshotPacketState {
+                    precincts: crate::decode::progression_plan_view(&plan).precincts,
+                    parsed: jpip_parsed_packet_matrix(parsed@), offsets: offsets@, blocked: blocked@,
+                    transition: transition_index, packets: transition_packets, bytes: transition_bytes,
+                };
+                let ghost acquisition_goal = crate::specs::part2_jpip_snapshot_parse_packets(
+                    acquisition_input, acquisition_parts, acquisition_transitions, acquisition_databins,
+                    acquisition_order, 0, acquisition_initial);
+                let ghost copy_root=|events:Seq<crate::specs::Part2JpipSnapshotEvent>|crate::specs::part2_copy_packets_run(
+                    acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,0,acquisition_initial,events);
+                let ghost mut copy_events=Seq::<crate::specs::Part2JpipSnapshotEvent>::empty();
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(current_root.input == acquisition_input);
+                assert(acquisition_parts == native_parts);
+                let canonical = super::jpip_snapshot_initial_packets(initial_plan, native_parts[0].coding_style.layers);
+                assert(acquisition_initial.precincts == canonical.precincts);
+                assert(acquisition_initial.parsed == canonical.parsed);
+                assert(acquisition_initial.offsets == canonical.offsets);
+                assert(blocked@ =~= Seq::new(precinct_count as nat, |_index: int| false)) by {
+                    reveal(vstd::pervasive::cloned);
+                    reveal(vstd::pervasive::strictly_cloned);
+                }
+                assert(acquisition_initial.blocked == canonical.blocked);
+                assert(acquisition_initial.transition == canonical.transition);
+                assert(acquisition_initial.packets == canonical.packets);
+                assert(acquisition_initial.bytes == canonical.bytes);
+                assert(acquisition_initial == super::jpip_snapshot_initial_packets(
+                    initial_plan, native_parts[0].coding_style.layers));
+                assert forall|events:Seq<crate::specs::Part2JpipSnapshotEvent>|copy_root(copy_events+events)
+                    ==crate::specs::part2_copy_packets_run(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,0,acquisition_initial,events)
+                    by {assert(copy_events+events =~= events);}
+                super::jpip_snapshot_tile_acquisition_prefix(current_root, native_parts, initial_plan,
+                    order_iterator, acquisition_order, acquisition_databins, acquisition_transitions, acquisition_initial);
+                assert(super::jpip_snapshot_tile_acquisition_known(current_root, acquisition_parts,
+                    acquisition_transitions, acquisition_databins, acquisition_order, acquisition_initial, tile_capacity));
+                assert forall|error: DecodeError| acquisition_goal == Err(error)
+                    implies crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self), codestream,
+                        super::jpip_snapshot_selection_view(selection), super::jpip_packet_selection_view(packet_selection),
+                        limits, Err(error)) by {
+                    super::jpip_snapshot_acquisition_error(current_root, acquisition_parts, acquisition_transitions,
+                        acquisition_databins, acquisition_order, acquisition_initial, tile_capacity, error);
+                }
+            }
+            let mut order_index = 0_usize;
+            #[cfg_attr(
+                verus_keep_ghost,
+                verus_spec(
+                    invariant initial_tile_root == super::jpip_snapshot_collection_entry_root(
+                        self, codestream, selection, packet_selection, limits, layout,
+                        tile_headers, normalized_tiles, normalized_main, template, tile_count, components,
+                        &initial_tiles),
+                    order_index <= order.len(),
+                        super::jpip_snapshot_inputs_match(current_root.input, self, codestream, selection, packet_selection, limits),
+                        current_root.input == initial_tile_root.input,
+                        current_root.prefix == initial_tile_root.prefix,
+                        super::jpip_snapshot_root_frame(current_root, normalized_main@,
+                            tile_headers@.map_values(|header: Vec<u8>| header@),
+                            normalized_tiles@.map_values(|parts: Vec<Vec<u8>>| parts@.map_values(|header: Vec<u8>| header@)),
+                            crate::codestream::decoder_layout_input_view(layout), super::jpip_automatic_tiles_view(automatic_tiles@)),
+                        maximum_layers == if tile_part.coding_style.layers > current_root.maximum {
+                            tile_part.coding_style.layers } else { current_root.maximum },
+                        super::jpip_snapshot_active_tile(current_root, tile_count, components, tile_index,
+                            raw_tiles, normalized_tiles@.map_values(|parts: Vec<Vec<u8>>|
+                                parts@.map_values(|header: Vec<u8>| header@))),
+                        current_root.input == acquisition_input,
+                        acquisition_parts.len() != 0,
+                        acquisition_parts[0] == crate::codestream::tile_part_owned_view(tile_part),
+                        super::jpip_snapshot_tile_acquisition_known(current_root, acquisition_parts,
+                            acquisition_transitions, acquisition_databins, acquisition_order, acquisition_initial, tile_capacity),
+                        tile_capacity == (crate::specs::Part2JpipSnapshotEvent::Capacity {
+                            site: 3, tile: tile_index, elements: precinct_count, succeeded: true }),
+                        acquisition_input.cache == jpip_cache_view(self),
+                        acquisition_input.limits == limits,
+                        acquisition_input.selected == super::jpip_snapshot_selection_view(selection),
+                        acquisition_input.components == super::jpip_packet_selection_view(packet_selection),
+                        tile_number as nat == tile_index as nat,
+                        acquisition_parts == tile_parts@.map_values(
+                            |part: &crate::codestream::TilePartPayload<'_>| crate::codestream::tile_part_owned_view(part)),
+                        acquisition_transitions == super::jpip_transitions_view(&transitions),
+                        acquisition_databins == databins@.map_values(|id: DatabinId| super::databin_id_view(id)),
+                        acquisition_order == order@,
+                        acquisition_goal == crate::specs::part2_jpip_snapshot_parse_packets(
+                            acquisition_input, acquisition_parts, acquisition_transitions, acquisition_databins,
+                            acquisition_order, 0, acquisition_initial),
+                        forall|error: DecodeError| acquisition_goal == Err(error) ==>
+                            crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self), codestream,
+                                super::jpip_snapshot_selection_view(selection), super::jpip_packet_selection_view(packet_selection),
+                                limits, Err(error)),
+                        acquisition_goal == crate::specs::part2_jpip_snapshot_parse_packets(
+                            acquisition_input, acquisition_parts, acquisition_transitions, acquisition_databins,
+                            acquisition_order, order_index as nat, crate::specs::Part2JpipSnapshotPacketState {
+                                precincts: crate::decode::progression_plan_view(&plan).precincts,
+                                parsed: jpip_parsed_packet_matrix(parsed@), offsets: offsets@, blocked: blocked@,
+                                transition: transition_index, packets: transition_packets, bytes: transition_bytes,
+                            }),
+                        crate::decode::progression_plan_view(&plan).precincts.len()==precinct_count,
+                        forall|events:Seq<crate::specs::Part2JpipSnapshotEvent>| #[trigger] copy_root(events)==crate::specs::part2_copy_packets_run(
+                            acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,0,acquisition_initial,events),
+                        crate::specs::part2_cold_phase(copy_root,copy_events,|events|crate::specs::part2_copy_packets_run(
+                            acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,order_index as nat,
+                            crate::specs::Part2JpipSnapshotPacketState {precincts:crate::decode::progression_plan_view(&plan).precincts,
+                                parsed:jpip_parsed_packet_matrix(parsed@),offsets:offsets@,blocked:blocked@,transition:transition_index,packets:transition_packets,bytes:transition_bytes},events)),
+                        blocked.len() == precinct_count,
+                        forall|index: int| 0 <= index < order.len() ==>
+                            (#[trigger] order@[index].1 as nat) < precinct_count,
+                        forall|index: int| 0 <= index < order.len() ==>
+                            (#[trigger] order@[index].0.layer as nat) < layer_count,
+                        parsed.len() == precinct_count,
+                        forall|row: int| 0 <= row < parsed.len() ==>
+                            #[trigger] parsed@[row]@.len() == layer_count,
+                    decreases order.len() - order_index,
+                )
+            )]
+            while order_index < order.len() {
+                #[cfg(verus_keep_ghost)]
+                proof_decl! {
+                    let ghost copy_before=crate::specs::Part2JpipSnapshotPacketState {
+                        precincts:crate::decode::progression_plan_view(&plan).precincts,parsed:jpip_parsed_packet_matrix(parsed@),
+                        offsets:offsets@,blocked:blocked@,transition:transition_index,packets:transition_packets,bytes:transition_bytes};
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! { reveal(crate::specs::part2_jpip_snapshot_parse_packets); }
+                let (coordinate, execution) = order[order_index];
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(execution < blocked.len()); }
+                if *blocked
+                    .get(execution)
+                    .ok_or_else(|| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow))?
+                {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {crate::specs::part2_copy_packets_skip(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,order_index as nat,copy_before,copy_before);}
+                    order_index += 1;
+                    continue;
+                }
+                let state = *tile_parts
+                    .get(transition_index)
+                    .ok_or_else(
+                        #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
+                            ensures result == crate::specs::part2_jpip_cache_error(0, MalformedKind::InvalidTilePart),
+                        ))]
+                        || DecodeError::malformed(0, MalformedKind::InvalidTilePart),
+                    )?;
+                let databin = *databins.get(execution).ok_or_else(
+                    #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
+                            ensures result == crate::specs::part2_jpip_range_overflow(0),
+                        ))]
+                    || DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
+                )?;
+                let prefix = self.databin_prefix(databin);
+                let offset = *offsets.get(execution).ok_or_else(
+                    #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
+                            ensures result == crate::specs::part2_jpip_range_overflow(0),
+                        ))]
+                    || DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
+                )?;
+                let start = usize::try_from(offset).map_err(
+                    #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
+                            ensures result == crate::specs::part2_jpip_range_overflow(0),
+                        ))]
+                    |_error| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
+                )?;
+                if start >= prefix.len() {
+                    *blocked.get_mut(execution).ok_or_else(|| {
+                        DecodeError::malformed(0, MalformedKind::ArithmeticOverflow)
+                    })? = true;
+                    #[cfg(verus_keep_ghost)]
+                    proof! {crate::specs::part2_copy_packets_skip(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,order_index as nat,copy_before,
+                    crate::specs::Part2JpipSnapshotPacketState {blocked:blocked@,..copy_before});}
+                    order_index += 1;
+                    continue;
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! { assert((order_index & 65535usize) <= u16::MAX as usize) by(bit_vector); }
+                let sequence = u16::try_from(order_index & usize::from(u16::MAX))
+                    .map_err(|_| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow))?;
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    if execution < crate::decode::progression_plan_view(&plan).precincts.len() {
+                        super::jpip_snapshot_decode_packet_known(
+                            crate::decode::progression_plan_view(&plan).precincts[execution as int],
+                            state, prefix@.subrange(start as int, prefix.len() as int),
+                            sequence, coordinate.layer, limits);
+                    }
+                }
+                #[cfg(verus_keep_ghost)]
+                proof_decl! {
+                    let ghost copy_admit=crate::specs::Part2CopyPacketDecode {coordinate,execution,part:crate::codestream::tile_part_owned_view(state),
+                        id:super::databin_id_view(databin),prefix:prefix@,offset,sequence};
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {crate::specs::part2_copy_packets_decode(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,order_index as nat,copy_before,copy_admit);}
+                let decoded = decode_automatic_precinct(
+                    &mut plan,
+                    execution,
+                    state,
+                    &prefix,
+                    start,
+                    sequence,
+                    coordinate.layer,
+                    limits,
+                );
+                #[cfg(verus_keep_ghost)]
+                proof_decl! {let ghost copy_decoded=(decoded,crate::decode::progression_plan_view(&plan).precincts[execution as int]);}
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let child=|events|crate::specs::part2_jpip_packet_copy_run(copy_before.precincts[execution as int],copy_admit.part,
+                        prefix@.subrange(start as int,prefix@.len() as int),sequence,coordinate.layer,limits,events);
+                    let next=|value:(Result<usize,DecodeError>,crate::specs::Part1PacketPrecinctState),rest|match crate::specs::part2_copy_packet_finish(acquisition_input,acquisition_transitions,copy_before,copy_admit,value){
+                        Err(error)=>Some((Err(error),rest)),Ok(after)=>crate::specs::part2_copy_packets_run(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,order_index as nat+1,after,rest)};
+                    crate::specs::part2_jpip_packet_copy_frames(copy_before.precincts[execution as int],copy_admit.part,
+                        prefix@.subrange(start as int,prefix@.len() as int),sequence,coordinate.layer,limits,copy_decoded);
+                    copy_events=crate::specs::part2_decode_prefix_advance(copy_root,child,next,copy_events,copy_decoded);
+                    if decoded==Err(DecodeError::AllocationFailed){
+                        assert(crate::specs::part2_cold_prefix(copy_root,copy_events,Err(DecodeError::AllocationFailed)));
+                        assert(crate::specs::part2_cold_framed(copy_root,Err(DecodeError::AllocationFailed)));
+                        crate::specs::part2_cold_framed_extensional(copy_root,
+                            |events|crate::specs::part2_copy_packets_run(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,0,acquisition_initial,events),
+                            Err(DecodeError::AllocationFailed));
+                        super::jpip_snapshot_copy_error(current_root,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,acquisition_initial,tile_capacity,DecodeError::AllocationFailed);
+                    }
+                }
+                match decoded {
+                    Ok(consumed) => {
+                        if consumed == 0 {
+                            return Err(DecodeError::malformed(
+                                offset,
+                                MalformedKind::InvalidPacketLength,
+                            ));
+                        }
+                        let end = start.checked_add(consumed).ok_or_else(
+                            #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
+                                ensures result == crate::specs::part2_jpip_range_overflow(offset),
+                            ))]
+                            || DecodeError::malformed(offset, MalformedKind::ArithmeticOverflow),
+                        )?;
+                        let packet_slice = prefix.get(start..end).ok_or_else(
+                            #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
+                                ensures result == crate::specs::part2_jpip_cache_error(offset, MalformedKind::Truncated),
+                            ))]
+                            || { DecodeError::malformed(offset, MalformedKind::Truncated) },
+                        )?;
+                        #[cfg(verus_keep_ghost)]
+                        proof_decl! {
+                            let ghost before_native = parsed@;
+                            let ghost before_parsed = jpip_parsed_packet_matrix(parsed@);
+                        }
+                        *(match parsed.get_mut(execution) {
+                            Some(layers) => layers.get_mut(usize::from(coordinate.layer)),
+                            None => None,
+                        })
+                        .ok_or_else(|| {
+                            DecodeError::malformed(0, MalformedKind::ArithmeticOverflow)
+                        })? = Some(copy_bytes(packet_slice));
+                        #[cfg(verus_keep_ghost)]
+                        proof! {
+                            assert((execution as nat) < before_parsed.len());
+                            assert((coordinate.layer as nat) < before_parsed[execution as int].len());
+                            assert(parsed@ =~= before_native.update(execution as int, parsed@[execution as int]));
+                            assert(parsed@[execution as int]@ =~= before_native[execution as int]@.update(
+                                coordinate.layer as int, parsed@[execution as int]@[coordinate.layer as int]));
+                            assert(jpip_parsed_packet_value(
+                                parsed@[execution as int]@[coordinate.layer as int]) == Some(packet_slice@));
+                            jpip_parsed_packet_matrix_update(before_native, execution as int, parsed@[execution as int]);
+                            jpip_parsed_packet_row_update(before_native[execution as int], parsed@[execution as int],
+                                coordinate.layer as int, parsed@[execution as int]@[coordinate.layer as int]);
+                            assert(jpip_parsed_packet_matrix(parsed@) == before_parsed.update(
+                                execution as int, before_parsed[execution as int].update(
+                                    coordinate.layer as int, Some(packet_slice@))));
+                            assert(crate::specs::part2_jpip_packet_matrix_write(
+                                before_parsed, jpip_parsed_packet_matrix(parsed@),
+                                execution, coordinate.layer, packet_slice@));
+                        }
+                        *offsets.get_mut(execution).ok_or_else(|| {
+                            DecodeError::malformed(0, MalformedKind::ArithmeticOverflow)
+                        })? = end as u64;
+                        transition_packets = transition_packets.checked_add(1).ok_or_else(
+                            #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
+                                    ensures result == crate::specs::part2_jpip_range_overflow(0),
+                                ))]
+                            || DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
+                        )?;
+                        transition_bytes =
+                            transition_bytes.checked_add(consumed as u64).ok_or_else(
+                                #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
+                                    ensures result == crate::specs::part2_jpip_range_overflow(0),
+                                ))]
+                                || DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
+                            )?;
+                        let transition = transitions.get(transition_index).ok_or_else(
+                            #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
+                                ensures result == crate::specs::part2_jpip_cache_error(0, MalformedKind::InvalidTilePart),
+                            ))]
+                            || { DecodeError::malformed(0, MalformedKind::InvalidTilePart) },
+                        )?;
+                        let boundary = match transition.packet_count() {
+                            Some(count) => transition_packets == count,
+                            None => match transition.data_length() {
+                                Some(length) => transition_bytes == length,
+                                None => false,
+                            },
+                        };
+                        let next_transition = transition_index.checked_add(1).ok_or_else(
+                            #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
+                                ensures result == crate::specs::part2_jpip_range_overflow(0),
+                            ))]
+                            || DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
+                        )?;
+                        if boundary && next_transition < transitions.len() {
+                            transition_index = next_transition;
+                            transition_packets = 0;
+                            transition_bytes = 0;
+                        }
+                    }
+                    Err(DecodeError::MalformedInput {
+                        kind: MalformedKind::Truncated,
+                        ..
+                    }) if !self.is_complete(databin) => {
+                        *blocked.get_mut(execution).ok_or_else(|| {
+                            DecodeError::malformed(0, MalformedKind::ArithmeticOverflow)
+                        })? = true;
+                    }
+                    Err(error) => return Err(error),
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let after=crate::specs::Part2JpipSnapshotPacketState {precincts:crate::decode::progression_plan_view(&plan).precincts,
+                        parsed:jpip_parsed_packet_matrix(parsed@),offsets:offsets@,blocked:blocked@,transition:transition_index,packets:transition_packets,bytes:transition_bytes};
+                    assert(crate::specs::part2_copy_packet_finish(acquisition_input,acquisition_transitions,copy_before,copy_admit,copy_decoded)==Ok(after));
+                    assert(crate::specs::part2_cold_phase(copy_root,copy_events,|events|crate::specs::part2_copy_packets_run(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,order_index as nat+1,after,events)));
+                }
+                order_index += 1;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                reveal(crate::specs::part2_jpip_snapshot_parse_packets);
+                assert(crate::specs::part2_jpip_snapshot_parse_packets(acquisition_input,
+                    acquisition_parts, acquisition_transitions, acquisition_databins, acquisition_order,
+                    0, acquisition_initial) == Ok(crate::specs::Part2JpipSnapshotPacketState {
+                        precincts: crate::decode::progression_plan_view(&plan).precincts,
+                        parsed: jpip_parsed_packet_matrix(parsed@), offsets: offsets@, blocked: blocked@,
+                        transition: transition_index, packets: transition_packets, bytes: transition_bytes,
+                    }));
+                let final_state=crate::specs::Part2JpipSnapshotPacketState {
+                    precincts:crate::decode::progression_plan_view(&plan).precincts,parsed:jpip_parsed_packet_matrix(parsed@),
+                    offsets:offsets@,blocked:blocked@,transition:transition_index,packets:transition_packets,bytes:transition_bytes};
+                crate::specs::part2_copy_packets_end(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,order_index as nat,final_state);
+                assert(crate::specs::part2_cold_prefix(copy_root,copy_events,Ok(final_state)));
+            }
+
+            let tile_is_selected = jpip_tile_selected(selection, tile_number);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                super::jpip_snapshot_packet_capacity_error(current_root, acquisition_parts, acquisition_transitions,
+                    acquisition_databins, acquisition_order, acquisition_initial,
+                    crate::specs::Part2JpipSnapshotPacketState {
+                        precincts: crate::decode::progression_plan_view(&plan).precincts,
+                        parsed: jpip_parsed_packet_matrix(parsed@), offsets: offsets@, blocked: blocked@,
+                        transition: transition_index, packets: transition_packets, bytes: transition_bytes,
+                    }, tile_capacity,copy_events);
+            }
+            let mut packets = crate::allocation::empty_with_capacity(order.len())?;
+            #[cfg(verus_keep_ghost)]
+            proof_decl! {
+                let ghost acquisition_final = crate::specs::Part2JpipSnapshotPacketState {
+                    precincts: crate::decode::progression_plan_view(&plan).precincts,
+                    parsed: jpip_parsed_packet_matrix(parsed@), offsets: offsets@, blocked: blocked@,
+                    transition: transition_index, packets: transition_packets, bytes: transition_bytes,
+                };
+                let ghost packet_copy_events=copy_events;
+                let ghost packet_events = seq![crate::specs::Part2JpipSnapshotEvent::Capacity {
+                    site: 4, tile: tile_index, elements: order.len(), succeeded: true }];
+                let ghost packet_goal = crate::specs::part2_jpip_snapshot_make_packets(acquisition_input,
+                    tile_number, tile_part.component_coding_styles, acquisition_order,
+                    acquisition_databins, acquisition_final, 0, Seq::empty());
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(packets@.map_values(|packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet))
+                    =~= Seq::<crate::specs::Part2JpipAutomaticPacket>::empty());
+                assert forall|error: DecodeError| packet_goal == Err(error)
+                    implies crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self), codestream,
+                        super::jpip_snapshot_selection_view(selection), super::jpip_packet_selection_view(packet_selection),
+                        limits, Err(error)) by {
+                    super::jpip_snapshot_packet_error(current_root, acquisition_parts, acquisition_transitions,
+                        acquisition_databins, acquisition_order, acquisition_initial, acquisition_final, tile_capacity, error,packet_copy_events);
+                }
+            }
+            let mut order_index = 0_usize;
+            #[cfg_attr(
+                verus_keep_ghost,
+                verus_spec(
+                    invariant initial_tile_root == super::jpip_snapshot_collection_entry_root(
+                        self, codestream, selection, packet_selection, limits, layout,
+                        tile_headers, normalized_tiles, normalized_main, template, tile_count, components,
+                        &initial_tiles),
+                    order_index <= order.len(),
+                        crate::specs::part2_cold_prefix(|events|crate::specs::part2_copy_packets_run(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,0,acquisition_initial,events),
+                            packet_copy_events,Ok(acquisition_final)),
+                        super::jpip_snapshot_inputs_match(current_root.input, self, codestream, selection, packet_selection, limits),
+                        current_root.input == initial_tile_root.input,
+                        current_root.prefix == initial_tile_root.prefix,
+                        super::jpip_snapshot_root_frame(current_root, normalized_main@,
+                            tile_headers@.map_values(|header: Vec<u8>| header@),
+                            normalized_tiles@.map_values(|parts: Vec<Vec<u8>>| parts@.map_values(|header: Vec<u8>| header@)),
+                            crate::codestream::decoder_layout_input_view(layout), super::jpip_automatic_tiles_view(automatic_tiles@)),
+                        maximum_layers == if tile_part.coding_style.layers > current_root.maximum {
+                            tile_part.coding_style.layers } else { current_root.maximum },
+                        super::jpip_snapshot_active_tile(current_root, tile_count, components, tile_index,
+                            raw_tiles, normalized_tiles@.map_values(|parts: Vec<Vec<u8>>|
+                                parts@.map_values(|header: Vec<u8>| header@))),
+                        current_root.input == acquisition_input,
+                        acquisition_parts.len() != 0,
+                        acquisition_parts[0] == crate::codestream::tile_part_owned_view(tile_part),
+                        super::jpip_snapshot_tile_acquisition_known(current_root, acquisition_parts,
+                            acquisition_transitions, acquisition_databins, acquisition_order, acquisition_initial, tile_capacity),
+                        tile_capacity == (crate::specs::Part2JpipSnapshotEvent::Capacity {
+                            site: 3, tile: tile_index, elements: precinct_count, succeeded: true }),
+                        acquisition_input.cache == jpip_cache_view(self),
+                        acquisition_input.limits == limits,
+                        acquisition_input.selected == super::jpip_snapshot_selection_view(selection),
+                        acquisition_input.components == super::jpip_packet_selection_view(packet_selection),
+                        tile_number as nat == tile_index as nat,
+                        tile_is_selected == crate::specs::part2_jpip_snapshot_tile_selected(
+                            acquisition_input.selected, tile_number),
+                        acquisition_order == order@,
+                        acquisition_databins == databins@.map_values(|id: DatabinId| super::databin_id_view(id)),
+                        acquisition_final.parsed == jpip_parsed_packet_matrix(parsed@),
+                        acquisition_final.offsets == offsets@,
+                        crate::specs::part2_jpip_snapshot_parse_packets(acquisition_input,
+                            acquisition_parts, acquisition_transitions, acquisition_databins,
+                            acquisition_order, 0, acquisition_initial) == Ok(acquisition_final),
+                        packet_events == seq![crate::specs::Part2JpipSnapshotEvent::Capacity {
+                            site: 4, tile: tile_index, elements: order.len(), succeeded: true }],
+                        packet_goal == crate::specs::part2_jpip_snapshot_make_packets(acquisition_input,
+                            tile_number, tile_part.component_coding_styles, acquisition_order,
+                            acquisition_databins, acquisition_final, 0, Seq::empty()),
+                        forall|error: DecodeError| packet_goal == Err(error) ==>
+                            crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self), codestream,
+                                super::jpip_snapshot_selection_view(selection), super::jpip_packet_selection_view(packet_selection),
+                                limits, Err(error)),
+                        packet_goal == crate::specs::part2_jpip_snapshot_make_packets(acquisition_input,
+                            tile_number, tile_part.component_coding_styles, acquisition_order,
+                            acquisition_databins, acquisition_final, order_index as nat,
+                            packets@.map_values(|packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet))),
+                        parsed.len() == precinct_count,
+                        forall|row: int| 0 <= row < parsed.len() ==>
+                            #[trigger] parsed@[row]@.len() == layer_count,
+                        forall|index: int| 0 <= index < order.len() ==>
+                            (#[trigger] order@[index].1 as nat) < precinct_count
+                                && (order@[index].0.layer as nat) < layer_count,
+                    decreases order.len() - order_index,
+                )
+            )]
+            while order_index < order.len() {
+                let (coordinate, execution) = order[order_index];
+                #[cfg(verus_keep_ghost)]
+                proof_decl! {
+                    let ghost before_packets = packets@.map_values(
+                        |packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet));
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    reveal(crate::specs::part2_jpip_snapshot_make_packets);
+                    reveal(super::jpip_automatic_packet_view);
+                    assert(packet_events.drop_first() =~= Seq::<crate::specs::Part2JpipSnapshotEvent>::empty());
+                    assert forall|error: DecodeError|
+                        tile_is_selected
+                            && crate::specs::part2_jpip_snapshot_component_included(
+                                super::jpip_packet_selection_view(packet_selection), coordinate.component)
+                            && crate::specs::part2_jpip_snapshot_resolution(
+                                super::jpip_snapshot_selection_view(selection), coordinate.component,
+                                coordinate.resolution, tile_part.component_coding_styles) == Err(error)
+                        implies crate::specs::part2_jpip_snapshot_acquired_packets(acquisition_input,
+                            acquisition_parts, acquisition_transitions, acquisition_databins, acquisition_order,
+                            acquisition_initial, tile_index, tile_part.component_coding_styles, packet_copy_events+packet_events)
+                            == Some((Err(error), Seq::empty()))
+                            && crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self),
+                                codestream, super::jpip_snapshot_selection_view(selection),
+                                super::jpip_packet_selection_view(packet_selection), limits, Err(error)) by {
+                        crate::specs::part2_jpip_snapshot_acquired_resolution_error(acquisition_input,
+                            acquisition_parts, acquisition_transitions, acquisition_databins, acquisition_order,
+                            acquisition_initial, acquisition_final, tile_index, tile_part.component_coding_styles,
+                            order_index as nat, packets@.map_values(
+                                |packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet)),
+                            packet_events, Seq::empty(), error,packet_copy_events);
+                        assert(crate::specs::part2_jpip_snapshot_tile_normal_run(current_root.input, current_root.count,
+                            current_root.components, current_root.tile as usize, current_root.layout,
+                            current_root.raw, current_root.headers, seq![tile_capacity] + (packet_copy_events+packet_events))
+                            == Some((Err(error), Seq::empty())));
+                        super::jpip_snapshot_tile_root_error(current_root, seq![tile_capacity] + (packet_copy_events+packet_events), error);
+                        assert(crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self),
+                            codestream, super::jpip_snapshot_selection_view(selection),
+                            super::jpip_packet_selection_view(packet_selection), limits, Err(error)));
+                    }
+                }
+                let required = tile_is_selected
+                    && packet_selection.includes_component(coordinate.component)
+                    && jpip_resolution_selected(
+                        selection,
+                        coordinate.component,
+                        coordinate.resolution,
+                        &tile_part.component_coding_styles,
+                    )?;
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(execution < parsed.len()); }
+                let parsed_layers = parsed
+                    .get(execution)
+                    .ok_or_else(|| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow))?;
+                #[cfg(verus_keep_ghost)]
+                proof! { assert((coordinate.layer as usize) < parsed_layers.len()); }
+                let packet_bytes = match parsed_layers
+                    .get(usize::from(coordinate.layer))
+                    .ok_or_else(|| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow))?
+                {
+                    Some(bytes) => Some(bytes.clone()),
+                    None => None,
+                };
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(jpip_parsed_packet_value(packet_bytes)
+                        == acquisition_final.parsed[execution as int][coordinate.layer as int]);
+                    assert((order_index & 65535usize) <= u16::MAX as usize) by(bit_vector);
+                }
+                packets.push(AutomaticPacket {
+                    databin: *databins.get(execution).ok_or_else(
+                        #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
+                            ensures result == crate::specs::part2_jpip_range_overflow(0),
+                        ))]
+                        || DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
+                    )?,
+                    bytes: packet_bytes,
+                    next_offset: *offsets.get(execution).ok_or_else(
+                        #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
+                            ensures result == crate::specs::part2_jpip_range_overflow(0),
+                        ))]
+                        || DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
+                    )?,
+                    required,
+                    ordinal: u16::try_from(order_index & usize::from(u16::MAX)).map_err(
+                        #[cfg_attr(verus_keep_ghost, verus_spec(result: DecodeError =>
+                            ensures result == crate::specs::part2_jpip_range_overflow(0),
+                        ))]
+                        |_error| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow),
+                    )?,
+                    layer: coordinate.layer,
+                });
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(packets@.map_values(|packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet))
+                        =~= before_packets.push((acquisition_databins[execution as int],
+                            acquisition_final.parsed[execution as int][coordinate.layer as int],
+                            acquisition_final.offsets[execution as int], required,
+                            ((order_index as usize) & 65535) as u16, coordinate.layer)));
+                }
+                order_index += 1;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                reveal(crate::specs::part2_jpip_snapshot_make_packets);
+                assert(packet_goal == Ok(packets@.map_values(
+                    |packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet))));
+            }
+            #[cfg(verus_keep_ghost)]
+            proof_decl! {
+                let ghost partition_packets = packets@.map_values(
+                    |packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet));
+                let ghost partition_events = seq![tile_capacity] + (packet_copy_events+packet_events);
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|error: DecodeError|
+                    crate::specs::part2_jpip_partition_automatic_tiles(current_root.headers[current_root.tile as int],
+                        acquisition_parts, acquisition_transitions, partition_packets) == Err(error)
+                    implies crate::specs::part2_jpip_automatic_snapshot_result(jpip_cache_view(self), codestream,
+                        super::jpip_snapshot_selection_view(selection), super::jpip_packet_selection_view(packet_selection),
+                        limits, Err(error)) by {
+                    assert(partition_events =~= seq![tile_capacity] + (packet_copy_events+packet_events));
+                    crate::specs::part2_cold_prefix_at(|events|crate::specs::part2_copy_packets_run(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,0,acquisition_initial,events),
+                        packet_copy_events,Ok(acquisition_final),packet_events);
+                    assert(crate::specs::part2_jpip_snapshot_tile_normal_run(current_root.input, current_root.count,
+                        current_root.components, current_root.tile as usize, current_root.layout,
+                        current_root.raw, current_root.headers, partition_events) == Some((Err(error), Seq::empty())));
+                    super::jpip_snapshot_tile_root_error(current_root, partition_events, error);
+                }
+            }
+            let Some(parts) = partition_automatic_tile_parts(
+                normalized_tiles
+                    .get(tile_index)
+                    .ok_or_else(|| DecodeError::malformed(0, MalformedKind::ArithmeticOverflow))?,
+                &tile_parts,
+                &transitions,
+                &packets,
+            )?
+            else {
+                #[cfg(verus_keep_ghost)]
+                proof_decl! {
+                    let ghost partition_missing_goal = crate::specs::part2_jpip_snapshot_partition_missing(
+                        current_root.input.cache, partition_packets, 0, Seq::empty());
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    crate::specs::part2_cold_prefix_at(|events|crate::specs::part2_copy_packets_run(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,0,acquisition_initial,events),
+                        packet_copy_events,Ok(acquisition_final),packet_events);
+                    assert(crate::specs::part2_jpip_snapshot_tile_normal_run(current_root.input, current_root.count,
+                        current_root.components, current_root.tile as usize, current_root.layout,
+                        current_root.raw, current_root.headers, partition_events)
+                        == Some((Ok((None, partition_packets, tile_part.coding_style.layers)), Seq::empty())));
+                }
+                let mut missing = Vec::new();
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(super::jpip_missing_views(&missing)
+                        =~= Seq::<crate::specs::Part2JpipMissing>::empty());
+                }
+                let mut packet_index = 0_usize;
+                #[cfg_attr(
+                    verus_keep_ghost,
+                    verus_spec(
+                        invariant initial_tile_root == super::jpip_snapshot_collection_entry_root(
+                        self, codestream, selection, packet_selection, limits, layout,
+                        tile_headers, normalized_tiles, normalized_main, template, tile_count, components,
+                        &initial_tiles),
+                    packet_index <= packets.len(),
+                            partition_packets == packets@.map_values(
+                                |packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet)),
+                            super::jpip_snapshot_inputs_match(current_root.input, self, codestream, selection, packet_selection, limits),
+                            current_root.input == initial_tile_root.input,
+                            current_root.prefix == initial_tile_root.prefix,
+                            crate::specs::part2_jpip_snapshot_tile_root(current_root), current_root.tile < current_root.headers.len(),
+                            crate::specs::part2_jpip_snapshot_tile_normal_run(current_root.input, current_root.count,
+                                current_root.components, current_root.tile as usize, current_root.layout,
+                                current_root.raw, current_root.headers, partition_events)
+                                == Some((Ok((None, partition_packets, tile_part.coding_style.layers)), Seq::empty())),
+                            partition_missing_goal == crate::specs::part2_jpip_snapshot_partition_missing(
+                                current_root.input.cache, partition_packets, 0, Seq::empty()),
+                            partition_missing_goal == crate::specs::part2_jpip_snapshot_partition_missing(
+                                current_root.input.cache, partition_packets, packet_index as nat, super::jpip_missing_views(&missing)),
+                        decreases packets.len() - packet_index,
+                    )
+                )]
+                while packet_index < packets.len() {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        reveal(crate::specs::part2_jpip_snapshot_partition_missing);
+                        reveal(super::jpip_automatic_packet_view);
+                        reveal(super::jpip_missing_view);
+                        broadcast use vstd::std_specs::iter::group_iter_axioms;
+                    }
+                    #[cfg(verus_keep_ghost)]
+                    proof_decl! {
+                        let ghost before_missing = super::jpip_missing_views(&missing);
+                        let ghost before_native_missing = missing@;
+                    }
+                    let packet = packets.get(packet_index).ok_or_else(|| {
+                        DecodeError::malformed(0, MalformedKind::ArithmeticOverflow)
+                    })?;
+                    #[cfg(verus_keep_ghost)]
+                    proof! { super::jpip_missing_ref_projection(before_native_missing, before_missing, super::databin_id_view(packet.databin)); }
+                    if packet.bytes.is_none()
+                        && !missing
+                            .iter()
+                            .any(
+                                #[cfg_attr(verus_keep_ghost, verus_spec(result: bool =>
+                                    ensures result == crate::specs::part2_jpip_identity(
+                                        super::jpip_missing_view(*entry).0, super::databin_id_view(packet.databin)),
+                                ))]
+                                |entry: &JpipMissingRange| entry.databin().same_as(packet.databin),
+                            )
+                    {
+                        #[cfg(verus_keep_ghost)]
+                        proof! {
+                            assert(!(exists|index: int| 0 <= index < before_missing.len()
+                                && crate::specs::part2_jpip_identity(before_missing[index].0,
+                                    super::databin_id_view(packet.databin))));
+                        }
+                        missing.push(JpipMissingRange {
+                            databin: packet.databin,
+                            offset: packet.next_offset,
+                            length: self
+                                .status(packet.databin)
+                                .and_then(
+                                    #[cfg_attr(verus_keep_ghost, verus_spec(result: (Option<u64>) =>
+                                        ensures result == super::jpip_status_view(&status).0,
+                                    ))]
+                                    |status| status.final_length(),
+                                )
+                                .map(
+                                    #[cfg_attr(verus_keep_ghost, verus_spec(result: u64 =>
+                                        ensures result == if length > packet.next_offset { length - packet.next_offset } else { 0 },
+                                    ))]
+                                    |length| length.saturating_sub(packet.next_offset),
+                                ),
+                        });
+                        #[cfg(verus_keep_ghost)]
+                        proof! {
+                            assert(super::jpip_missing_views(&missing)
+                                =~= before_missing.push(super::jpip_missing_view(missing@[missing.len() as int - 1])));
+                        }
+                    } else {
+                        #[cfg(verus_keep_ghost)]
+                        proof! {
+                            if packet.bytes.is_none() {
+                                assert(exists|index: int| 0 <= index < before_missing.len()
+                                    && crate::specs::part2_jpip_identity(before_missing[index].0,
+                                        super::databin_id_view(packet.databin)));
+                            }
+                        }
+                    }
+                    packet_index += 1;
+                }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    reveal(crate::specs::part2_jpip_snapshot_partition_missing);
+                    super::jpip_snapshot_tile_root_missing(current_root, partition_events, partition_packets,
+                        tile_part.coding_style.layers, super::jpip_missing_views(&missing));
+                    reveal(super::jpip_automatic_snapshot_result_view);
+                }
+                let prepared = PreparedAutomaticTiles::Missing { ranges: missing };
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    super::jpip_snapshot_collection_fields(&prepared);
+                    assert(super::jpip_snapshot_collection_outcome(initial_tile_root, Ok(prepared)));
+                }
+                return Ok(prepared);
+            };
+            #[cfg(verus_keep_ghost)]
+            proof_decl! {
+                let ghost completed_parts = parts@.map_values(
+                    |part: super::AutomaticTilePart| super::jpip_automatic_tile_part_view(&part));
+                let ghost completed_packets = packets@.map_values(
+                    |packet: AutomaticPacket| super::jpip_automatic_packet_view(&packet));
+                let ghost mut completed_events = seq![tile_capacity] + (packet_copy_events+packet_events);
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|tail: Seq<crate::specs::Part2JpipSnapshotEvent>|
+                    crate::specs::part2_jpip_snapshot_tile_normal_run(current_root.input, current_root.count,
+                        current_root.components, current_root.tile as usize, current_root.layout,
+                        current_root.raw, current_root.headers, completed_events + tail)
+                        == Some((Ok((Some(completed_parts), completed_packets, tile_part.coding_style.layers)), tail)) by {
+                    assert(completed_events + tail =~= seq![tile_capacity] + (packet_copy_events+(packet_events+tail)));
+                    assert((packet_events + tail).drop_first() =~= tail);
+                    crate::specs::part2_cold_prefix_at(|events|crate::specs::part2_copy_packets_run(acquisition_input,acquisition_parts,acquisition_transitions,acquisition_databins,acquisition_order,0,acquisition_initial,events),
+                        packet_copy_events,Ok(acquisition_final),packet_events+tail);
+                    assert(crate::specs::part2_jpip_snapshot_acquired_packets(acquisition_input,
+                        acquisition_parts, acquisition_transitions, acquisition_databins, acquisition_order,
+                        acquisition_initial, tile_index, tile_part.component_coding_styles, packet_copy_events+(packet_events + tail))
+                        == Some((Ok(completed_packets), tail)));
+                    assert(super::jpip_snapshot_tile_finish(current_root, acquisition_parts,
+                        acquisition_transitions, completed_packets, tail)
+                        == Some((Ok((Some(completed_parts), completed_packets, tile_part.coding_style.layers)), tail)));
+                }
+                super::jpip_snapshot_tile_root_advance(current_root, completed_events,
+                    completed_parts, completed_packets, tile_part.coding_style.layers);
+                completed_events=crate::specs::part2_jpip_grid_normal_calls(current_root.input,current_root.tile as usize,current_root.layout)+completed_events;
+            }
+            automatic_tiles.push(AutomaticTile { parts });
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                reveal(super::jpip_automatic_tiles_view);
+                assert(super::jpip_automatic_tiles_view(automatic_tiles@)
+                    =~= current_root.before.push(completed_parts));
+                tile_root = crate::specs::Part2JpipSnapshotTileRoot {
+                    events: current_root.events + completed_events, tile: current_root.tile + 1,
+                    before: current_root.before.push(completed_parts), maximum: maximum_layers, ..current_root };
+            }
+            tile_index += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(super::jpip_snapshot_collection_ready(initial_tile_root, tile_root,
+                super::jpip_automatic_tiles_view(automatic_tiles@), maximum_layers));
+        }
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost collected_tiles = super::jpip_automatic_tiles_view(automatic_tiles@); }
+        let prepared = PreparedAutomaticTiles::Ready {
+            tiles: automatic_tiles,
+            maximum: maximum_layers,
+        };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            super::jpip_snapshot_collection_fields(&prepared);
+            assert(super::jpip_snapshot_collection_view(prepared)
+                == crate::specs::Part2JpipPreparedTiles::Ready { tiles: collected_tiles, maximum: maximum_layers });
+            super::jpip_snapshot_collection_ready_witness(initial_tile_root, tile_root, &prepared);
+        }
+        Ok(prepared)
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(result =>

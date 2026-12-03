@@ -1064,8 +1064,8 @@ impl<'a> Parser<'a> {
                 styles: component_style_owner_view(&component_coding_styles),
                 quantizations: parsed_quantization_owner_view(&component_quantizations),
                 mct: mct_parameters_view(&main_mct_parameters),
-                transform: match multiple_component_transform {
-                    None => None, Some(transform) => Some(multiple_component_transform_view(&transform)),
+                transform: match &multiple_component_transform {
+                    None => None, Some(transform) => Some(multiple_component_transform_view(transform)),
                 },
                 tile_count,
             };

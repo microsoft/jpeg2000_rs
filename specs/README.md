@@ -174,9 +174,9 @@ and [validation guidance](../validation/VALIDATION.md).
 
 Function counts are not a completeness percentage; the
 [proof-report format](../validation/proof-coverage.schema.json) records source
-function coverage as not measured. The released verifier also disables Verus
-lifetime analysis (`--no-lifetime`); ordinary Rust borrow checking still runs.
-See the [tool limitation](../PROOFS.md#current-lifetime-analysis-limitation)
+function coverage as not measured. Default Verus lifetime analysis is enabled
+on the pinned verifier (`--no-lifetime` is not passed).
+See [lifetime analysis](../PROOFS.md#lifetime-analysis)
 and [verification instructions](../PROOFS.md#reproduce-verification).
 
 ## Reconstruction reading path

@@ -30,11 +30,11 @@
       "required": ["version", "commit", "profile", "toolchain", "workflow_flags"],
       "properties": {
         "version": {"type": "string", "minLength": 1},
-        "commit": {"const": "426d8b01e7ffb910a36c15e1f870ff985bb61eef"},
+        "commit": {"const": "f823b28ad5034dfc7cd88674241558cf543682e0"},
         "profile": {"type": "string", "minLength": 1},
         "toolchain": {"type": "string", "minLength": 1},
         "workflow_flags": {
-          "const": ["--no-lifetime"]
+          "const": []
         }
       }
     },

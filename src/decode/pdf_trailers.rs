@@ -370,11 +370,11 @@ pub(super) fn decode_trailer_layout(
             codestream::selection_geometry_view(&layout.info.image_size), requested_input, events);
         let next = |selection: crate::specs::Part2ValidatedSelection, rest|
             crate::specs::part2_trailer_after_selection_run(source, selection, limits, rest);
-        match selected {
-            Err(error) => crate::specs::part2_decode_prefix_error(root, child, next, prefix, error),
+        match &selected {
+            Err(error) => crate::specs::part2_decode_prefix_error(root, child, next, prefix, *error),
             Ok(selection) => {
                 prefix = crate::specs::part2_decode_prefix_advance(root, child, next, prefix,
-                    validated_selection_view(selection));
+                    validated_selection_view(*selection));
             },
         }
     }
