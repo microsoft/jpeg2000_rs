@@ -120,6 +120,15 @@ CASES = (
                   options=("-ROI", "c=0,U=2", "-I", "-r", "1", "-d", "3,5", "-t", "16,16"),
                   lossless=False, maximum_error=8, maximum_rmse=2.0,
                   prequalify_irreversible=True),
+    NumericalCase("gray10-lossless", precision=10),
+    NumericalCase("signed10-lossless", signed=True, precision=10),
+    NumericalCase("gray-irreversible-layered", options=("-I", "-r", "8,3,1"),
+                  lossless=False, maximum_error=1, maximum_rmse=0.25),
+    NumericalCase("rgb-irreversible-layered", channels=3, options=("-I", "-r", "8,3,1"),
+                  lossless=False, maximum_error=2, maximum_rmse=0.5),
+    NumericalCase("rgb-tiles-origin-irreversible", channels=3,
+                  options=("-I", "-r", "1", "-t", "16,16", "-d", "3,5", "-p", "CPRL"),
+                  lossless=False, maximum_error=2, maximum_rmse=0.5),
     NumericalCase("q2-quality-rgb16-layered", width=47, height=35, channels=3, precision=16,
                   options=("-r", "8,3,1", "-M", "63", "-mct", "1", "-d", "3,5", "-t", "16,16")),
 )
@@ -219,6 +228,22 @@ HT_CASES = (
         f"ht-{'signed' if signed else 'gray'}{precision}-dwt2",
         precision=precision, signed=signed, native_raw=True,
     ) for precision in (25, 26, 28, 31) for signed in (False, True)),
+    NumericalCase("ht-gray10-lossless", precision=10, native_raw=True),
+    NumericalCase("ht-gray12-lossless", precision=12, native_raw=True),
+    NumericalCase("ht-gray20-lossless", precision=20, native_raw=True),
+    NumericalCase("ht-gray24-jph", precision=24, format="jph", native_raw=True),
+    NumericalCase("ht-signed8-lossless", precision=8, signed=True, native_raw=True),
+    NumericalCase("ht-signed12-lossless", precision=12, signed=True, native_raw=True),
+    NumericalCase("ht-signed16-lossless", precision=16, signed=True, native_raw=True),
+    NumericalCase("ht-signed16-jph", precision=16, signed=True, format="jph", native_raw=True),
+    NumericalCase("ht-signed12-tiles-origin", precision=12, signed=True, width=37, height=29,
+                  native_raw=True, options=("-tile_size", "{16,16}", "-image_offset", "{3,5}", "-prog_order", "RPCL")),
+    NumericalCase("ht-lossy-rgb-tiled", channels=3, width=37, height=29, lossless=False,
+                  maximum_error=2, maximum_rmse=0.5,
+                  options=("-tile_size", "{16,16}", "-image_offset", "{3,5}", "-prog_order", "CPRL")),
+    NumericalCase("ht-lossy-gray16-tiled", precision=16, width=37, height=29, lossless=False,
+                  maximum_error=8, maximum_rmse=2.0,
+                  options=("-tile_size", "{16,16}", "-image_offset", "{3,5}", "-prog_order", "RPCL")),
 )
 
 
@@ -289,7 +314,7 @@ def raw_source(case: NumericalCase, source: Path) -> bytes:
         case.precision, case.signed, case.width, case.height,
     ):
         raise ValueError("native RAW source metadata differs from the declared fixture")
-    sample_bytes = 1 if case.precision <= 8 else 2 if case.precision <= 16 else 4
+    sample_bytes = (case.precision + 7) // 8
     return b"".join(value.to_bytes(sample_bytes, "little", signed=case.signed)
                     for value in component["samples"])
 
@@ -297,7 +322,7 @@ def raw_source(case: NumericalCase, source: Path) -> bytes:
 def parse_raw_reference(path: Path, case: NumericalCase) -> dict[str, Any]:
     if not case.native_raw or case.channels != 1:
         raise ValueError("native RAW reference requires a single declared component")
-    sample_bytes = 1 if case.precision <= 8 else 2 if case.precision <= 16 else 4
+    sample_bytes = (case.precision + 7) // 8
     payload = path.read_bytes()
     if len(payload) != case.width * case.height * sample_bytes:
         raise ValueError("native RAW reference payload length mismatch")
@@ -632,6 +657,16 @@ def run_numerical(
                     process, subject_ms = _run_checked([str(executable), "decode", case.format, str(encoded)], timeout_seconds)
                     record["timings"] = {"encoder_ms": encoder_ms, "reference_ms": reference_ms, "subject_ms": subject_ms}
                     actual = framework.parse_subject_output(process.stdout, process.stderr, process.returncode)
+                    if case.format in ("raw", "jp2", "jph"):
+                        compact_process, _ = _run_checked(
+                            [str(executable), "decode-compact", case.format, str(encoded)], timeout_seconds
+                        )
+                        compact_actual = framework.parse_subject_output(
+                            compact_process.stdout, compact_process.stderr, compact_process.returncode
+                        )
+                        if (framework.normalized_hash(compact_actual) != framework.normalized_hash(actual)
+                                or image_error_metrics(actual, compact_actual)["maximum_error"] != 0):
+                            raise ValueError("compact decode output differs from typed decode output")
                     metrics = image_error_metrics(expected, actual)
                     record["metrics"] = metrics
                     record["source_metrics"] = image_error_metrics(original, actual)

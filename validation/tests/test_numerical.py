@@ -275,30 +275,40 @@ class NumericalTests(unittest.TestCase):
 
     def test_native_raw_conversion_preserves_full_range_signed_and_unsigned_samples(self):
         cases = [case for case in numerical.HT_CASES if case.native_raw]
-        self.assertEqual(len(cases), 8)
-        self.assertEqual({(case.precision, case.signed) for case in cases},
-                         {(precision, signed) for precision in (25, 26, 28, 31) for signed in (False, True)})
+        self.assertEqual(len(cases), 17)
+        self.assertEqual(
+            {(case.precision, case.signed) for case in cases},
+            {(precision, signed) for precision in (25, 26, 28, 31) for signed in (False, True)}
+            | {(8, True), (10, False), (12, False), (12, True), (16, True), (20, False), (24, False)},
+        )
         for case in cases:
             with self.subTest(case=case.name):
                 source = self.work / "original.pgx"
                 source.write_bytes(numerical.source_image(case))
                 raw = self.work / "native.raw"
                 raw.write_bytes(numerical.raw_source(case, source))
-                self.assertEqual(len(raw.read_bytes()), case.width * case.height * 4)
+                sample_bytes = (case.precision + 7) // 8
+                self.assertEqual(len(raw.read_bytes()), case.width * case.height * sample_bytes)
                 original = framework.parse_pgx(source)
                 samples = original["image"]["components"][0]["samples"]
                 lower = -(1 << (case.precision - 1)) if case.signed else 0
                 self.assertEqual(min(samples), lower)
                 self.assertEqual(max(samples), lower + (1 << case.precision) - 1)
                 self.assertEqual(numerical.parse_raw_reference(raw, case), original)
-                for payload in (raw.read_bytes()[:-1], raw.read_bytes() + b"\0",
-                                (1 << 31).to_bytes(4, "little") + raw.read_bytes()[4:]):
+                bad_payloads = [raw.read_bytes()[:-1], raw.read_bytes() + b"\0"]
+                if case.precision < sample_bytes * 8:
+                    bad_payloads.append(
+                        (1 << (sample_bytes * 8 - 1)).to_bytes(sample_bytes, "little")
+                        + raw.read_bytes()[sample_bytes:]
+                    )
+                for payload in bad_payloads:
                     raw.write_bytes(payload)
                     with self.assertRaises(ValueError):
                         numerical.parse_raw_reference(raw, case)
                     raw.write_bytes(numerical.raw_source(case, source))
+                wrong_precision = 24 if case.precision != 24 else 20
                 with self.assertRaisesRegex(ValueError, "metadata"):
-                    numerical.raw_source(replace(case, precision=24), source)
+                    numerical.raw_source(replace(case, precision=wrong_precision), source)
         with self.assertRaisesRegex(ValueError, "single"):
             numerical.raw_source(numerical.NumericalCase("invalid"), source)
         with self.assertRaisesRegex(ValueError, "single"):
@@ -466,7 +476,10 @@ class NumericalTests(unittest.TestCase):
 
     def test_ht_sources_and_container_metadata_cover_real_component_layouts(self):
         self.assertEqual({case.format for case in numerical.HT_CASES}, {"raw", "jph"})
-        self.assertEqual({case.precision for case in numerical.HT_CASES}, {8, 16, 25, 26, 28, 31, 32})
+        self.assertEqual(
+            {case.precision for case in numerical.HT_CASES},
+            {8, 10, 12, 16, 20, 24, 25, 26, 28, 31, 32},
+        )
         self.assertEqual({case.channels for case in numerical.HT_CASES}, {1, 3})
         self.assertEqual({case.pattern for case in numerical.HT_CASES}, {"varied", "sparse", "fixed"})
         for case in numerical.HT_CASES:
@@ -633,8 +646,8 @@ class NumericalTests(unittest.TestCase):
             if case.signed:
                 self.assertNotEqual(record["encoder_input_sha256"], record["input_sha256"])
         pgx = [record for record in result["records"] if record["source_format"] == "pgx"]
-        self.assertEqual(len(pgx), 24)
-        self.assertEqual({record["precision"] for record in pgx}, {1, 2, 4, 7, 8, 9, 12, 16, 17, 20, 24, 25})
+        self.assertEqual(len(pgx), 26)
+        self.assertEqual({record["precision"] for record in pgx}, {1, 2, 4, 7, 8, 9, 10, 12, 16, 17, 20, 24, 25})
         for record in pgx:
             self.assertEqual(record["source_metrics"]["maximum_error"], 0)
             self.assertEqual(record["metrics"]["maximum_error"], 0)
