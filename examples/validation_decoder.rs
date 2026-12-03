@@ -1,15 +1,17 @@
 use std::{env, fmt::Write as _, fs, process};
 
 use jpeg2000_decoder::{
-    ConvertedImage, DatabinCache, DatabinId, DecodeError, DecodeOptions, DecodeSelection,
-    ImageRegion, JpipAutomaticProgressiveDecoder, JpipFragment, JpipMessage, JpipMessageParser,
-    JpipPrecinctCodestreamPlan, JpipPrecinctPacket, JpipProgressiveDecoder, MalformedKind,
-    ResourceLimits, TypedImage, TypedSamples, decode_codestream, decode_codestream_selected,
-    decode_jp2, decode_jp2_color, decode_jp2_color_compatible, decode_jp2_color_selected,
-    decode_jp2_selected, decode_jph, decode_jph_color, decode_jph_color_selected,
+    CompactImage, ConvertedImage, DatabinCache, DatabinId, DecodeError, DecodeOptions,
+    DecodeSelection, DecodedImageOutput, ImageRegion, JpipAutomaticProgressiveDecoder,
+    JpipFragment, JpipMessage, JpipMessageParser, JpipPrecinctCodestreamPlan, JpipPrecinctPacket,
+    JpipProgressiveDecoder, MalformedKind, ResourceLimits, TypedImage, TypedSamples,
+    decode_codestream, decode_codestream_selected, decode_codestream_selected_compact, decode_jp2,
+    decode_jp2_color, decode_jp2_color_compatible, decode_jp2_color_selected, decode_jp2_selected,
+    decode_jp2_selected_compact, decode_jph, decode_jph_color, decode_jph_color_selected,
     decode_jph_selected, decode_jpx_codestream, decode_jpx_codestream_color,
-    decode_jpx_codestream_color_selected, decode_jpx_codestream_selected, ingest_jpip_response,
-    inspect_jph, render_jpx_composition, render_jpx_frame, render_jpx_layer,
+    decode_jpx_codestream_color_selected, decode_jpx_codestream_selected,
+    decode_pdf_compatible_compact, ingest_jpip_response, inspect_jph, render_jpx_composition,
+    render_jpx_frame, render_jpx_layer,
 };
 
 fn print_error(error: DecodeError) -> ! {
@@ -52,6 +54,35 @@ fn print_image(image: &TypedImage) {
             kind,
             samples
         );
+    }
+}
+
+fn print_compact_image(image: &CompactImage) {
+    println!(
+        "IMAGE\n{} {} {}",
+        image.width(),
+        image.height(),
+        image.components().len()
+    );
+    for component in image.components() {
+        let info = component.info();
+        let kind = if info.signed { "signed" } else { "unsigned" };
+        println!(
+            "{}\t{}\t{}\t{}\t{}\t{}",
+            component.width(),
+            component.height(),
+            info.precision,
+            u8::from(info.signed),
+            kind,
+            format_samples(component.samples())
+        );
+    }
+}
+
+fn print_decoded_output(output: &DecodedImageOutput) {
+    match output {
+        DecodedImageOutput::Compact(image) => print_compact_image(image),
+        DecodedImageOutput::Wide(image) => print_image(image),
     }
 }
 
@@ -169,6 +200,7 @@ fn parse_invocation(arguments: &[String]) -> Result<Invocation<'_>, String> {
     let format = arguments[2].as_str();
     let supported = match operation {
         "decode" => matches!(format, "raw" | "jp2" | "jph" | "jpx" | "pdf"),
+        "decode-compact" => matches!(format, "raw" | "jp2" | "jph"),
         "select" | "decode-deadline" => matches!(format, "raw" | "jp2" | "jph" | "jpx"),
         "convert" | "select-color" => matches!(format, "jp2" | "jph" | "jpx"),
         "convert-compatible" => format == "jp2",
@@ -406,6 +438,24 @@ fn main() {
             Ok(image) => print_image(&image),
             Err(error) => print_error(error),
         },
+        ("decode-compact", "raw") => {
+            match decode_codestream_selected_compact(&input, &options, &selection) {
+                Ok(output) => print_decoded_output(&output),
+                Err(error) => print_error(error),
+            }
+        }
+        ("decode-compact", "jp2") => {
+            match decode_jp2_selected_compact(&input, &options, &selection) {
+                Ok(output) => print_decoded_output(&output),
+                Err(error) => print_error(error),
+            }
+        }
+        ("decode-compact", "jph") => {
+            match decode_pdf_compatible_compact(&input, &options, &selection) {
+                Ok(output) => print_decoded_output(&output),
+                Err(error) => print_error(error),
+            }
+        }
         ("decode", "pdf") => {
             match jpeg2000_decoder::decode_pdf_compatible(&input, &options, &selection) {
                 Ok(decoded) => print_image(&decoded.image),
