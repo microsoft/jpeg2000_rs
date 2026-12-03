@@ -8,16 +8,17 @@ production implementation.
 The Cargo package is `jpeg2000-decoder`; Rust code imports it as
 `jpeg2000_decoder`. The repository is
 [`microsoft/jpeg2000_rs`](https://github.com/microsoft/jpeg2000_rs).
-This `main` branch is the **pre-release `0.3.0` line**, validated for
-bit-exact functional parity and competitive single-threaded performance
-against OpenJPEG2 across legacy Part 1, multi-layer, reduced-resolution,
-palette, lenient PDF, and HTJ2K workloads. Earlier maintenance
+This `main` branch is **unpublished `0.4.0` development**; the `0.3` release
+line is maintained separately on `release/0.3` (validated for bit-exact
+functional parity and single-threaded performance against OpenJPEG2 across
+legacy Part 1, multi-layer, reduced-resolution, palette, lenient PDF, and HTJ2K
+workloads). Earlier maintenance
 [version 0.1.1](https://crates.io/crates/jpeg2000-decoder/0.1.1) and the
-`release/0.2` branch are maintained separately (the PDF recovery, compact
-`i32` output, centered-output, deadline, MQ, and buffered incremental APIs are
-not part of `0.1.1`). Registry publication remains disabled here (`publish =
-false`); every release requires separate exact-candidate authorization and
-qualification.
+[0.2 release line](https://crates.io/crates/jpeg2000-decoder/0.2.3) are
+maintained separately (the PDF recovery, compact `i32` output, centered-output,
+deadline, MQ, and buffered incremental APIs are not part of `0.1.1`). Registry
+publication remains disabled here (`publish = false`); every release requires
+separate exact-candidate authorization and qualification.
 
 The library decodes raw codestreams and JP2/JPH containers, provides explicit
 JPX codestream and frame selection, and supports bounded JPIP databin
