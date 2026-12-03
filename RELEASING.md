@@ -91,30 +91,47 @@ under its own exact authorization.
 
 The registry package is `jpeg2000-decoder`, imported in Rust as
 `jpeg2000_decoder`. Repository URLs remain `microsoft/jpeg2000_rs`.
-Experimental [version 0.1.0](https://crates.io/crates/jpeg2000-decoder/0.1.0)
-and bounded maintenance [version 0.1.1](https://crates.io/crates/jpeg2000-decoder/0.1.1)
-are published. Confirm current ownership and appropriate token or publisher
-permissions before preparing any subsequent version.
+Experimental [version 0.1.0](https://crates.io/crates/jpeg2000-decoder/0.1.0),
+bounded maintenance [version 0.1.1](https://crates.io/crates/jpeg2000-decoder/0.1.1),
+and the 0.2 release line through
+[version 0.2.3](https://crates.io/crates/jpeg2000-decoder/0.2.3) are published.
+Confirm current ownership and appropriate token or publisher permissions before
+preparing any subsequent version.
 
-## Unpublished 0.3 development and the 0.2 release line
+## 0.3 release line
 
-The development manifest is version 0.3.0 with `publish = false`.
-The experimental 0.2 line is maintained separately on `release/0.2`. Both include
-the newer PDF recovery/centered-output APIs and default-off deadline,
-initial-MQ compatibility and buffered incremental profiles. None of those
-additions is implied by installing the bounded 0.1.1 maintenance crate.
-The default proof profile does not qualify the optional native coordinators;
-all [profile boundaries](SUPPORTED.md#build-and-runtime-profiles) remain.
+The `release/0.3` decoder manifest is version 0.3.0 with
+`publish = ["crates-io"]`; `main` advances separately to unpublished 0.4
+development with publication disabled. Version 0.3.0 builds on the 0.2 line
+with:
 
-The 0.2 release retains default-off initial-MQ compatibility while its
-independent standards-validity [investigation](https://github.com/microsoft/jpeg2000_rs/issues/293)
-remains open; strict decoding is unchanged. This is an experimental
-compatibility profile, not a normative-conformance claim.
+- Compact `i32` plane decoding via `CompactImage` and `DecodedImageOutput`,
+  including fused 8-bit RCT/ICT, single-allocation plane zeroing, and multi-tile
+  scratch reuse.
+- Verified fast-path legacy Tier-1 (64-bit 4-row packed state, hybrid MQ,
+  direct-to-Mallat `i32` export, per-block multi-layer `0xFF 0x80..=0x8F`
+  handling), SIMD-friendly const-`i32` 5/3 and Q16 9/7 DWT, and single-pass
+  64-bit HTJ2K cleanup directly to Mallat planes.
+- Reduced per-image and per-tile allocator overhead (off-stack
+  `ComponentCodingStyles`, stack-backed single-tile slots, inline small
+  `TagTree` and `1x1` fast path, and inline standard scratch buffers).
+- Retained `#![forbid(unsafe_code)]`, zero default external dependencies,
+  MSRV `1.88.0`, and whole-crate Verus verification (`--no-lifetime`) across
+  both source and packaged `.crate` archive.
 
-The separately authorized 0.2 publication candidate must be qualified on its
-reviewed head and actual integrated release source/archive before separately
-approved tag and upload requests. Advancing `main` to 0.3 does not authorize a
-0.3 release, tag or upload; development publication remains disabled.
+The workspace adapters (`jpeg2000-image` and `jpeg2000-openjpeg-compat`)
+remain separate unpublished packages (`publish = false`). The default proof
+profile does not qualify the optional native coordinators; all
+[profile boundaries](SUPPORTED.md#build-and-runtime-profiles) remain.
+Default-off initial zero-byte MQ compatibility remains unchanged while its
+independent standards-validity
+[investigation](https://github.com/microsoft/jpeg2000_rs/issues/293) remains
+open; strict decoding is unchanged, and official ISO/IEC conformance is not
+claimed.
+
+Release preparation does not by itself approve an immutable tag or upload.
+Qualify the reviewed candidate and actual integrated source/archive, then
+execute the tag and publication workflow described above.
 
 ## Published bounded maintenance 0.1.1
 
@@ -254,7 +271,8 @@ verifies against its declared registry dependency. The
 [adapter workflow](.github/workflows/image-adapter.yml) tests both boundaries.
 This does not replace the narrower unpacked-decoder probe above.
 
-Both packages retain `publish = false`. Adding the companion does not authorize
+The companion retains `publish = false`; only the decoder's reviewed release
+candidate permits crates.io publication. Adding the companion does not authorize
 a registry name claim, version/tag, upload, or changes to the frozen release
 branch. Any companion publication needs its own exact-candidate authorization,
 including the decoder dependency version, package inventory, notices, supported
