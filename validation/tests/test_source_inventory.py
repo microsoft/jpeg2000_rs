@@ -564,6 +564,226 @@ class SourceInventoryTests(unittest.TestCase):
         self.assertFalse(output.exists())
         self.assertIn("must be supplied together", rejected.stderr)
 
+    def native_compiler_fixture(self):
+        report, proof = self.audit_fixture()
+        native_capture = {
+            "format_version": 1,
+            "capture_id": "native-fixture-1",
+            "compiler_commit": source_contract_audit.NATIVE_COMPILER_COMMIT,
+            "crate": inventory.CRATE,
+            "functions": [
+                {
+                    "def_id": "DefId(0:1 ~ jpeg2000_decoder::fixture)",
+                    "def_path": "fixture",
+                    "kind": "Fn",
+                    "source": "src/lib.rs",
+                    "begin": [1, 0],
+                    "end": [1, 15],
+                    "from_expansion": False,
+                    "source_callsite": {"source": "src/lib.rs", "begin": [1, 0], "end": [1, 15]},
+                    "body_owner": True,
+                    "runtime_callable": True,
+                    "mir_available": True,
+                    "mir_observed": True,
+                    "compiler_visibility_public": True,
+                    "effective_directly_public": True,
+                    "effective_exported": True,
+                    "effective_reachable": True,
+                    "calls": [
+                        {
+                            "kind": "compiler-fn-def",
+                            "def_id": "DefId(0:2 ~ jpeg2000_decoder::fixture::nested)",
+                            "def_path": "fixture::nested",
+                            "local": True,
+                            "resolution": {
+                                "dispatch": "item",
+                                "def_id": "DefId(0:2 ~ jpeg2000_decoder::fixture::nested)",
+                                "def_path": "fixture::nested",
+                            },
+                        },
+                        {
+                            "kind": "compiler-fn-def",
+                            "def_id": "DefId(0:3 ~ jpeg2000_decoder::rust_only_helper)",
+                            "def_path": "rust_only_helper",
+                            "local": True,
+                            "resolution": {
+                                "dispatch": "item",
+                                "def_id": "DefId(0:3 ~ jpeg2000_decoder::rust_only_helper)",
+                                "def_path": "rust_only_helper",
+                            },
+                        },
+                        {
+                            "kind": "drop-terminator",
+                            "resolution": {"dispatch": "unresolved-destructor"},
+                        },
+                    ],
+                },
+                {
+                    "def_id": "DefId(0:2 ~ jpeg2000_decoder::fixture::nested)",
+                    "def_path": "fixture::nested",
+                    "kind": "Fn",
+                    "source": "src/lib.rs",
+                    "begin": [2, 4],
+                    "end": [2, 18],
+                    "from_expansion": False,
+                    "source_callsite": {"source": "src/lib.rs", "begin": [2, 4], "end": [2, 18]},
+                    "body_owner": True,
+                    "runtime_callable": True,
+                    "mir_available": True,
+                    "mir_observed": True,
+                    "compiler_visibility_public": False,
+                    "effective_directly_public": False,
+                    "effective_exported": False,
+                    "effective_reachable": False,
+                    "calls": [],
+                },
+                {
+                    "def_id": "DefId(0:3 ~ jpeg2000_decoder::rust_only_helper)",
+                    "def_path": "rust_only_helper",
+                    "kind": "Fn",
+                    "source": "src/lib.rs",
+                    "begin": [4, 0],
+                    "end": [4, 22],
+                    "from_expansion": False,
+                    "source_callsite": {"source": "src/lib.rs", "begin": [4, 0], "end": [4, 22]},
+                    "body_owner": True,
+                    "runtime_callable": True,
+                    "mir_available": True,
+                    "mir_observed": True,
+                    "compiler_visibility_public": True,
+                    "effective_directly_public": False,
+                    "effective_exported": False,
+                    "effective_reachable": False,
+                    "calls": [],
+                },
+                {
+                    "def_id": "DefId(0:4 ~ jpeg2000_decoder::unreached_private)",
+                    "def_path": "unreached_private",
+                    "kind": "Fn",
+                    "source": "src/lib.rs",
+                    "begin": [5, 0],
+                    "end": [5, 22],
+                    "from_expansion": False,
+                    "source_callsite": {"source": "src/lib.rs", "begin": [5, 0], "end": [5, 22]},
+                    "body_owner": True,
+                    "runtime_callable": True,
+                    "mir_available": True,
+                    "mir_observed": True,
+                    "compiler_visibility_public": True,
+                    "effective_directly_public": False,
+                    "effective_exported": False,
+                    "effective_reachable": False,
+                    "calls": [],
+                },
+            ],
+        }
+        return report, proof, native_capture
+
+    def native_compiler_binding(self, report, proof, native_capture):
+        return {
+            "before": copy.deepcopy(report["provenance"]),
+            "after": copy.deepcopy(report["provenance"]),
+            "artifact_sha256": {
+                "inventory": source_contract_audit._digest(report),
+                "proof": source_contract_audit._digest(proof),
+                "native_compiler_inventory": source_contract_audit._digest(native_capture),
+            },
+        }
+
+    def test_native_compiler_crosswalk_resolves_nested_origins_and_mir_reachability(self):
+        report, proof, native_capture = self.native_compiler_fixture()
+        nested_vir = copy.deepcopy(report["vir_functions"][0])
+        nested_vir.update(
+            symbol="jpeg2000_decoder::fixture::nested",
+            span={"path": "src/lib.rs", "begin": [2, 4], "end": [2, 18], "hygiene": 0},
+            native_origin_disposition="unresolved-native-origin",
+            native_source_ids=[],
+        )
+        unreached_vir = copy.deepcopy(report["vir_functions"][0])
+        unreached_vir.update(
+            symbol="jpeg2000_decoder::unreached_private",
+            span={"path": "src/lib.rs", "begin": [5, 1], "end": [5, 22], "hygiene": 0},
+            native_origin_disposition="unresolved-native-origin",
+            native_source_ids=[],
+        )
+        report["vir_functions"].extend([nested_vir, unreached_vir])
+        binding = self.native_compiler_binding(report, proof, native_capture)
+        result = source_contract_audit.audit(
+            report, proof,
+            native_compiler_inventory=native_capture,
+            native_compiler_binding=binding,
+        )
+        self.assertEqual(result["report_kind"], "source-contract-triage-v3")
+        self.assertEqual(result["source_function_coverage"], "not-measured")
+        self.assertEqual(result["functional_coverage"], "not-measured")
+        self.assertEqual(result["runtime_reachability"], "partial-mir-with-unresolved-frontiers")
+        by_symbol = {row["symbol"]: row for row in result["verus_exec_items"]}
+        self.assertEqual(by_symbol["jpeg2000_decoder::fixture"]["native_compiler_origin_disposition"],
+                         "compiler-exact-span-matched")
+        self.assertEqual(by_symbol["jpeg2000_decoder::fixture"]["native_compiler_reachability"],
+                         "effective-exported-root")
+        self.assertEqual(by_symbol["jpeg2000_decoder::fixture::nested"]["native_compiler_origin_disposition"],
+                         "compiler-exact-span-matched")
+        self.assertEqual(by_symbol["jpeg2000_decoder::fixture::nested"]["native_compiler_reachability"],
+                         "mir-statically-reachable-from-exported")
+        self.assertEqual(by_symbol["jpeg2000_decoder::unreached_private"]["native_compiler_reachability"],
+                         "not-reached-by-resolved-local-mir-edges")
+        crosswalk = result["native_compiler_crosswalk"]
+        self.assertEqual(crosswalk["counts"]["compiler_visibility_public_runtime"], 3)
+        self.assertEqual(crosswalk["counts"]["effective_exported_runtime"], 1)
+        self.assertEqual(crosswalk["counts"]["mir_reached_runtime_body_owners"], 3)
+        self.assertEqual(crosswalk["counts"]["mir_not_reached_runtime_body_owners"], 1)
+        self.assertEqual(crosswalk["counts"]["unresolved_call_frontiers"], {"drop-terminator": 1})
+        self.assertEqual(crosswalk["unmatched_reached_native_non_expansion_def_paths"], ["rust_only_helper"])
+
+    def test_native_compiler_crosswalk_rejects_bad_binding_commit_and_cli_mismatch(self):
+        for mutation in (
+            lambda c: c.update(format_version=2),
+            lambda c: c.update(crate="other"),
+            lambda c: c.update(compiler_commit="0" * 40),
+            lambda c: c.update(capture_id="  "),
+            lambda c: c["functions"].append(copy.deepcopy(c["functions"][0])),
+            lambda c: c["functions"][0].pop("effective_exported"),
+        ):
+            report, proof, native_capture = self.native_compiler_fixture()
+            mutation(native_capture)
+            binding = self.native_compiler_binding(report, proof, native_capture)
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                source_contract_audit.audit(
+                    report, proof,
+                    native_compiler_inventory=native_capture,
+                    native_compiler_binding=binding,
+                )
+        report, proof, native_capture = self.native_compiler_fixture()
+        binding = self.native_compiler_binding(report, proof, native_capture)
+        paths = {}
+        for name, value in (
+            ("inventory", report),
+            ("proof", proof),
+            ("native-compiler-inventory", native_capture),
+            ("native-compiler-binding", binding),
+        ):
+            paths[name] = self.root / f"{name}.json"
+            paths[name].write_text(json.dumps(value))
+        output = self.root / "audit-v3.json"
+        command = [sys.executable, str(VALIDATION / "source_contract_audit.py"),
+                   "--output", str(output)]
+        for name, path in paths.items():
+            command.extend([f"--{name}", str(path)])
+        completed = subprocess.run(command, capture_output=True, text=True, timeout=30)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        observed = json.loads(output.read_text())
+        self.assertEqual(observed["report_kind"], "source-contract-triage-v3")
+        self.assertEqual(
+            observed["artifact_sha256"]["native_compiler_inventory"],
+            hashlib.sha256(paths["native-compiler-inventory"].read_bytes()).hexdigest(),
+        )
+        output.unlink()
+        rejected = subprocess.run(command[:-2], capture_output=True, text=True, timeout=30)
+        self.assertEqual(rejected.returncode, 2)
+        self.assertFalse(output.exists())
+        self.assertIn("must be supplied together", rejected.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

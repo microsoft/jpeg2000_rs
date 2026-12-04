@@ -145,6 +145,21 @@ class DriverTests(unittest.TestCase):
             for call in self.function(report, "with_drop")["calls"]
         ))
 
+    def test_effective_visibility_distinguishes_declared_pub_from_reexported_api(self):
+        report, _ = self.capture()
+        pub_in_private = self.function(report, "private_mod::pub_in_private")
+        reexported = self.function(report, "private_mod::reexported")
+        top_level = self.function(report, "outer")
+        self.assertTrue(pub_in_private["compiler_visibility_public"])
+        self.assertFalse(pub_in_private["effective_directly_public"])
+        self.assertFalse(pub_in_private["effective_exported"])
+        self.assertTrue(reexported["compiler_visibility_public"])
+        self.assertTrue(reexported["effective_exported"])
+        self.assertTrue(reexported["effective_reachable"])
+        self.assertTrue(top_level["effective_directly_public"])
+        self.assertTrue(top_level["effective_exported"])
+        self.assertTrue(top_level["effective_reachable"])
+
     def test_existing_capture_is_refused_without_overwriting_its_origin(self):
         report, output = self.capture()
         before = hashlib.sha256(output.read_bytes()).hexdigest()
