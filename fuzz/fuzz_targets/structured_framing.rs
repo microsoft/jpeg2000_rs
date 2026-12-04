@@ -1,15 +1,17 @@
 #![cfg_attr(not(test), no_main)]
 
 #[cfg(test)]
-use crate::resource_limits;
+use crate::{assert_compact_matches_typed, resource_limits};
 use jpeg2000_decoder::{
     DecodeOptions, DecodeSelection, ImageRegion, codestream, decode_codestream,
-    decode_codestream_selected, decode_jp2, decode_jp2_selected, decode_jph, decode_jph_selected,
-    decode_jpx_codestream, decode_jpx_codestream_selected, inspect_jph, inspect_jpx_layers, jp2,
-    render_jpx_composition, render_jpx_frame, render_jpx_layer,
+    decode_codestream_selected, decode_codestream_selected_compact, decode_jp2,
+    decode_jp2_selected, decode_jp2_selected_compact, decode_jph, decode_jph_selected,
+    decode_jpx_codestream, decode_jpx_codestream_selected, decode_pdf_compatible,
+    decode_pdf_compatible_compact, inspect_jph, inspect_jpx_layers, jp2, render_jpx_composition,
+    render_jpx_frame, render_jpx_layer,
 };
 #[cfg(not(test))]
-use jpeg2000_decoder_fuzz::resource_limits;
+use jpeg2000_decoder_fuzz::{assert_compact_matches_typed, resource_limits};
 #[cfg(not(test))]
 use libfuzzer_sys::fuzz_target;
 
@@ -70,12 +72,21 @@ fn exercise_structured_framing(data: &[u8]) {
         codestream_bytes
     );
     let options = DecodeOptions::new(limits);
-    let _ = decode_codestream(&codestream_bytes, &options);
-    let _ = decode_jp2(&jp2_bytes, &options);
+    let full = DecodeSelection::full_image();
+    let raw_typed = decode_codestream(&codestream_bytes, &options);
+    let raw_compact = decode_codestream_selected_compact(&codestream_bytes, &options, &full);
+    assert_compact_matches_typed(&raw_compact, &raw_typed);
+    let jp2_typed = decode_jp2(&jp2_bytes, &options);
+    let jp2_compact = decode_jp2_selected_compact(&jp2_bytes, &options, &full);
+    assert_compact_matches_typed(&jp2_compact, &jp2_typed);
     let region =
         DecodeSelection::tile(0).with_region(ImageRegion::new(0, 0, width.max(1), height.max(1)));
-    let _ = decode_codestream_selected(&codestream_bytes, &options, &region);
-    let _ = decode_jp2_selected(&jp2_bytes, &options, &region);
+    let raw_sel_typed = decode_codestream_selected(&codestream_bytes, &options, &region);
+    let raw_sel_compact = decode_codestream_selected_compact(&codestream_bytes, &options, &region);
+    assert_compact_matches_typed(&raw_sel_compact, &raw_sel_typed);
+    let jp2_sel_typed = decode_jp2_selected(&jp2_bytes, &options, &region);
+    let jp2_sel_compact = decode_jp2_selected_compact(&jp2_bytes, &options, &region);
+    assert_compact_matches_typed(&jp2_sel_compact, &jp2_sel_typed);
 
     let ht_codestream = make_ht_codestream(width, height, data.get(2).copied().unwrap_or(0));
     let mut jph_bytes = make_jp2(&ht_codestream, width, height, 0, false);
@@ -91,6 +102,9 @@ fn exercise_structured_framing(data: &[u8]) {
     );
     let _ = decode_jph(&jph_bytes, &options);
     let _ = decode_jph_selected(&jph_bytes, &options, &region);
+    let jph_pdf_typed = decode_pdf_compatible(&jph_bytes, &options, &full).map(|d| d.image);
+    let jph_pdf_compact = decode_pdf_compatible_compact(&jph_bytes, &options, &full);
+    assert_compact_matches_typed(&jph_pdf_compact, &jph_pdf_typed);
 
     let mut jpx_bytes = make_jp2(&codestream_bytes, width, height, 0, palette_mapping);
     jpx_bytes[20..24].copy_from_slice(b"jpxb");
@@ -465,6 +479,24 @@ mod tests {
         exercise_structured_framing(&[]);
         for selector in 0..=u8::MAX {
             exercise_structured_framing(&[0, 0, selector, 0]);
+        }
+    }
+
+    #[test]
+    fn committed_structured_framing_corpus_preserves_compact_typed_parity() {
+        let corpus_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("corpus")
+            .join("structured_framing");
+        let mut entries: Vec<_> = std::fs::read_dir(&corpus_dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_file())
+            .collect();
+        entries.sort();
+        assert!(!entries.is_empty());
+        for path in entries {
+            let bytes = std::fs::read(&path).unwrap();
+            exercise_structured_framing(&bytes);
         }
     }
 }
