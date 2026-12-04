@@ -86,6 +86,11 @@ fn print_decoded_output(output: &DecodedImageOutput) {
     }
 }
 
+fn print_selected_decoded_output(output: &DecodedImageOutput) {
+    println!("FRAME\t{}\t{}", output.x_origin(), output.y_origin());
+    print_decoded_output(output);
+}
+
 fn parse_selection(arguments: &[String]) -> Result<DecodeSelection, String> {
     let [discard, tiles, region] = arguments else {
         return Err("expected discard levels, tiles, and region".to_owned());
@@ -185,7 +190,7 @@ fn parse_invocation(arguments: &[String]) -> Result<Invocation<'_>, String> {
         Some(_) => return Err(format!("unsupported limited operation: {requested}")),
         None => (requested.as_str(), false),
     };
-    let selecting = matches!(operation, "select" | "select-color");
+    let selecting = matches!(operation, "select" | "select-compact" | "select-color");
     let deadline = operation == "decode-deadline";
     let base_length = if deadline {
         5
@@ -200,7 +205,7 @@ fn parse_invocation(arguments: &[String]) -> Result<Invocation<'_>, String> {
     let format = arguments[2].as_str();
     let supported = match operation {
         "decode" => matches!(format, "raw" | "jp2" | "jph" | "jpx" | "pdf"),
-        "decode-compact" => matches!(format, "raw" | "jp2" | "jph"),
+        "decode-compact" | "select-compact" => matches!(format, "raw" | "jp2" | "jph"),
         "select" | "decode-deadline" => matches!(format, "raw" | "jp2" | "jph" | "jpx"),
         "convert" | "select-color" => matches!(format, "jp2" | "jph" | "jpx"),
         "convert-compatible" => format == "jp2",
@@ -588,6 +593,24 @@ fn main() {
                 Err(error) => print_error(error),
             }
         }
+        ("select-compact", "raw") => {
+            match decode_codestream_selected_compact(&input, &options, &selection) {
+                Ok(output) => print_selected_decoded_output(&output),
+                Err(error) => print_error(error),
+            }
+        }
+        ("select-compact", "jp2") => {
+            match decode_jp2_selected_compact(&input, &options, &selection) {
+                Ok(output) => print_selected_decoded_output(&output),
+                Err(error) => print_error(error),
+            }
+        }
+        ("select-compact", "jph") => {
+            match decode_pdf_compatible_compact(&input, &options, &selection) {
+                Ok(output) => print_selected_decoded_output(&output),
+                Err(error) => print_error(error),
+            }
+        }
         ("inspect", "jph") => match inspect_jph(&input, &ResourceLimits::default()) {
             Ok(inspection) => println!(
                 "META\tjph\tcodestreams={}",
@@ -668,6 +691,35 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn select_compact_parses_selection_and_rejects_unsupported_formats() {
+        for format in ["raw", "jp2", "jph"] {
+            let args = arguments(&[
+                "subject",
+                "select-compact",
+                format,
+                "input",
+                "1",
+                "0,1",
+                "2,3,8,6",
+            ]);
+            let parsed = parse_invocation(&args).unwrap();
+            assert_eq!(parsed.operation, "select-compact");
+            assert_eq!(parsed.format, format);
+            assert_eq!(parsed.selection.discard_levels(), 1);
+        }
+        let unsupported = arguments(&[
+            "subject",
+            "select-compact",
+            "jpx",
+            "input",
+            "0",
+            "all",
+            "all",
+        ]);
+        assert!(parse_invocation(&unsupported).is_err());
     }
 
     #[test]

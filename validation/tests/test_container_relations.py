@@ -452,6 +452,7 @@ class ContainerRelationsTests(unittest.TestCase):
                 encoded = directory / "mixed.jph"
                 encoded.write_bytes(framework.jp2_file(raw, b"jph ", width=64, height=32))
             self.assert_image(expected, self.observe("decode", format_name, encoded))
+            self.assert_image(expected, self.observe("decode-compact", format_name, encoded))
             for discard, reference in references.items():
                 frame = selection.native_rectangle((0, 0, 64, 32), discard)
                 for tiles, region, rectangle in (
@@ -464,6 +465,11 @@ class ContainerRelationsTests(unittest.TestCase):
                     with self.subTest(format=format_name, discard=discard, request=request):
                         actual, origin = selection.observe(self.subject, "select", format_name, encoded, discard, request)
                         self.assertEqual(origin, bounds[:2])
+                        compact_actual, compact_origin = selection.observe(
+                            self.subject, "select-compact", format_name, encoded, discard, request,
+                        )
+                        self.assertEqual(compact_origin, origin)
+                        self.assertEqual(framework.normalized_hash(compact_actual), framework.normalized_hash(actual))
                         expected_native = selection.expected_crop(reference, frame, bounds)
                         self.assert_image(expected_native, actual)
                         results.append({"format": format_name, "discard": discard, "request": request,
@@ -526,6 +532,7 @@ class ContainerRelationsTests(unittest.TestCase):
             self.assertEqual(actual["image"]["components"], [expected],
                              "independent nonuniform roundtrip changed source samples/metadata")
         self.assert_image(source, self.observe("decode", "raw", encoded))
+        self.assert_image(source, self.observe("decode-compact", "raw", encoded))
         for discard in (1, 2):
             references = []
             for channel in range(len(planes)):
@@ -542,8 +549,17 @@ class ContainerRelationsTests(unittest.TestCase):
             process, _ = numerical._run_checked([
                 str(self.subject), "select", "raw", str(encoded), str(discard), "all", "all",
             ], 10.0)
-            _, pixels = process.stdout.split(b"\n", 1)
+            frame_header, pixels = process.stdout.split(b"\n", 1)
             self.assert_image(native, framework.parse_subject_output(pixels, process.stderr, process.returncode))
+            compact_process, _ = numerical._run_checked([
+                str(self.subject), "select-compact", "raw", str(encoded), str(discard), "all", "all",
+            ], 10.0)
+            compact_header, compact_pixels = compact_process.stdout.split(b"\n", 1)
+            self.assertEqual(compact_header, frame_header)
+            self.assert_image(
+                native,
+                framework.parse_subject_output(compact_pixels, compact_process.stderr, compact_process.returncode),
+            )
         return encoded.read_bytes(), source, decoder
 
     def selected_color(self, path, format_name, discard, tiles, region):
