@@ -37,17 +37,30 @@ class SelectionTests(unittest.TestCase):
         self.work = Path(self.directory.name)
 
     def selected(self, encoded, format_name, discard, tile, region):
+        tile_arg = "all" if tile is None else str(tile)
+        region_arg = "all" if region is None else ",".join(map(str, region))
         process, _ = numerical._run_checked([
             str(self.subject), "select", format_name, str(encoded), str(discard),
-            "all" if tile is None else str(tile),
-            "all" if region is None else ",".join(map(str, region)),
+            tile_arg, region_arg,
         ], 10.0)
         frame, output = process.stdout.split(b"\n", 1)
         fields = frame.split(b"\t")
         self.assertEqual(fields[0], b"FRAME")
         self.assertEqual(len(fields), 3)
         origin = (int(fields[1]), int(fields[2]))
-        return framework.parse_subject_output(output, process.stderr, process.returncode), origin
+        parsed = framework.parse_subject_output(output, process.stderr, process.returncode)
+        if format_name in ("raw", "jp2", "jph"):
+            compact_process, _ = numerical._run_checked([
+                str(self.subject), "select-compact", format_name, str(encoded), str(discard),
+                tile_arg, region_arg,
+            ], 10.0)
+            compact_frame, compact_output = compact_process.stdout.split(b"\n", 1)
+            self.assertEqual(compact_frame, frame)
+            compact_parsed = framework.parse_subject_output(
+                compact_output, compact_process.stderr, compact_process.returncode,
+            )
+            self.assertEqual(framework.normalized_hash(compact_parsed), framework.normalized_hash(parsed))
+        return parsed, origin
 
     def check_case(self, case, high_throughput, origin, tiled, sampling=(1, 1)):
         encoder = os.environ.get("OPENJPH_ENCODER", "ojph_compress") if high_throughput else "opj_compress"
@@ -289,6 +302,12 @@ class SelectionTests(unittest.TestCase):
                             expected = selection.expected_crop(reference, native, request["bounds"])
                             actual, origin = selection.observe(self.subject, "select", "raw", encoded, discard, request)
                             self.assertEqual(origin, tuple(request["bounds"][:2]))
+                            compact_actual, compact_origin = selection.observe(
+                                self.subject, "select-compact", "raw", encoded, discard, request,
+                            )
+                            self.assertEqual(compact_origin, origin)
+                            self.assertEqual(framework.normalized_hash(compact_actual), framework.normalized_hash(actual))
+                            self.assertEqual(numerical.image_error_metrics(actual, compact_actual)["maximum_error"], 0)
                             metrics = numerical.image_error_metrics(expected, actual)
                             self.assertLessEqual(metrics["maximum_error"], case.maximum_error)
                             self.assertLessEqual(metrics["worst_component_rmse"], case.maximum_rmse)

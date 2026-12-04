@@ -51,7 +51,7 @@ def observe(subject: Path, operation: str, format_name: str, encoded: Path,
     ], 10.0)
     output = process.stdout
     origin = None
-    if operation == "select":
+    if operation in ("select", "select-compact"):
         header, output = output.split(b"\n", 1)
         fields = header.split(b"\t")
         if len(fields) != 3 or fields[0] != b"FRAME":
