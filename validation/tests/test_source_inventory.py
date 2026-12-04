@@ -696,6 +696,7 @@ class SourceInventoryTests(unittest.TestCase):
         nested_vir.update(
             symbol="jpeg2000_decoder::fixture::nested",
             span={"path": "src/lib.rs", "begin": [2, 4], "end": [2, 18], "hygiene": 0},
+            ensure_counts=[1, 0],
             native_origin_disposition="unresolved-native-origin",
             native_source_ids=[],
         )
@@ -735,6 +736,39 @@ class SourceInventoryTests(unittest.TestCase):
         self.assertEqual(crosswalk["counts"]["mir_not_reached_runtime_body_owners"], 1)
         self.assertEqual(crosswalk["counts"]["unresolved_call_frontiers"], {"drop-terminator": 1})
         self.assertEqual(crosswalk["unmatched_reached_native_non_expansion_def_paths"], ["rust_only_helper"])
+        self.assertEqual(crosswalk["unmatched_reached_native_trait_impl_def_paths"], [])
+        self.assertEqual(crosswalk["unmatched_reached_native_inherent_or_free_def_paths"], ["rust_only_helper"])
+        self.assertEqual(
+            crosswalk["counts"]["unmatched_reached_native_non_expansion_breakdown"],
+            {"trait_impl_methods": 0, "inherent_or_free_functions": 1},
+        )
+        self.assertEqual(
+            crosswalk["counts"]["exec_compiler_postcondition_by_reachability"],
+            {
+                "effective-exported-root": {"no-explicit-postcondition": 1},
+                "mir-statically-reachable-from-exported": {"explicit-postcondition-present-unreviewed": 1},
+                "not-reached-by-resolved-local-mir-edges": {"no-explicit-postcondition": 1},
+            },
+        )
+        # Verify trait-impl classification separates `<T as Trait>::method` from inherent/free items.
+        trait_capture = copy.deepcopy(native_capture)
+        trait_capture["functions"][2]["def_path"] = "<Fixture as std::fmt::Display>::fmt"
+        trait_binding = self.native_compiler_binding(report, proof, trait_capture)
+        trait_result = source_contract_audit.audit(
+            report, proof,
+            native_compiler_inventory=trait_capture,
+            native_compiler_binding=trait_binding,
+        )
+        trait_cw = trait_result["native_compiler_crosswalk"]
+        self.assertEqual(
+            trait_cw["counts"]["unmatched_reached_native_non_expansion_breakdown"],
+            {"trait_impl_methods": 1, "inherent_or_free_functions": 0},
+        )
+        self.assertEqual(
+            trait_cw["unmatched_reached_native_trait_impl_def_paths"],
+            ["<Fixture as std::fmt::Display>::fmt"],
+        )
+        self.assertEqual(trait_cw["unmatched_reached_native_inherent_or_free_def_paths"], [])
 
     def test_native_compiler_crosswalk_rejects_bad_binding_commit_and_cli_mismatch(self):
         for mutation in (

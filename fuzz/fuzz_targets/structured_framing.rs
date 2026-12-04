@@ -81,12 +81,20 @@ fn exercise_structured_framing(data: &[u8]) {
     assert_compact_matches_typed(&jp2_compact, &jp2_typed);
     let region =
         DecodeSelection::tile(0).with_region(ImageRegion::new(0, 0, width.max(1), height.max(1)));
+    let discarded = DecodeSelection::tile(0).with_discard_levels((roi_shift & 1) + 1);
     let raw_sel_typed = decode_codestream_selected(&codestream_bytes, &options, &region);
     let raw_sel_compact = decode_codestream_selected_compact(&codestream_bytes, &options, &region);
     assert_compact_matches_typed(&raw_sel_compact, &raw_sel_typed);
+    let raw_disc_typed = decode_codestream_selected(&codestream_bytes, &options, &discarded);
+    let raw_disc_compact =
+        decode_codestream_selected_compact(&codestream_bytes, &options, &discarded);
+    assert_compact_matches_typed(&raw_disc_compact, &raw_disc_typed);
     let jp2_sel_typed = decode_jp2_selected(&jp2_bytes, &options, &region);
     let jp2_sel_compact = decode_jp2_selected_compact(&jp2_bytes, &options, &region);
     assert_compact_matches_typed(&jp2_sel_compact, &jp2_sel_typed);
+    let jp2_disc_typed = decode_jp2_selected(&jp2_bytes, &options, &discarded);
+    let jp2_disc_compact = decode_jp2_selected_compact(&jp2_bytes, &options, &discarded);
+    assert_compact_matches_typed(&jp2_disc_compact, &jp2_disc_typed);
 
     let ht_codestream = make_ht_codestream(width, height, data.get(2).copied().unwrap_or(0));
     let mut jph_bytes = make_jp2(&ht_codestream, width, height, 0, false);
@@ -105,6 +113,10 @@ fn exercise_structured_framing(data: &[u8]) {
     let jph_pdf_typed = decode_pdf_compatible(&jph_bytes, &options, &full).map(|d| d.image);
     let jph_pdf_compact = decode_pdf_compatible_compact(&jph_bytes, &options, &full);
     assert_compact_matches_typed(&jph_pdf_compact, &jph_pdf_typed);
+    let jph_pdf_disc_typed =
+        decode_pdf_compatible(&jph_bytes, &options, &discarded).map(|d| d.image);
+    let jph_pdf_disc_compact = decode_pdf_compatible_compact(&jph_bytes, &options, &discarded);
+    assert_compact_matches_typed(&jph_pdf_disc_compact, &jph_pdf_disc_typed);
 
     let mut jpx_bytes = make_jp2(&codestream_bytes, width, height, 0, palette_mapping);
     jpx_bytes[20..24].copy_from_slice(b"jpxb");

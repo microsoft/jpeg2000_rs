@@ -268,6 +268,7 @@ def _native_compiler_crosswalk(
     matched_native_ids: set[str] = set()
     origin_counts: Counter[str] = Counter()
     reach_counts: Counter[str] = Counter()
+    postcondition_by_reachability: dict[str, Counter[str]] = {}
     for exec_row in exec_rows:
         parsed = _parse_vir_span(exec_row.get("span"))
         disposition = "compiler-origin-not-found"
@@ -312,12 +313,21 @@ def _native_compiler_crosswalk(
         exec_row["native_compiler_reachability"] = reachability
         origin_counts[disposition] += 1
         reach_counts[reachability] += 1
+        postcondition_by_reachability.setdefault(reachability, Counter())[exec_row["postcondition_syntax"]] += 1
 
     runtime_bodies = [row for row in by_id.values() if row["runtime_callable"] and row["body_owner"]]
     unmatched_reached_non_expansion = sorted(
         row["def_path"] for row in runtime_bodies
         if row["def_id"] in visited and not row["from_expansion"] and row["def_id"] not in matched_native_ids
     )
+    unmatched_trait_impls = [
+        def_path for def_path in unmatched_reached_non_expansion
+        if def_path.startswith("<") and " as " in def_path
+    ]
+    unmatched_inherent_or_free = [
+        def_path for def_path in unmatched_reached_non_expansion
+        if not (def_path.startswith("<") and " as " in def_path)
+    ]
     return {
         "capture_id": native_capture["capture_id"],
         "compiler_commit": native_capture["compiler_commit"],
@@ -340,8 +350,18 @@ def _native_compiler_crosswalk(
             "unresolved_call_frontiers": dict(unresolved_frontiers),
             "exec_compiler_origin_disposition": dict(origin_counts),
             "exec_compiler_reachability": dict(reach_counts),
+            "exec_compiler_postcondition_by_reachability": {
+                bucket: dict(sorted(counts.items()))
+                for bucket, counts in sorted(postcondition_by_reachability.items())
+            },
+            "unmatched_reached_native_non_expansion_breakdown": {
+                "trait_impl_methods": len(unmatched_trait_impls),
+                "inherent_or_free_functions": len(unmatched_inherent_or_free),
+            },
         },
         "unmatched_reached_native_non_expansion_def_paths": unmatched_reached_non_expansion,
+        "unmatched_reached_native_trait_impl_def_paths": unmatched_trait_impls,
+        "unmatched_reached_native_inherent_or_free_def_paths": unmatched_inherent_or_free,
         "binding": native_binding,
         "scope": (
             "Compiler-backed native MIR/effective-visibility observations; unresolved generic/dynamic/drop "

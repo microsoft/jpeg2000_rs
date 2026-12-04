@@ -37,6 +37,9 @@ fuzz_target!(|data: &[u8]| {
     let pdf_typed = decode_pdf_compatible(data, &options, &full).map(|d| d.image);
     let pdf_compact = decode_pdf_compatible_compact(data, &options, &full);
     assert_compact_matches_typed(&pdf_compact, &pdf_typed);
+    let pdf_sel_typed = decode_pdf_compatible(data, &options, &selection).map(|d| d.image);
+    let pdf_sel_compact = decode_pdf_compatible_compact(data, &options, &selection);
+    assert_compact_matches_typed(&pdf_sel_compact, &pdf_sel_typed);
     let _ = inspect_jph(data, &limits);
     let _ = decode_jph(data, &DecodeOptions::new(limits));
     let _ = decode_jph_color(data, &DecodeOptions::new(limits));
