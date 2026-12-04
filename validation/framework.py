@@ -433,14 +433,12 @@ def _coverage_header_verus_spec(text: str, header: re.Match[str] | None) -> str 
     if header is None:
         return None
     before = text[:header.start()]
-    matches = list(re.finditer(
-        r"#\[cfg_attr\(verus_keep_ghost,\s*(?:[a-zA-Z0-9_:]+\s*(?:\([^()]*\))?\s*,\s*)*verus_spec\(",
-        before,
-    ))
-    if not matches:
+    attr_start = before.rfind("#[cfg_attr(")
+    if attr_start < 0:
         return None
-    between = before[matches[-1].start():].strip()
-    if "\n\n" in between or "fn " in between or not between.endswith(")]"):
+    between = before[attr_start:].strip()
+    if ("\n\n" in between or "fn " in between or not between.endswith(")]")
+            or "verus_keep_ghost" not in between or "verus_spec(" not in between):
         return None
     return between
 
