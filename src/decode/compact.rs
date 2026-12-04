@@ -6909,4 +6909,150 @@ mod tests {
             assert_eq!((rf, gf, bf), (rr, gr, br));
         }
     }
+
+    #[test]
+    fn compact_enforces_exact_resource_limit_frontiers_matching_wide() {
+        let single_raw = build_rgb_32x32_j2k(true, true, false, false);
+        let tiled_raw = build_rgb_48x48_2x2_tiled_j2k(false, true, 0);
+        let jp2_palette = build_jp2_with_palette_and_cdef(&build_1x1_j2k());
+        let full = DecodeSelection::full_image();
+        let tiled_sel = DecodeSelection::tile(0).with_discard_levels(1);
+
+        let check_pair = |label: &str,
+                          compact: Result<DecodedImageOutput, DecodeError>,
+                          wide: Result<crate::TypedImage, DecodeError>| {
+            match (compact, wide) {
+                (Ok(DecodedImageOutput::Compact(c)), Ok(w)) => {
+                    assert_compact_matches_typed(&c, &w);
+                }
+                (Ok(DecodedImageOutput::Wide(c)), Ok(w)) => assert_eq!(c, w),
+                (Err(ce), Err(we)) => assert_eq!(ce, we, "error mismatch on {label}"),
+                (c, w) => panic!(
+                    "outcome mismatch on {label}: compact={:?} wide={:?}",
+                    c.is_ok(),
+                    w.is_ok()
+                ),
+            }
+        };
+
+        let check_binary_frontier = |label: &str,
+                                     upper: u64,
+                                     make_limits: &dyn Fn(u64) -> ResourceLimits,
+                                     run_wide: &dyn Fn(
+            &DecodeOptions,
+        ) -> Result<
+            crate::TypedImage,
+            DecodeError,
+        >,
+                                     run_compact: &dyn Fn(
+            &DecodeOptions,
+        ) -> Result<
+            DecodedImageOutput,
+            DecodeError,
+        >| {
+            let zero_opts = DecodeOptions::new(make_limits(0));
+            check_pair(
+                &format!("{label}:0"),
+                run_compact(&zero_opts),
+                run_wide(&zero_opts),
+            );
+            assert!(
+                run_wide(&zero_opts).is_err(),
+                "{label}: zero budget should reject"
+            );
+            let mut lo = 0_u64;
+            let mut hi = upper;
+            assert!(
+                run_wide(&DecodeOptions::new(make_limits(hi))).is_ok(),
+                "{label}: upper budget too small"
+            );
+            while hi - lo > 1 {
+                let mid = lo + (hi - lo) / 2;
+                let opts = DecodeOptions::new(make_limits(mid));
+                let w = run_wide(&opts);
+                let c = run_compact(&opts);
+                let ok = w.is_ok();
+                check_pair(&format!("{label}:{mid}"), c, w);
+                if ok {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            for boundary in [lo, hi] {
+                let opts = DecodeOptions::new(make_limits(boundary));
+                check_pair(
+                    &format!("{label}:frontier:{boundary}"),
+                    run_compact(&opts),
+                    run_wide(&opts),
+                );
+            }
+        };
+
+        let make_decoded_bytes = |v: u64| {
+            ResourceLimits::default()
+                .with_maximum_decoded_bytes(v)
+                .unwrap()
+        };
+        let make_work_units = |v: u64| {
+            ResourceLimits::default()
+                .with_maximum_work_units(v)
+                .unwrap()
+        };
+        let make_code_blocks = |v: u64| {
+            ResourceLimits::default()
+                .with_maximum_code_blocks(v)
+                .unwrap()
+        };
+
+        check_binary_frontier(
+            "raw-single-decoded-bytes",
+            1 << 20,
+            &make_decoded_bytes,
+            &|o| crate::decode_codestream_selected(&single_raw, o, &full),
+            &|o| decode_codestream_selected_compact(&single_raw, o, &full),
+        );
+        check_binary_frontier(
+            "raw-single-work-units",
+            200_000,
+            &make_work_units,
+            &|o| crate::decode_codestream_selected(&single_raw, o, &full),
+            &|o| decode_codestream_selected_compact(&single_raw, o, &full),
+        );
+        check_binary_frontier(
+            "raw-tiled-discard-decoded-bytes",
+            1 << 20,
+            &make_decoded_bytes,
+            &|o| crate::decode_codestream_selected(&tiled_raw, o, &tiled_sel),
+            &|o| decode_codestream_selected_compact(&tiled_raw, o, &tiled_sel),
+        );
+        check_binary_frontier(
+            "raw-tiled-discard-work-units",
+            200_000,
+            &make_work_units,
+            &|o| crate::decode_codestream_selected(&tiled_raw, o, &tiled_sel),
+            &|o| decode_codestream_selected_compact(&tiled_raw, o, &tiled_sel),
+        );
+        check_binary_frontier(
+            "raw-tiled-code-blocks",
+            256,
+            &make_code_blocks,
+            &|o| crate::decode_codestream_selected(&tiled_raw, o, &full),
+            &|o| decode_codestream_selected_compact(&tiled_raw, o, &full),
+        );
+        check_binary_frontier(
+            "jp2-palette-decoded-bytes",
+            1 << 20,
+            &make_decoded_bytes,
+            &|o| crate::decode_jp2_selected(&jp2_palette, o, &full),
+            &|o| decode_jp2_selected_compact(&jp2_palette, o, &full),
+        );
+        check_binary_frontier(
+            "pdf-tiled-work-units",
+            200_000,
+            &make_work_units,
+            &|o| crate::decode_pdf_compatible(&tiled_raw, o, &full).map(|d| d.image),
+            &|o| decode_pdf_compatible_compact(&tiled_raw, o, &full),
+        );
+    }
 }
