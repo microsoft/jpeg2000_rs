@@ -173,9 +173,11 @@ fn parse_invocation(arguments: &[String]) -> Result<Invocation<'_>, String> {
             if matches!(
                 operation,
                 "decode"
+                    | "decode-compact"
                     | "convert"
                     | "convert-compatible"
                     | "select"
+                    | "select-compact"
                     | "select-color"
                     | "render"
                     | "render-layer"
@@ -656,8 +658,10 @@ mod tests {
     fn limited_invocations_reuse_checked_limits_and_preserve_ordinary_modes() {
         for (operation, selector) in [
             ("decode", "raw"),
+            ("decode-compact", "raw"),
             ("convert", "jp2"),
             ("select", "raw"),
+            ("select-compact", "raw"),
             ("select-color", "jp2"),
             ("render", "jpx"),
             ("render-layer", "0"),
@@ -667,7 +671,7 @@ mod tests {
             ("progressive", "5,7"),
         ] {
             let mut ordinary = arguments(&["subject", operation, selector, "input"]);
-            if matches!(operation, "select" | "select-color") {
+            if matches!(operation, "select" | "select-compact" | "select-color") {
                 ordinary.extend(arguments(&["0", "0", "all"]));
             }
             let parsed = parse_invocation(&ordinary).unwrap();
@@ -683,7 +687,7 @@ mod tests {
                     parsed.options.limits(),
                     &parse_resource_limit(&arguments(&[resource, "0"])).unwrap()
                 );
-                if matches!(operation, "select" | "select-color") {
+                if matches!(operation, "select" | "select-compact" | "select-color") {
                     assert!(matches!(
                         parsed.selection.tile_selection(),
                         TileSelection::Index(0)

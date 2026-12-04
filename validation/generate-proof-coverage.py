@@ -34,6 +34,42 @@ RUST_ONLY_ADAPTERS = [
         "function": f"{EXPECTED_CRATE}::packet::<PacketIterator as Iterator>::next",
         "disposition": "delegates-to-verified-next_packet",
     },
+    {
+        "function": f"{EXPECTED_CRATE}::packet::<TagTreeLevels as core::fmt::Debug>::fmt",
+        "disposition": "rust-standard-library-adapter",
+    },
+    {
+        "function": f"{EXPECTED_CRATE}::packet::<TagTreeLevels as core::cmp::PartialEq>::eq",
+        "disposition": "rust-standard-library-adapter",
+    },
+    {
+        "function": f"{EXPECTED_CRATE}::packet::<TagTreeLevels as core::cmp::Eq>",
+        "disposition": "marker-trait-adapter",
+    },
+    {
+        "function": f"{EXPECTED_CRATE}::packet::<TagTreeNodes as core::fmt::Debug>::fmt",
+        "disposition": "rust-standard-library-adapter",
+    },
+    {
+        "function": f"{EXPECTED_CRATE}::packet::<TagTreeNodes as core::cmp::PartialEq>::eq",
+        "disposition": "rust-standard-library-adapter",
+    },
+    {
+        "function": f"{EXPECTED_CRATE}::packet::<TagTreeNodes as core::cmp::Eq>",
+        "disposition": "marker-trait-adapter",
+    },
+    {
+        "function": f"{EXPECTED_CRATE}::packet::<TagTree as core::fmt::Debug>::fmt",
+        "disposition": "rust-standard-library-adapter",
+    },
+    {
+        "function": f"{EXPECTED_CRATE}::packet::<TagTree as core::cmp::PartialEq>::eq",
+        "disposition": "rust-standard-library-adapter",
+    },
+    {
+        "function": f"{EXPECTED_CRATE}::packet::<TagTree as core::cmp::Eq>",
+        "disposition": "marker-trait-adapter",
+    },
 ]
 
 

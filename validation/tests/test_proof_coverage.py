@@ -226,6 +226,35 @@ class ProofCoverageTests(unittest.TestCase):
         self.assertFalse((output / "proof-coverage.json").exists())
         self.assertFalse(normalized.exists())
 
+    def test_every_non_verus_impl_in_src_is_documented_in_rust_only_adapters(self):
+        import re
+
+        documented = {entry["function"] for entry in proof_coverage.RUST_ONLY_ADAPTERS}
+        pattern = re.compile(
+            r"#\[cfg\(not\(verus_keep_ghost\)\)\][ \t]*\n[ \t]*impl(?:<[^>\n]+>)?[ \t]+"
+            r"([A-Za-z0-9_:]+)(?:<[^>\n]+>)?[ \t]+for[ \t]+([A-Za-z0-9_]+)"
+        )
+        observed = []
+        for path in sorted((framework.ROOT / "src").rglob("*.rs")):
+            text = path.read_text(encoding="utf-8")
+            for match in pattern.finditer(text):
+                trait_short = match.group(1).rsplit("::", 1)[-1]
+                ty = match.group(2)
+                observed.append((path.relative_to(framework.ROOT).as_posix(), ty, trait_short))
+                has_doc = any(
+                    f"<{ty} as " in fn
+                    and any(
+                        token in fn
+                        for token in (f"::{trait_short}>", f" as {trait_short}>", f" as {trait_short}<")
+                    )
+                    for fn in documented
+                )
+                self.assertTrue(
+                    has_doc,
+                    f"undocumented #[cfg(not(verus_keep_ghost))] impl {trait_short} for {ty} in {path}",
+                )
+        self.assertGreaterEqual(len(observed), 14)
+
 
 if __name__ == "__main__":
     unittest.main()
