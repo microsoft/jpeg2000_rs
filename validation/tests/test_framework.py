@@ -13600,6 +13600,27 @@ impl HtReverseVlcReader {
             ("== crate::specs::part2_composition_pixel_index", "== crate::specs::unlisted_model"),
         ))
 
+    def test_inventory_checks_verified_fast_path_contracts(self):
+        full = json.loads((framework.VALIDATION / "normative-coverage.json").read_text())
+        fast_ids = {
+            "part1-verified-fast-dwt-mallat",
+            "part1-verified-fast-legacy-tier1",
+            "part15-verified-fast-ht-cleanup",
+            "part1-verified-private-legacy-tile",
+            "part1-verified-compact-i32-output",
+        }
+        selected = copy.deepcopy(full)
+        selected["requirements"] = [item for item in full["requirements"] if item["id"] in fast_ids]
+        self.assertEqual(len(selected["requirements"]), 5)
+        self.assertEqual(framework.validate_normative_coverage(selected)["status"], "passed")
+        self._assert_contract_text_mutations(selected, (
+            ("crate::specs::part1_inverse_level(", "crate::specs::unlisted_model("),
+            ("crate::specs::part2_reconstruct_component(", "crate::specs::unlisted_model("),
+            ("crate::specs::part2_fused_values(", "crate::specs::unlisted_model("),
+            ("crate::specs::ht_cleanup_prepare(", "crate::specs::unlisted_model("),
+            ("crate::specs::part2_decode_raw_codestream(", "crate::specs::unlisted_model("),
+        ))
+
     def test_build_subject_is_locked(self):
         executable = self.work / "built-subject"
         executable.touch()

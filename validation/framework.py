@@ -433,10 +433,13 @@ def _coverage_header_verus_spec(text: str, header: re.Match[str] | None) -> str 
     if header is None:
         return None
     before = text[:header.start()]
-    attr_start = before.rfind("#[cfg_attr(verus_keep_ghost, verus_spec(")
-    if attr_start < 0:
+    matches = list(re.finditer(
+        r"#\[cfg_attr\(verus_keep_ghost,\s*(?:[a-zA-Z0-9_:]+\s*(?:\([^()]*\))?\s*,\s*)*verus_spec\(",
+        before,
+    ))
+    if not matches:
         return None
-    between = before[attr_start:].strip()
+    between = before[matches[-1].start():].strip()
     if "\n\n" in between or "fn " in between or not between.endswith(")]"):
         return None
     return between
@@ -18680,6 +18683,7 @@ def validate_normative_coverage(
                 "copy_i64_values": ("storage_copy_result", r"source@\s*,\s*\1"),
                 "filled_values": ("storage_copy_result", _coverage_call("Seq::new", r"count\s+as\s+nat", r"\|_\s*:\s*int\|\s*value") + r"\s*,\s*\1"),
                 "zero_i64_values": ("storage_copy_result", _coverage_call("Seq::new", r"count\s+as\s+nat", r"\|_\s*:\s*int\|\s*0i64") + r"\s*,\s*\1"),
+                "zero_i32_values": ("storage_copy_result", _coverage_call("Seq::new", r"count\s+as\s+nat", r"\|_\s*:\s*int\|\s*0i32") + r"\s*,\s*\1"),
                 "extend_bytes": (
                     "storage_extension_result",
                     r"old\(\s*values\s*\)@\s*,\s*bytes@\s*,\s*"
@@ -19589,8 +19593,85 @@ def validate_normative_coverage(
                     and "".join(compact_prefix[1].split()) == "".join(compact_requires.split())
                     and _coverage_result_arguments(contract, named_result, compact_model, compact_inputs)
                 )
+            fast_path_contract = {
+                ("src/transform/fast_dwt.rs", "inverse_level_in_place_i32"): (
+                    "part1_inverse_level",
+                    (r"final\(\s*plane\s*\)\.len\(\)\s*==\s*old\(\s*plane\s*\)\.len\(\)",
+                     r"result\s*==>",
+                     r"crate::specs::part1_inverse_level\s*\(",
+                     r"crate::specs::fast_dwt_region\s*\(\s*final\(\s*plane\s*\)@"),
+                ),
+                ("src/decode/private_legacy_mallat.rs", "reconstruct_private_legacy_component_mallat_i32_into"): (
+                    "part2_reconstruct_component",
+                    (r"match\s+result\.0\s*\{",
+                     r"mallat_plane_i32_view\s*\(\s*plane_i32\s*\)",
+                     r"==\s*crate::specs::part2_reconstruct_component\s*\("),
+                ),
+                ("src/tier1/fast_legacy.rs", "try_decode_fast_legacy_scratch"): (
+                    "part1_legacy_segment",
+                    (r"crate::specs::part1_legacy_segment\s*\(",
+                     r"seg\.0\.is_ok\(\)",
+                     r"seg\.1\.plane\s*==\s*crate::specs::private_legacy_compact_plane\s*\("),
+                ),
+                ("src/tier1/fast_legacy.rs", "try_decode_fast_legacy_to_i32_plane"): (
+                    "part2_fused_values",
+                    (r"final\(\s*plane\s*\)@\.len\(\)\s*==\s*old\(\s*plane\s*\)@\.len\(\)",
+                     r"crate::specs::part1_legacy_segment\s*\(",
+                     r"crate::specs::part2_fused_values\s*\("),
+                ),
+                ("src/tier1/fast_ht.rs", "decode_fast_ht_cleanup_words"): (
+                    "ht_cleanup_prepare",
+                    (r"crate::specs::ht_parse_block_segments\s*\(",
+                     r"crate::specs::ht_cleanup_prepare\s*\(",
+                     r"crate::specs::compact_plane\s*\(\s*width\s+as\s+usize\s*,\s*height\s+as\s+usize\s*,\s*final\(\s*words\s*\)@\s*\)"),
+                ),
+                ("src/tier1/fast_ht.rs", "decode_fast_ht_cleanup_to_i32_plane"): (
+                    "ht_cleanup_prepare",
+                    (r"final\(\s*plane\s*\)\.len\(\)\s*==\s*old\(\s*plane\s*\)\.len\(\)",
+                     r"crate::specs::ht_parse_block_segments\s*\(",
+                     r"crate::specs::ht_cleanup_prepare\s*\(",
+                     r"crate::specs::ht_direct_cell_matches\s*\("),
+                ),
+                ("src/decode/private_legacy.rs", "try_decode_tile_i32_into"): (
+                    "part2_decode_tile_parts_at",
+                    (r"crate::specs::part2_tile_decode_metadata_owned\s*\(",
+                     r"crate::specs::part2_decode_tile_parts_at\s*\(",
+                     r"crate::specs::Part2DecodedLayoutTile\s*\{"),
+                ),
+                ("src/decode/private_legacy.rs", "try_decode"): (
+                    "part2_decode_tile_parts_at",
+                    (r"crate::specs::part2_tile_decode_metadata_owned\s*\(",
+                     r"crate::specs::part2_decode_tile_parts_at\s*\("),
+                ),
+                ("src/decode/compact.rs", "decode_codestream_selected_compact"): (
+                    "part2_decode_raw_codestream",
+                    (r"decoded_image_output_outcome\s*\(\s*result\s*\)\s*!=\s*Err\s*\(\s*DecodeError::AllocationFailed\s*\)\s*==>",
+                     r"decoded_image_output_outcome\s*\(\s*result\s*\)\s*==\s*crate::specs::part2_decode_raw_codestream\s*\("),
+                ),
+                ("src/decode/compact.rs", "decode_jp2_selected_compact"): (
+                    "part2_decode_raw_single_container",
+                    (r"decoded_image_output_outcome\s*\(\s*result\s*\)\s*!=\s*Err\s*\(\s*DecodeError::AllocationFailed\s*\)\s*==>",
+                     r"decoded_image_output_outcome\s*\(\s*result\s*\)\s*==\s*crate::specs::part2_decode_raw_single_container\s*\("),
+                ),
+                ("src/decode/compact.rs", "decode_pdf_compatible_compact"): (
+                    "part2_pdf_count_typed_value",
+                    (r"decoded_image_output_outcome\s*\(\s*result\s*\)\s*!=\s*Err\s*\(\s*DecodeError::AllocationFailed\s*\)\s*==>",
+                     r"decoded_image_output_outcome\s*\(\s*result\s*\)\s*==\s*compact_pdf_typed_image\s*\(\s*crate::specs::part2_pdf_count_typed_value\s*\("),
+                ),
+            }.get((reference["path"], short))
+            fast_path_verified = False
+            if fast_path_contract is not None:
+                fp_model, fp_clauses = fast_path_contract
+                if ("verus_spec(" not in contract
+                        or "ensures" not in contract
+                        or not all(re.search(clause, contract, re.S) for clause in fp_clauses)):
+                    raise ValueError(
+                        f"linked function lacks executable Verus contract: {short}; "
+                        f"missing exact verified fast-path equivalence for {fp_model}"
+                    )
+                fast_path_verified = fp_model in spec_symbols
             if ("verus_spec(" not in contract
-                    or (mutating and (state_result is None or not complete_state))
+                    or (not fast_path_verified and mutating and (state_result is None or not complete_state))
                     or not metadata_arguments_bound
                     or not palette_arguments_bound
                     or not cleanup_arguments_bound
@@ -19605,7 +19686,8 @@ def validate_normative_coverage(
                     or not compact_word_arguments_bound
                     or (expected_result_model is not None
                         and (named_result is None or named_result["model"] != expected_result_model))
-                    or not ("ensures returns" in contract
+                    or not (fast_path_verified
+                            or "ensures returns" in contract
                             or (named_result is not None and named_result["model"] in spec_symbols))):
                 raise ValueError(f"linked function lacks executable Verus contract: {short}")
             if not any(re.search(rf"\b{re.escape(symbol)}\b", contract) for symbol in spec_symbols):
@@ -19628,6 +19710,17 @@ def validate_normative_coverage(
                     ("src/decode/color_compatible.rs", "decode_jp2_color_compatible")
                 and re.search(r"\bpub\s+fn\s+decode_jp2_color_compatible\b", signature_match.group())
             )
+            exported_compact_entry = (
+                entry["id"] == "part1-verified-compact-i32-output"
+                and reference["path"] == "src/decode/compact.rs"
+                and reference["symbol"] in {
+                    "decode_codestream_selected_compact",
+                    "decode_jp2_selected_compact",
+                    "decode_pdf_compatible_compact",
+                }
+                and re.search(r"\bpub\s+fn\s+" + re.escape(reference["symbol"]) + r"\b", signature_match.group()) is not None
+                and re.search(r"\b" + re.escape(reference["symbol"]) + r"\b", source_text((ROOT / "src/lib.rs").resolve())) is not None
+            )
             normal_mct_copy_consumer = False
             normal_mct_methods = {
                 "MctParameters::clone": "MctParameters::try_duplicate",
@@ -19646,7 +19739,7 @@ def validate_normative_coverage(
                     and layout_body is not None
                     and re.search(_MCT_FALLIBLE_INHERITANCE, layout_body) is not None
                 )
-            if claimed_consumer and not main_header_caller and not exported_recovery_entry and not exported_compatible_color_entry and not normal_mct_copy_consumer and not any(
+            if claimed_consumer and not main_header_caller and not exported_recovery_entry and not exported_compatible_color_entry and not exported_compact_entry and not normal_mct_copy_consumer and not any(
                 ref != reference
                 and (cross_file_call(
                     (ROOT / ref["path"]).resolve(), ref["symbol"], short,

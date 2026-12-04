@@ -118,7 +118,7 @@
           "format": {"enum": ["raw", "jp2", "jph"]},
           "precision": {"type": "integer", "minimum": 1, "maximum": 32},
           "signed": {"type": "boolean"},
-          "source_format": {"enum": ["pgm", "ppm", "pgx", "pfm"]},
+          "source_format": {"enum": ["pgm", "ppm", "pgx", "pfm", "raw"]},
           "sample_representation": {"enum": ["integer", "ieee754-binary32-bits"]},
           "verified_features": {"type": "array", "items": {"enum": ["component-maxshift", "binary-complement-nlt"]}, "uniqueItems": true},
           "signed_header_authored": {"type": "boolean"},

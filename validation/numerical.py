@@ -131,6 +131,16 @@ CASES = (
                   lossless=False, maximum_error=2, maximum_rmse=0.5),
     NumericalCase("q2-quality-rgb16-layered", width=47, height=35, channels=3, precision=16,
                   options=("-r", "8,3,1", "-M", "63", "-mct", "1", "-d", "3,5", "-t", "16,16")),
+    NumericalCase("gray-alpha-2ch-lossless", channels=2, precision=8, options=("-mct", "0")),
+    NumericalCase("rgba-4ch-lossless", channels=4, precision=8, options=("-mct", "0")),
+    NumericalCase("rgba-4ch-jp2", channels=4, precision=8, format="jp2", options=("-mct", "1")),
+    NumericalCase("rgba16-4ch-lossless", channels=4, precision=16, options=("-mct", "0")),
+    NumericalCase("rgba-4ch-rct-tiled", channels=4, precision=8, width=37, height=29,
+                  options=("-mct", "1", "-t", "16,16", "-d", "3,5")),
+    NumericalCase("rgba-4ch-irreversible", channels=4, precision=8,
+                  options=("-I", "-r", "1", "-mct", "0"),
+                  lossless=False, maximum_error=2, maximum_rmse=0.5,
+                  prequalify_irreversible=True),
 )
 
 def _ht_test_codestream(width: int, packet: bytes, exponent: int = 7) -> bytes:
@@ -252,6 +262,10 @@ def source_extension(case: NumericalCase) -> str:
         return "pfm"
     if case.sample_representation != "integer":
         raise ValueError("unknown generated sample representation")
+    if case.channels not in (1, 3):
+        if case.signed or case.precision > 16:
+            raise ValueError("generated multi-component RAW profile requires unsigned 1..16-bit samples")
+        return "raw"
     if case.signed or case.precision not in (8, 16):
         if case.channels != 1:
             raise ValueError("generated PGX profile requires one component")
@@ -289,11 +303,49 @@ def source_image(case: NumericalCase) -> bytes:
         payload = b"".join(struct.pack("<i", value) for value in values)
         return f"{'Pf' if case.channels == 1 else 'PF'}\n{case.width} {case.height}\n-1.0\n".encode() + payload
     sample_bytes = 1 if case.precision <= 8 else 2 if case.precision <= 16 else 4
+    if extension == "raw":
+        interleaved = list(values)
+        planar = (
+            interleaved[index * case.channels + channel]
+            for channel in range(case.channels)
+            for index in range(case.width * case.height)
+        )
+        return b"".join(value.to_bytes(sample_bytes, "big", signed=False) for value in planar)
     payload = b"".join(value.to_bytes(sample_bytes, "big", signed=case.signed) for value in values)
     if extension == "pgx":
         sign = "-" if case.signed else "+"
         return f"PG ML {sign} {case.precision} {case.width} {case.height}\n".encode() + payload
     return f"P{6 if case.channels == 3 else 5}\n{case.width} {case.height}\n{peak}\n".encode() + payload
+
+
+def parse_multi_component_raw(path: Path, case: NumericalCase) -> dict[str, Any]:
+    sample_bytes = 1 if case.precision <= 8 else 2
+    plane_samples = case.width * case.height
+    data = path.read_bytes()
+    expected_len = case.channels * plane_samples * sample_bytes
+    if len(data) != expected_len:
+        raise ValueError("multi-component RAW fixture byte length does not match declared geometry")
+    components = []
+    for channel in range(case.channels):
+        base = channel * plane_samples * sample_bytes
+        samples = [
+            int.from_bytes(data[base + i * sample_bytes:base + (i + 1) * sample_bytes], "big", signed=False)
+            for i in range(plane_samples)
+        ]
+        components.append({
+            "width": case.width, "height": case.height,
+            "precision": case.precision, "signed": False,
+            "sample_kind": "unsigned", "samples": samples,
+        })
+    return {"accepted": True, "image": {"width": case.width, "height": case.height, "components": components}}
+
+
+def parse_multi_component_pgx(base_output: Path, case: NumericalCase) -> dict[str, Any]:
+    components = []
+    for channel in range(case.channels):
+        plane = framework.parse_pgx(base_output.with_stem(f"{base_output.stem}_{channel}"))["image"]["components"][0]
+        components.append(plane)
+    return {"accepted": True, "image": {"width": case.width, "height": case.height, "components": components}}
 
 
 def signed_codestream(data: bytes, precision: int) -> bytes:
@@ -582,13 +634,19 @@ def run_numerical(
                 }
                 extension = source_extension(case)
                 parse_image = (framework.parse_pgx if extension == "pgx" else
-                               framework.parse_pfm_bit_patterns if extension == "pfm" else framework.parse_pnm)
+                               framework.parse_pfm_bit_patterns if extension == "pfm" else
+                               (lambda p, c=case: parse_multi_component_raw(p, c)) if extension == "raw" else
+                               framework.parse_pnm)
                 source = work / f"{case.name}.{extension}"
                 encoded_extension = case.format if case.format != "raw" else "j2c" if high_throughput else "j2k"
                 encoded = work / f"{case.name}.{encoded_extension}"
                 codestream = (encoded.with_suffix(".j2c")
                               if case.format == "jph" or (record["signed_header_authored"] and case.format == "jp2") else encoded)
                 reference_output = work / f"{case.name}-reference.{extension}"
+                if extension == "raw":
+                    if high_throughput:
+                        raise ValueError("multi-component RAW fixtures are qualified only for OpenJPEG")
+                    reference_output = work / f"{case.name}-reference.pgx"
                 if case.native_raw:
                     if not high_throughput:
                         raise ValueError("native RAW transport is qualified only for OpenJPH")
@@ -598,6 +656,8 @@ def run_numerical(
                 source.write_bytes(source_image(case))
                 record["input_sha256"] = framework.sha256_file(source)
                 encoder_source = source
+                if extension == "raw":
+                    record["encoder_options"] += ["-F", f"{case.width},{case.height},{case.channels},{case.precision},u"]
                 if case.native_raw:
                     encoder_source = source.with_name(source.stem + "-encoder.raw")
                     encoder_source.write_bytes(raw_source(case, source))
@@ -645,7 +705,9 @@ def run_numerical(
                     record["verified_features"] = validate_image_headers(case, codestream.read_bytes())
                     record["codestream_sha256"] = framework.sha256_file(encoded)
                     _, reference_ms = _run_checked([tools["decoder"]["path"], "-i", str(encoded), "-o", str(reference_output)], timeout_seconds)
-                    expected = parse_raw_reference(reference, case) if case.native_raw else parse_image(reference)
+                    expected = (parse_raw_reference(reference, case) if case.native_raw else
+                                parse_multi_component_pgx(reference_output, case) if extension == "raw" else
+                                parse_image(reference))
                     original = parse_image(source)
                     if case.lossless and framework.normalized_hash(original) != framework.normalized_hash(expected):
                         raise ValueError("independent lossless encoder/decoder changed original samples")

@@ -83,7 +83,9 @@ class NumericalTests(unittest.TestCase):
                 extension = numerical.source_extension(case)
                 path = self.work / f"source.{extension}"
                 path.write_bytes(data)
-                parse_image = framework.parse_pgx if extension == "pgx" else framework.parse_pnm
+                parse_image = (framework.parse_pgx if extension == "pgx" else
+                               (lambda p, c=case: numerical.parse_multi_component_raw(p, c)) if extension == "raw" else
+                               framework.parse_pnm)
                 parsed = parse_image(path)
                 self.assertEqual(len(parsed["image"]["components"]), case.channels)
                 for component in parsed["image"]["components"]:
@@ -715,3 +717,33 @@ class NumericalTests(unittest.TestCase):
         self.assertEqual(cases[-1].options, (
             "-r", "8,3,1", "-M", "63", "-mct", "1", "-d", "3,5", "-t", "16,16",
         ))
+
+    def test_multicomponent_raw_planar_roundtrip_and_profile_checks(self):
+        for channels, precision in ((2, 8), (4, 8), (4, 16)):
+            case = numerical.NumericalCase(
+                f"mc-{channels}ch-{precision}b", width=5, height=3, channels=channels, precision=precision,
+            )
+            self.assertEqual(numerical.source_extension(case), "raw")
+            raw_bytes = numerical.source_image(case)
+            sample_bytes = 1 if precision <= 8 else 2
+            self.assertEqual(len(raw_bytes), 5 * 3 * channels * sample_bytes)
+            path = self.work / f"{case.name}.raw"
+            path.write_bytes(raw_bytes)
+            parsed = numerical.parse_multi_component_raw(path, case)
+            self.assertEqual(len(parsed["image"]["components"]), channels)
+            for comp in parsed["image"]["components"]:
+                self.assertEqual(comp["sample_kind"], "unsigned")
+                self.assertEqual(comp["precision"], precision)
+                self.assertEqual(len(comp["samples"]), 15)
+        for bad in (
+            numerical.NumericalCase("bad-signed", channels=4, precision=8, signed=True),
+            numerical.NumericalCase("bad-wide", channels=4, precision=20),
+        ):
+            with self.assertRaisesRegex(ValueError, "multi-component RAW"):
+                numerical.source_extension(bad)
+        mc_cases = {case.name: case for case in numerical.CASES if case.channels not in (1, 3)}
+        self.assertTrue({
+            "gray-alpha-2ch-lossless", "rgba-4ch-lossless", "rgba-4ch-jp2",
+            "rgba16-4ch-lossless", "rgba-4ch-rct-tiled", "rgba-4ch-irreversible",
+        }.issubset(mc_cases))
+

@@ -22611,6 +22611,180 @@
         {"path": "src/jpip/tests.rs", "symbol": "semantic_container_missing_cycle_depth_and_reader_errors_preserve_cache"},
         {"path": "src/jpip/tests.rs", "symbol": "semantic_container_multistream_partial_output_and_reached_errors_keep_cache"}
       ]
+    },
+    {
+      "id": "part1-verified-fast-dwt-mallat",
+      "topic": "Verus-verified in-place i32 Mallat pyramid and strip-based 5/3 reversible and exact-Q16 9/7 irreversible DWT with inline small-scratch fallback and checked overflow bailout. Equivalence to reference Part 1 wavelet lifting models is proved for admitted ranges; official conformance is not claimed.",
+      "implementation_refs": [
+        {"path": "src/transform/fast_dwt.rs", "symbol": "inverse_level_in_place_i32"},
+        {"path": "src/decode/private_legacy_mallat.rs", "symbol": "run_mallat_dwt_levels"},
+        {"path": "src/decode/private_legacy_mallat.rs", "symbol": "reconstruct_private_legacy_component_mallat_i32_into"},
+        {"path": "src/decode/private_legacy_mallat.rs", "symbol": "reconstruct_private_legacy_component_mallat"},
+        {"path": "src/decode/private_legacy.rs", "symbol": "try_decode_tile_i32_into"}
+      ],
+      "contract_refs": [
+        {"path": "src/transform/fast_dwt.rs", "symbol": "inverse_level_in_place_i32"},
+        {"path": "src/decode/private_legacy_mallat.rs", "symbol": "reconstruct_private_legacy_component_mallat_i32_into"}
+      ],
+      "spec_refs": [
+        {"path": "specs/fast_dwt.rs", "symbol": "fast_dwt_region"},
+        {"path": "specs/fast_dwt.rs", "symbol": "fast_dwt_oob_code"},
+        {"path": "specs/fast_dwt.rs", "symbol": "fast_dwt_lifting_prefix_spec"},
+        {"path": "specs/mod.rs", "symbol": "part1_inverse_level"},
+        {"path": "specs/mod.rs", "symbol": "part2_reconstruct_component"}
+      ],
+      "proof_refs": [
+        {"path": "specs/fast_dwt.rs", "symbol": "fast_dwt_oob_check_implies_range"},
+        {"path": "specs/fast_dwt.rs", "symbol": "fast_dwt_5_3_update_bound"},
+        {"path": "specs/fast_dwt.rs", "symbol": "fast_dwt_5_3_predict_bound"},
+        {"path": "src/decode/private_legacy_mallat.rs", "symbol": "mallat_dwt_step_proof"}
+      ],
+      "test_refs": [
+        {"path": "src/transform/fast_dwt.rs", "symbol": "fast_dwt_5_3_and_9_7_match_reference_across_geometries_and_parity"},
+        {"path": "src/transform/fast_dwt.rs", "symbol": "fast_dwt_zero_detail_and_partial_zero_high_paths_match_reference"},
+        {"path": "src/transform/fast_dwt.rs", "symbol": "fast_dwt_bails_out_cleanly_on_overflow_bounds"},
+        {"path": "src/transform/fast_dwt.rs", "symbol": "fast_dwt_scratch_inline_zero_heap_and_heap_fallback_bit_exact"},
+        {"path": "src/decode/private_legacy_mallat.rs", "symbol": "mallat_cursor_accepts_single_and_multi_precinct_tilings"}
+      ]
+    },
+    {
+      "id": "part1-verified-fast-legacy-tier1",
+      "topic": "Verus-verified 64-bit 4-row packed Legacy Tier-1 bitplane decoder, hybrid branchless MQ decoder, direct-to-i32-Mallat export with empty-column skipping, and inline 64x64 scratch reuse with checked fallback to the wide Tier-1 decoder.",
+      "implementation_refs": [
+        {"path": "src/tier1/fast_legacy.rs", "symbol": "try_decode_fast_legacy_to_i32_plane"},
+        {"path": "src/tier1/fast_legacy.rs", "symbol": "try_decode_fast_legacy_scratch"},
+        {"path": "src/decode/private_legacy_mallat.rs", "symbol": "decode_fast_legacy_to_mallat_i32"},
+        {"path": "src/tier1/compact_legacy.rs", "symbol": "decode_compact_legacy_with_fast_scratch"}
+      ],
+      "contract_refs": [
+        {"path": "src/tier1/fast_legacy.rs", "symbol": "try_decode_fast_legacy_to_i32_plane"},
+        {"path": "src/tier1/fast_legacy.rs", "symbol": "try_decode_fast_legacy_scratch"}
+      ],
+      "spec_refs": [
+        {"path": "specs/fast_legacy.rs", "symbol": "fast_mq_valid"},
+        {"path": "specs/fast_legacy.rs", "symbol": "fast_mq_ctx_match"},
+        {"path": "specs/fast_legacy.rs", "symbol": "fast_mq_table_entry"},
+        {"path": "specs/legacy.rs", "symbol": "part1_legacy_segment"},
+        {"path": "specs/fused_reconstruction_placement.rs", "symbol": "part2_fused_values"}
+      ],
+      "proof_refs": [
+        {"path": "specs/fast_legacy.rs", "symbol": "fast_mq_byte_in_equiv"},
+        {"path": "specs/fast_legacy.rs", "symbol": "fast_mq_a_shift_step"},
+        {"path": "specs/fast_legacy.rs", "symbol": "fast_mq_leading_zeros_shift"}
+      ],
+      "test_refs": [
+        {"path": "src/tier1/fast_legacy.rs", "symbol": "fast_legacy_matches_wide_across_orientations_causal_partial_stripes_and_truncations"},
+        {"path": "src/tier1/fast_legacy.rs", "symbol": "fast_legacy_direct_i32_matches_quantize_bounded_across_5_3_and_9_7"},
+        {"path": "src/tier1/fast_legacy.rs", "symbol": "fast_legacy_noncausal_unrolled_and_partial_tail_heights_match_wide"},
+        {"path": "src/tier1/fast_legacy.rs", "symbol": "fast_legacy_direct_i32_column_skip_partial_tail_and_overflow"},
+        {"path": "src/tier1/fast_legacy.rs", "symbol": "fast_legacy_scratch_inline_zero_heap_and_heap_fallback_bit_exact"}
+      ]
+    },
+    {
+      "id": "part15-verified-fast-ht-cleanup",
+      "topic": "Verus-verified single-pass 64-bit HTJ2K cleanup decoder (SWAR unstuffing, 48-bit single-refill quad fast path, early zero-quad MEL check, and direct-to-i32-Mallat export) proved equivalent to the Part 15 reference HT cleanup model on admitted blocks.",
+      "implementation_refs": [
+        {"path": "src/tier1/fast_ht.rs", "symbol": "decode_fast_ht_cleanup_words"},
+        {"path": "src/tier1/fast_ht.rs", "symbol": "decode_fast_ht_cleanup_to_i32_plane"},
+        {"path": "src/tier1/ht_cleanup.rs", "symbol": "decode_compact_ht_cleanup_scratch"},
+        {"path": "src/decode/private_legacy_mallat.rs", "symbol": "decode_and_place_ht_direct_mallat"}
+      ],
+      "contract_refs": [
+        {"path": "src/tier1/fast_ht.rs", "symbol": "decode_fast_ht_cleanup_words"},
+        {"path": "src/tier1/fast_ht.rs", "symbol": "decode_fast_ht_cleanup_to_i32_plane"}
+      ],
+      "spec_refs": [
+        {"path": "specs/fast_ht.rs", "symbol": "vlc_table_all_ok"},
+        {"path": "specs/fast_ht.rs", "symbol": "vlc_byte_bits"},
+        {"path": "specs/fast_ht.rs", "symbol": "vlc_total_bits_from"},
+        {"path": "specs/mod.rs", "symbol": "ht_parse_block_segments"},
+        {"path": "specs/mod.rs", "symbol": "ht_cleanup_prepare"}
+      ],
+      "proof_refs": [
+        {"path": "specs/fast_ht.rs", "symbol": "vlc_table_all_ok_lookup"},
+        {"path": "specs/fast_ht.rs", "symbol": "vlc_table_prefix_free"},
+        {"path": "specs/fast_ht.rs", "symbol": "ht_plane_quads_prefix_indep"}
+      ],
+      "test_refs": [
+        {"path": "src/tier1/fast_ht.rs", "symbol": "uvlc_luts_match_reference_decoding"},
+        {"path": "src/tier1/fast_ht.rs", "symbol": "fast_magsgn_swar_unstuffing_and_finish_check"},
+        {"path": "src/tier1/fast_ht.rs", "symbol": "fast_rev_vlc_swar_unstuffing_and_last_claimed_byte"},
+        {"path": "src/tier1/fast_ht.rs", "symbol": "fast_ht_cleanup_matches_reference_across_paths"},
+        {"path": "src/tier1/fast_ht.rs", "symbol": "direct_ht_cleanup_to_i32_plane_matches_words_and_quantization"}
+      ]
+    },
+    {
+      "id": "part1-verified-private-legacy-tile",
+      "topic": "Verus-verified single-pass private legacy/HT tile packet execution and Mallat reconstruction with per-block multi-layer 0xFF 0x80..=0x8F safe-prefix tracking and reusable CompactTileScratch buffers.",
+      "implementation_refs": [
+        {"path": "src/decode/private_legacy.rs", "symbol": "try_decode_tile_i32_into"},
+        {"path": "src/decode/private_legacy.rs", "symbol": "try_decode"},
+        {"path": "src/decode/compact.rs", "symbol": "try_decode_one_tile_compact"},
+        {"path": "src/decode/execution.rs", "symbol": "decode_tile_parts_at"}
+      ],
+      "contract_refs": [
+        {"path": "src/decode/private_legacy.rs", "symbol": "try_decode_tile_i32_into"},
+        {"path": "src/decode/private_legacy.rs", "symbol": "try_decode"}
+      ],
+      "spec_refs": [
+        {"path": "specs/private_legacy.rs", "symbol": "private_legacy_style_ok"},
+        {"path": "specs/private_legacy.rs", "symbol": "private_ht_style_ok"},
+        {"path": "specs/private_legacy.rs", "symbol": "private_legacy_segment_passes_all"},
+        {"path": "specs/mod.rs", "symbol": "part2_decode_tile_parts_at"}
+      ],
+      "proof_refs": [
+        {"path": "specs/private_legacy.rs", "symbol": "private_legacy_decode_pass_work_indep"},
+        {"path": "specs/private_legacy.rs", "symbol": "private_legacy_advance_work_indep"},
+        {"path": "src/packet/private_legacy.rs", "symbol": "private_legacy_blocks_extends_trans"}
+      ],
+      "test_refs": [
+        {"path": "src/decode/private_legacy.rs", "symbol": "scratch_compact_legacy_matches_wide_decoder_and_reuses_buffer"},
+        {"path": "src/decode/private_legacy.rs", "symbol": "private_legacy_collapses_multilayer_contributions_bit_exact"},
+        {"path": "src/decode/private_legacy.rs", "symbol": "private_legacy_decodes_ht_compact_bit_exact_and_supports_discard"},
+        {"path": "src/decode/private_legacy.rs", "symbol": "private_legacy_mallat_matches_baseline_across_5_3_and_9_7_and_discard"},
+        {"path": "src/decode/private_legacy.rs", "symbol": "private_legacy_rescues_multilayer_ff80_in_first_extra_and_boundary"},
+        {"path": "src/decode/private_legacy.rs", "symbol": "private_legacy_multilayer_ff80_matches_baseline_with_discard"}
+      ]
+    },
+    {
+      "id": "part1-verified-compact-i32-output",
+      "topic": "Verus-verified CompactImage / DecodedImageOutput public decode entrypoints with single-memset zero_i32_values plane allocation, SIMD-friendly i32 finalization and fused 8-bit RCT/ICT, and exact equivalence to the reference TypedImage decoder.",
+      "implementation_refs": [
+        {"path": "src/decode/compact.rs", "symbol": "decode_codestream_selected_compact"},
+        {"path": "src/decode/compact.rs", "symbol": "decode_jp2_selected_compact"},
+        {"path": "src/decode/compact.rs", "symbol": "decode_pdf_compatible_compact"},
+        {"path": "src/decode/compact.rs", "symbol": "try_decode_multi_tile_compact"},
+        {"path": "src/allocation.rs", "symbol": "zero_i32_values"}
+      ],
+      "contract_refs": [
+        {"path": "src/decode/compact.rs", "symbol": "decode_codestream_selected_compact"},
+        {"path": "src/decode/compact.rs", "symbol": "decode_jp2_selected_compact"},
+        {"path": "src/decode/compact.rs", "symbol": "decode_pdf_compatible_compact"},
+        {"path": "src/allocation.rs", "symbol": "zero_i32_values"}
+      ],
+      "spec_refs": [
+        {"path": "src/image/compact.rs", "symbol": "compact_image_geometry"},
+        {"path": "src/image/compact.rs", "symbol": "compact_components_valid"},
+        {"path": "src/decode/compact.rs", "symbol": "compact_sample_matches_i64"},
+        {"path": "specs/raw_decode.rs", "symbol": "part2_decode_raw_codestream"},
+        {"path": "specs/container_images.rs", "symbol": "part2_decode_raw_single_container"},
+        {"path": "specs/pdf_tile_count.rs", "symbol": "part2_pdf_count_typed_value"},
+        {"path": "specs/allocation.rs", "symbol": "storage_copy_result"}
+      ],
+      "proof_refs": [
+        {"path": "src/decode/compact.rs", "symbol": "lemma_compact_samples_match_typed"},
+        {"path": "src/decode/compact.rs", "symbol": "lemma_compact_image_matches_decoded_typed"},
+        {"path": "src/decode/compact.rs", "symbol": "lemma_tile_rct_prefix"},
+        {"path": "src/decode/compact.rs", "symbol": "lemma_tile_ict_prefix"}
+      ],
+      "test_refs": [
+        {"path": "src/decode/compact.rs", "symbol": "compact_matches_wide_across_single_multi_tile_rct_ict_and_discard"},
+        {"path": "src/decode/compact.rs", "symbol": "compact_handles_1x1_palette_cdef_and_lenient_pdf_eol_and_tnsot"},
+        {"path": "src/decode/compact.rs", "symbol": "compact_take_samples_transfers_backing_buffer_zero_copy"},
+        {"path": "src/decode/compact.rs", "symbol": "compact_multitile_reuses_scratch_buffers_and_matches_baseline"},
+        {"path": "src/decode/compact.rs", "symbol": "compact_fused_u8_rct_and_ict_match_general_finalize_bit_exact"},
+        {"path": "src/decode/compact.rs", "symbol": "finalize_plane_in_place_i32_matches_i64_across_all_precisions_and_boundaries"}
+      ]
     }
   ]
 }
