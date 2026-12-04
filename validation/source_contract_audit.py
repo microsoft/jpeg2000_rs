@@ -4,10 +4,11 @@
 from __future__ import annotations
 
 import argparse
-from collections import Counter
+from collections import Counter, deque
 import hashlib
 import json
 from pathlib import Path
+import re
 from typing import Any
 
 from framework import validate_schema, write_json
@@ -15,6 +16,8 @@ from framework import validate_schema, write_json
 
 VALIDATION = Path(__file__).resolve().parent
 VERUS_COMMIT = "f823b28ad5034dfc7cd88674241558cf543682e0"
+NATIVE_COMPILER_COMMIT = "11177f2235f0c842b00f82c558ad9480c0c3a895"
+_VIR_SPAN_RE = re.compile(r"^(?P<path>[^:]+):(?P<begin_line>\d+):\d+:\s*(?P<end_line>\d+):\d+")
 
 
 def _digest(value: dict[str, Any]) -> str:
@@ -137,6 +140,216 @@ def _compiler_crosswalk(
     }
 
 
+def _normalize_src_path(raw: str | None) -> str | None:
+    if not isinstance(raw, str) or not raw:
+        return None
+    normalized = raw.replace("\\", "/")
+    if normalized.startswith("src/"):
+        return normalized
+    marker = "/src/"
+    idx = normalized.rfind(marker)
+    if idx >= 0:
+        return normalized[idx + 1:]
+    return None
+
+
+def _parse_vir_span(span: Any) -> tuple[str, int, int] | None:
+    if isinstance(span, dict):
+        path = _normalize_src_path(span.get("path"))
+        begin = span.get("begin")
+        end = span.get("end")
+        if (path and isinstance(begin, list) and isinstance(end, list)
+                and len(begin) >= 1 and len(end) >= 1
+                and type(begin[0]) is int and type(end[0]) is int):
+            return path, begin[0], end[0]
+        return None
+    if isinstance(span, str):
+        match = _VIR_SPAN_RE.match(span)
+        if match:
+            path = _normalize_src_path(match.group("path"))
+            if path:
+                return path, int(match.group("begin_line")), int(match.group("end_line"))
+    return None
+
+
+def _native_compiler_crosswalk(
+    inventory: dict[str, Any], proof: dict[str, Any],
+    native_capture: dict[str, Any], native_binding: dict[str, Any],
+    exec_rows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    provenance = inventory["provenance"]
+    if (native_binding.get("before") != provenance or native_binding.get("after") != provenance
+            or native_binding.get("artifact_sha256") != {
+                "inventory": _digest(inventory),
+                "proof": _digest(proof),
+                "native_compiler_inventory": _digest(native_capture),
+            }):
+        raise ValueError("native compiler inventory has different source or artifact binding")
+    if (type(native_capture.get("format_version")) is not int
+            or native_capture["format_version"] != 1
+            or native_capture.get("crate") != "jpeg2000_decoder"
+            or native_capture.get("compiler_commit") != NATIVE_COMPILER_COMMIT
+            or not isinstance(native_capture.get("capture_id"), str)
+            or not native_capture["capture_id"].strip()
+            or not isinstance(native_capture.get("functions"), list)
+            or not native_capture["functions"]):
+        raise ValueError("unqualified native compiler inventory capture")
+
+    by_id: dict[str, dict[str, Any]] = {}
+    for row in native_capture["functions"]:
+        if not isinstance(row, dict) or not isinstance(row.get("def_id"), str):
+            raise ValueError("invalid native compiler function record")
+        def_id = row["def_id"]
+        if def_id in by_id:
+            raise ValueError("duplicate def_id in native compiler inventory")
+        for flag in (
+            "body_owner", "runtime_callable", "mir_available", "mir_observed",
+            "from_expansion", "compiler_visibility_public",
+            "effective_directly_public", "effective_exported", "effective_reachable",
+        ):
+            if type(row.get(flag)) is not bool:
+                raise ValueError(f"missing or non-boolean native compiler field: {flag}")
+        if not isinstance(row.get("def_path"), str) or not isinstance(row.get("calls"), list):
+            raise ValueError("invalid native compiler def_path or calls")
+        by_id[def_id] = row
+
+    # Conservative MIR static reachability from compiler effective_reachable runtime roots
+    exported_roots = {
+        def_id for def_id, row in by_id.items()
+        if row["runtime_callable"] and (row["effective_exported"] or row["effective_reachable"])
+    }
+    visited = set(exported_roots)
+    queue = deque(sorted(visited))
+    unresolved_frontiers: Counter[str] = Counter()
+    while queue:
+        current = queue.popleft()
+        for call in by_id[current]["calls"]:
+            if not isinstance(call, dict) or not isinstance(call.get("kind"), str):
+                raise ValueError("invalid native compiler call record")
+            if call["kind"] == "compiler-fn-def":
+                resolution = call.get("resolution")
+                if not isinstance(resolution, dict) or not isinstance(resolution.get("dispatch"), str):
+                    raise ValueError("invalid native compiler call resolution")
+                dispatch = resolution["dispatch"]
+                if dispatch == "item":
+                    target_id = resolution.get("def_id")
+                    if target_id in by_id and target_id not in visited:
+                        visited.add(target_id)
+                        queue.append(target_id)
+                else:
+                    unresolved_frontiers[dispatch] += 1
+            else:
+                unresolved_frontiers[call["kind"]] += 1
+
+    # Index runtime body owners by exact span, begin line, and expansion callsite
+    by_exact: dict[tuple[str, int, int], list[str]] = {}
+    by_begin: dict[tuple[str, int], list[str]] = {}
+    by_callsite: dict[tuple[str, int], list[str]] = {}
+    for def_id, row in sorted(by_id.items()):
+        if not (row["runtime_callable"] and row["body_owner"]):
+            continue
+        if not row["from_expansion"]:
+            path = _normalize_src_path(row.get("source"))
+            begin = row.get("begin")
+            end = row.get("end")
+            if (path and isinstance(begin, list) and isinstance(end, list)
+                    and len(begin) >= 1 and len(end) >= 1
+                    and type(begin[0]) is int and type(end[0]) is int):
+                by_exact.setdefault((path, begin[0], end[0]), []).append(def_id)
+                by_begin.setdefault((path, begin[0]), []).append(def_id)
+        else:
+            cs = row.get("source_callsite")
+            if isinstance(cs, dict):
+                cs_path = _normalize_src_path(cs.get("source"))
+                cs_begin = cs.get("begin")
+                if cs_path and isinstance(cs_begin, list) and len(cs_begin) >= 1 and type(cs_begin[0]) is int:
+                    by_callsite.setdefault((cs_path, cs_begin[0]), []).append(def_id)
+
+    matched_native_ids: set[str] = set()
+    origin_counts: Counter[str] = Counter()
+    reach_counts: Counter[str] = Counter()
+    for exec_row in exec_rows:
+        parsed = _parse_vir_span(exec_row.get("span"))
+        disposition = "compiler-origin-not-found"
+        matches: list[str] = []
+        if parsed is not None:
+            path, begin_line, end_line = parsed
+            exact = by_exact.get((path, begin_line, end_line), [])
+            if len(exact) == 1:
+                disposition, matches = "compiler-exact-span-matched", exact
+            elif len(exact) > 1:
+                disposition, matches = "compiler-origin-ambiguous", exact
+            else:
+                begin_matches = by_begin.get((path, begin_line), [])
+                if len(begin_matches) == 1:
+                    disposition, matches = "compiler-begin-line-matched", begin_matches
+                elif len(begin_matches) > 1:
+                    disposition, matches = "compiler-origin-ambiguous", begin_matches
+                else:
+                    cs_matches = by_callsite.get((path, begin_line), [])
+                    if len(cs_matches) == 1:
+                        disposition, matches = "compiler-callsite-matched", cs_matches
+                    elif len(cs_matches) > 1:
+                        disposition, matches = "compiler-origin-ambiguous", cs_matches
+
+        reachability = "unresolved-compiler-origin"
+        if len(matches) == 1 and disposition in (
+            "compiler-exact-span-matched",
+            "compiler-begin-line-matched",
+            "compiler-callsite-matched",
+        ):
+            matched_id = matches[0]
+            matched_native_ids.add(matched_id)
+            if matched_id in exported_roots:
+                reachability = "effective-exported-root"
+            elif matched_id in visited:
+                reachability = "mir-statically-reachable-from-exported"
+            else:
+                reachability = "not-reached-by-resolved-local-mir-edges"
+
+        exec_row["native_compiler_origin_disposition"] = disposition
+        exec_row["native_compiler_def_paths"] = [by_id[mid]["def_path"] for mid in matches]
+        exec_row["native_compiler_reachability"] = reachability
+        origin_counts[disposition] += 1
+        reach_counts[reachability] += 1
+
+    runtime_bodies = [row for row in by_id.values() if row["runtime_callable"] and row["body_owner"]]
+    unmatched_reached_non_expansion = sorted(
+        row["def_path"] for row in runtime_bodies
+        if row["def_id"] in visited and not row["from_expansion"] and row["def_id"] not in matched_native_ids
+    )
+    return {
+        "capture_id": native_capture["capture_id"],
+        "compiler_commit": native_capture["compiler_commit"],
+        "counts": {
+            "total_functions": len(by_id),
+            "runtime_body_owners": len(runtime_bodies),
+            "macro_expanded_body_owners": sum(1 for row in runtime_bodies if row["from_expansion"]),
+            "compiler_visibility_public_runtime": sum(
+                1 for row in by_id.values() if row["runtime_callable"] and row["compiler_visibility_public"]
+            ),
+            "effective_directly_public_runtime": sum(
+                1 for row in by_id.values() if row["runtime_callable"] and row["effective_directly_public"]
+            ),
+            "effective_exported_runtime": sum(
+                1 for row in by_id.values() if row["runtime_callable"] and row["effective_exported"]
+            ),
+            "effective_reachable_runtime": len(exported_roots),
+            "mir_reached_runtime_body_owners": sum(1 for row in runtime_bodies if row["def_id"] in visited),
+            "mir_not_reached_runtime_body_owners": sum(1 for row in runtime_bodies if row["def_id"] not in visited),
+            "unresolved_call_frontiers": dict(unresolved_frontiers),
+            "exec_compiler_origin_disposition": dict(origin_counts),
+            "exec_compiler_reachability": dict(reach_counts),
+        },
+        "unmatched_reached_native_non_expansion_def_paths": unmatched_reached_non_expansion,
+        "binding": native_binding,
+        "scope": (
+            "Compiler-backed native MIR/effective-visibility observations; unresolved generic/dynamic/drop "
+            "frontiers prevent claiming exhaustive reachability or functional proof completeness."
+        ),
+    }
+
+
 def _index(rows: list[dict[str, Any]], key: str) -> dict[str, dict[str, Any]]:
     result = {row[key]: row for row in rows}
     if len(result) != len(rows):
@@ -156,6 +369,8 @@ def audit(
     inventory: dict[str, Any], proof: dict[str, Any],
     compiler_identities: dict[str, Any] | None = None,
     identity_binding: dict[str, Any] | None = None,
+    native_compiler_inventory: dict[str, Any] | None = None,
+    native_compiler_binding: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Audit historical artifacts, not the current checkout or fresh compilation."""
     validate_schema(VALIDATION / "source-inventory.schema.json", inventory)
@@ -285,6 +500,24 @@ def audit(
         report["boundaries"].append(
             "The supplied compiler binding is checked for consistency, not independently authenticated."
         )
+    if (native_compiler_inventory is None) != (native_compiler_binding is None):
+        raise ValueError("native compiler inventory and its binding must be supplied together")
+    if native_compiler_inventory is not None and native_compiler_binding is not None:
+        native_summary = _native_compiler_crosswalk(
+            inventory, proof, native_compiler_inventory, native_compiler_binding, exec_rows
+        )
+        report["report_kind"] = "source-contract-triage-v3"
+        report["native_compiler_crosswalk"] = native_summary
+        report["counts"]["exec_native_compiler_origin"] = native_summary["counts"]["exec_compiler_origin_disposition"]
+        report["counts"]["exec_native_compiler_reachability"] = native_summary["counts"]["exec_compiler_reachability"]
+        has_frontiers = bool(native_summary["counts"]["unresolved_call_frontiers"])
+        report["runtime_reachability"] = (
+            "partial-mir-with-unresolved-frontiers" if has_frontiers else "resolved-local-mir-only"
+        )
+        report["boundaries"].append(
+            "Native compiler MIR reachability traces only resolved local static item edges from "
+            "effective_reachable roots; unresolved generic, indirect, virtual, and destructor frontiers remain open."
+        )
     return report
 
 
@@ -295,16 +528,24 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--compiler-identities", type=Path)
     parser.add_argument("--identity-binding", type=Path)
+    parser.add_argument("--native-compiler-inventory", type=Path)
+    parser.add_argument("--native-compiler-binding", type=Path)
     args = parser.parse_args()
     try:
         inventory_bytes = args.inventory.read_bytes()
         proof_bytes = args.proof.read_bytes()
         identity_bytes = args.compiler_identities.read_bytes() if args.compiler_identities else None
         binding_bytes = args.identity_binding.read_bytes() if args.identity_binding else None
+        native_bytes = (args.native_compiler_inventory.read_bytes()
+                        if args.native_compiler_inventory else None)
+        native_binding_bytes = (args.native_compiler_binding.read_bytes()
+                                if args.native_compiler_binding else None)
         report = audit(
             json.loads(inventory_bytes), json.loads(proof_bytes),
             json.loads(identity_bytes) if identity_bytes is not None else None,
             json.loads(binding_bytes) if binding_bytes is not None else None,
+            json.loads(native_bytes) if native_bytes is not None else None,
+            json.loads(native_binding_bytes) if native_binding_bytes is not None else None,
         )
         report["artifact_sha256"] = {
             "inventory": hashlib.sha256(inventory_bytes).hexdigest(),
@@ -315,6 +556,11 @@ def main() -> int:
             report["artifact_sha256"].update({
                 "compiler_identities": hashlib.sha256(identity_bytes).hexdigest(),
                 "identity_binding": hashlib.sha256(binding_bytes).hexdigest(),
+            })
+        if native_bytes is not None and native_binding_bytes is not None:
+            report["artifact_sha256"].update({
+                "native_compiler_inventory": hashlib.sha256(native_bytes).hexdigest(),
+                "native_compiler_binding": hashlib.sha256(native_binding_bytes).hexdigest(),
             })
         write_json(args.output, report)
     except (ValueError, KeyError, TypeError, OSError) as error:

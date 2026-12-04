@@ -77,3 +77,15 @@ pub fn with_drop(value: Vec<u8>) -> usize {
 pub fn macro_allocations() -> (Vec<u8>, Vec<u16>) {
     (vec![0u8; 2], vec![0u16; 3])
 }
+
+mod private_mod {
+    pub fn pub_in_private() -> u8 {
+        7
+    }
+
+    pub fn reexported() -> u8 {
+        pub_in_private()
+    }
+}
+
+pub use private_mod::reexported;

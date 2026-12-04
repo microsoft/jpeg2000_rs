@@ -56,6 +56,7 @@ impl Callbacks for Capture {
             return Compilation::Continue;
         }
         let body_owners: std::collections::HashSet<_> = tcx.hir_body_owners().collect();
+        let effective_visibilities = tcx.effective_visibilities(());
         let mut functions = Vec::new();
         let mut other_body_owners = Vec::new();
         for local in tcx.iter_local_def_id() {
@@ -173,6 +174,9 @@ impl Callbacks for Capture {
                 "mir_available": mir_available,
                 "mir_observed": runtime_callable && mir_available,
                 "compiler_visibility_public": tcx.visibility(id).is_public(),
+                "effective_directly_public": effective_visibilities.is_directly_public(local),
+                "effective_exported": effective_visibilities.is_exported(local),
+                "effective_reachable": effective_visibilities.is_reachable(local),
                 "impl_def_id": implementation.map(|owner| format!("{owner:?}")),
                 "impl_self_type_unnormalized": implementation.map(|owner| format!("{:?}", tcx.type_of(owner).instantiate_identity())),
                 "calls": calls,
@@ -194,7 +198,7 @@ impl Callbacks for Capture {
                 "Resolved instances distinguish static items, shims and virtual dispatch; unresolved generic/higher-ranked targets remain explicit.",
                 "Drop terminators are recorded without inferring their destructor implementation.",
                 "Indirect function pointers remain explicitly unresolved.",
-                "Declared visibility is not effective public reexport reachability.",
+                "Declared visibility is not effective public reexport reachability; effective_exported and effective_reachable reflect Rustc's effective_visibilities table without inferring runtime callability of trait impls or indirect targets.",
                 "Constant constructors and non-function body owners are recorded, not silently counted as runtime functions.",
                 "These diagnostic compiler identities are not Verus identities or a qualified production denominator."
             ],

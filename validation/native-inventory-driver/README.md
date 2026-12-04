@@ -18,7 +18,12 @@ It is **not** a qualified production denominator, a native/Verus erasure or
 result-key crosswalk, complete runtime reachability, functional-contract
 classification, lifetime proof, or a standards/conformance gate. Definition IDs
 are capture-specific; do not join display spellings or equal counts as identities.
-Compiler visibility is not effective public-reexport reachability.
+Each function record retains `effective_directly_public`, `effective_exported`,
+and `effective_reachable` from `tcx.effective_visibilities(())` alongside
+declared `compiler_visibility_public` so offline audits
+(`validation/source_contract_audit.py --native-compiler-inventory ...`) can
+trace conservative MIR static reachability from exported roots while keeping
+unresolved generic, dynamic, indirect, and destructor frontiers explicit.
 
 The separate toolchain file pins the diagnostic SDK, including `rustc-dev`.
 The build rejects a different compiler commit. It does not change the decoder's
