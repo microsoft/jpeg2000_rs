@@ -5705,6 +5705,10 @@ pub(crate) fn inverse_level_in_place_i32(
     #[cfg_attr(not(verus_keep_ghost), allow(unused_variables))] max_decoded_bytes: u64,
     scratch: &mut FastDwtScratch,
 ) -> bool {
+    #[cfg(all(feature = "cooperative-deadlines", not(verus_keep_ghost)))]
+    if crate::deadline::checkpoint().is_err() {
+        return false;
+    }
     let hw = out_w - lw;
     let hh = out_h - lh;
     let irreversible = !reversible;

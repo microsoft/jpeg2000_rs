@@ -11623,6 +11623,10 @@ fn try_decode_fast_legacy_into_scratch(
     fast_scratch: &mut FastLegacyScratch,
     limits: &ResourceLimits,
 ) -> bool {
+    #[cfg(all(feature = "cooperative-deadlines", not(verus_keep_ghost)))]
+    if crate::deadline::checkpoint().is_err() {
+        return false;
+    }
     let w = usize::from(width);
     let h = usize::from(height);
     let count = w * h;

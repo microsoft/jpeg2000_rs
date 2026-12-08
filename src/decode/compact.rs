@@ -2783,6 +2783,10 @@ fn try_decode_one_tile_compact<'data>(
     counters: (u64, u64, u64),
     mct_work: u64,
 ) -> Option<CompactTileOutput> {
+    #[cfg(all(feature = "cooperative-deadlines", not(verus_keep_ghost)))]
+    if crate::deadline::checkpoint().is_err() {
+        return None;
+    }
     // Fast path: direct Mallat i32 reconstruction + in-place RCT/ICT & DC-shift finalization.
     if tile_eligible_compact(size, tile_index, tile_parts, profile) {
         let metadata_res =
@@ -4673,6 +4677,10 @@ fn try_decode_multi_tile_compact<'data>(
         decreases selection.tiles.len() - selected_tile,
     ))]
     while selected_tile < selection.tiles.len() {
+        #[cfg(all(feature = "cooperative-deadlines", not(verus_keep_ghost)))]
+        if crate::deadline::checkpoint().is_err() {
+            return None;
+        }
         let tile_index = selection.tiles[selected_tile];
         collect_tile_parts_with_index_into(
             &layout.tile_parts,
@@ -5918,6 +5926,8 @@ pub fn decode_codestream_selected_compact(
     options: &DecodeOptions,
     selection: &DecodeSelection,
 ) -> Result<DecodedImageOutput, DecodeError> {
+    #[cfg(all(feature = "cooperative-deadlines", not(verus_keep_ghost)))]
+    crate::deadline::checkpoint()?;
     #[cfg(verus_keep_ghost)]
     proof! {
         codestream::decoder_layout_errors_known();
@@ -5945,6 +5955,8 @@ pub fn decode_codestream_selected_compact(
             }
         }
     }
+    #[cfg(all(feature = "cooperative-deadlines", not(verus_keep_ghost)))]
+    crate::deadline::checkpoint()?;
     match decode_codestream_selected(input, options, selection) {
         Ok(wide) => Ok(DecodedImageOutput::Wide(wide)),
         Err(error) => Err(error),
@@ -5970,6 +5982,8 @@ pub fn decode_jp2_selected_compact(
     options: &DecodeOptions,
     selection: &DecodeSelection,
 ) -> Result<DecodedImageOutput, DecodeError> {
+    #[cfg(all(feature = "cooperative-deadlines", not(verus_keep_ghost)))]
+    crate::deadline::checkpoint()?;
     #[cfg(verus_keep_ghost)]
     proof! {
         codestream::decoder_layout_errors_known();
@@ -6024,6 +6038,8 @@ pub fn decode_jp2_selected_compact(
             }
         }
     }
+    #[cfg(all(feature = "cooperative-deadlines", not(verus_keep_ghost)))]
+    crate::deadline::checkpoint()?;
     match decode_jp2_selected(input, options, selection) {
         Ok(wide) => Ok(DecodedImageOutput::Wide(wide)),
         Err(error) => Err(error),
@@ -6048,9 +6064,13 @@ pub fn decode_pdf_compatible_compact(
     options: &DecodeOptions,
     requested: &DecodeSelection,
 ) -> Result<DecodedImageOutput, DecodeError> {
+    #[cfg(all(feature = "cooperative-deadlines", not(verus_keep_ghost)))]
+    crate::deadline::checkpoint()?;
     if let Some(image) = try_decode_pdf_compatible_compact(input, options, requested) {
         return Ok(DecodedImageOutput::Compact(image));
     }
+    #[cfg(all(feature = "cooperative-deadlines", not(verus_keep_ghost)))]
+    crate::deadline::checkpoint()?;
     match decode_pdf_compatible(input, options, requested) {
         Ok(decoded) => Ok(DecodedImageOutput::Wide(decoded.image)),
         Err(error) => Err(error),
@@ -7054,5 +7074,105 @@ mod tests {
             &|o| crate::decode_pdf_compatible(&tiled_raw, o, &full).map(|d| d.image),
             &|o| decode_pdf_compatible_compact(&tiled_raw, o, &full),
         );
+    }
+
+    #[cfg(feature = "cooperative-deadlines")]
+    #[test]
+    fn compact_fast_paths_honor_cooperative_deadlines() {
+        use std::time::{Duration, Instant};
+
+        let single_raw = build_rgb_32x32_j2k(true, true, false, false);
+        let tiled_raw = build_rgb_48x48_2x2_tiled_j2k(false, true, 0);
+        let jp2_palette = build_jp2_with_palette_and_cdef(&build_1x1_j2k());
+        let options = DecodeOptions::default();
+        let full = DecodeSelection::full_image();
+
+        // Expired deadline cancels every public compact entrypoint cleanly.
+        assert_eq!(
+            crate::with_decode_deadline(Instant::now(), || {
+                decode_codestream_selected_compact(&single_raw, &options, &full)
+            }),
+            Err(DecodeError::DeadlineExceeded),
+        );
+        assert_eq!(
+            crate::with_decode_deadline(Instant::now(), || {
+                decode_jp2_selected_compact(&jp2_palette, &options, &full)
+            }),
+            Err(DecodeError::DeadlineExceeded),
+        );
+        assert_eq!(
+            crate::with_decode_deadline(Instant::now(), || {
+                decode_pdf_compatible_compact(&tiled_raw, &options, &full)
+            }),
+            Err(DecodeError::DeadlineExceeded),
+        );
+
+        // Mid-decode expiry after layout parsing aborts multi-tile compact,
+        // fast-DWT, and fast-legacy without completing the fast path.
+        let layout = codestream::parse_layout(&tiled_raw, options.limits()).unwrap();
+        let mut dwt_plane = vec![0_i32; 64];
+        let mut dwt_scratch = crate::transform::FastDwtScratch::new();
+        let mut legacy_scratch = crate::tier1::FastLegacyScratch::new();
+        let mid_result =
+            crate::with_decode_deadline(Instant::now() + Duration::from_millis(5), || {
+                std::thread::sleep(Duration::from_millis(15));
+                assert!(
+                    try_decode_layout_compact(tiled_raw.len(), &layout, &full, options.limits())
+                        .is_none(),
+                    "multi-tile compact path must abort once deadline expires"
+                );
+                assert!(
+                    !crate::transform::inverse_level_in_place_i32(
+                        &mut dwt_plane,
+                        8,
+                        4,
+                        4,
+                        8,
+                        8,
+                        true,
+                        true,
+                        true,
+                        true,
+                        false,
+                        false,
+                        false,
+                        options.limits().maximum_decoded_bytes(),
+                        &mut dwt_scratch,
+                    ),
+                    "fast DWT must bail out once deadline expires"
+                );
+                assert!(
+                    !crate::tier1::try_decode_fast_legacy_discard(
+                        4,
+                        4,
+                        8,
+                        0,
+                        false,
+                        31,
+                        crate::tier1::SubbandOrientation::Ll,
+                        crate::tier1::Tier1CodingStyle::from_code_block_style(0).unwrap(),
+                        &[0_u8; 4],
+                        1,
+                        &mut legacy_scratch,
+                        options.limits(),
+                    ),
+                    "fast legacy Tier-1 must bail out once deadline expires"
+                );
+                Ok(())
+            });
+        assert_eq!(mid_result, Err(DecodeError::DeadlineExceeded));
+
+        // Generous deadline succeeds bit-exact with Compact output.
+        let expected = crate::decode_codestream_selected(&tiled_raw, &options, &full).unwrap();
+        let actual = crate::with_decode_deadline(Instant::now() + Duration::from_secs(30), || {
+            decode_codestream_selected_compact(&tiled_raw, &options, &full)
+        })
+        .unwrap();
+        match actual {
+            DecodedImageOutput::Compact(compact) => {
+                assert_compact_matches_typed(&compact, &expected)
+            }
+            DecodedImageOutput::Wide(wide) => assert_eq!(wide, expected),
+        }
     }
 }
