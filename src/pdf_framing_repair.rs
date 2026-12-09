@@ -85,6 +85,7 @@ fn single_tile_siz(input: &[u8]) -> bool {
         && u64::from(ysiz) <= u64::from(ytosiz) + u64::from(ytsiz)
 }
 
+#[allow(clippy::manual_range_contains)]
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     requires input.len() >= 42,
     ensures result == crate::specs::part2_framing_find_cod_mct(input@, 2),

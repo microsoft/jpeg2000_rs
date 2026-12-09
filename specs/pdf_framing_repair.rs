@@ -211,12 +211,23 @@ pub(crate) open spec fn part2_pdf_framing_run<T>(
         } else {
             match part2_framing_repair_value(input, limits, error) {
                 Err(failure) => Some((Err(failure), rest)),
-                Ok(repaired) => match rest.len() {
-                    0 => Some((Err(crate::DecodeError::AllocationFailed), rest)),
-                    _ => match rest[0] {
-                        Part2JpipSnapshotEvent::Refused => Some((Err(crate::DecodeError::AllocationFailed), rest.drop_first())),
-                        Part2JpipSnapshotEvent::Admitted => base(repaired, rest.drop_first()),
-                    },
+                Ok(repaired) => if rest.len() == 0 {
+                    None
+                } else {
+                    match rest[0] {
+                        Part2JpipSnapshotEvent::PdfEocCopy {
+                            input: ev_in,
+                            elements,
+                            succeeded,
+                        } if ev_in == input && elements == repaired.len() as usize => {
+                            if !succeeded {
+                                Some((Err(crate::DecodeError::AllocationFailed), rest.drop_first()))
+                            } else {
+                                base(repaired, rest.drop_first())
+                            }
+                        }
+                        _ => None,
+                    }
                 },
             }
         },
@@ -266,15 +277,25 @@ pub(crate) proof fn part2_framing_repair_failed<T>(
         }
         assert(part2_cold_prefix(|events| part2_pdf_framing_run(input, limits, base, events), first_prefix, Err(failure)));
     } else {
-        let prefix = first_prefix + seq![Part2JpipSnapshotEvent::Refused];
-        assert forall|tail| #[trigger] part2_pdf_framing_run(input, limits, base, prefix + tail)
-            == Some((Err(failure), tail)) by {
-            assert(prefix + tail =~= first_prefix + (seq![Part2JpipSnapshotEvent::Refused] + tail));
-            part2_cold_prefix_at(|events| base(input, events), first_prefix, Err(error),
-                seq![Part2JpipSnapshotEvent::Refused] + tail);
-            assert((seq![Part2JpipSnapshotEvent::Refused] + tail).drop_first() =~= tail);
+        match part2_framing_repair_value(input, limits, error) {
+            Ok(repaired) => {
+                let ev = Part2JpipSnapshotEvent::PdfEocCopy {
+                    input,
+                    elements: repaired.len() as usize,
+                    succeeded: false,
+                };
+                let prefix = first_prefix + seq![ev];
+                assert forall|tail| #[trigger] part2_pdf_framing_run(input, limits, base, prefix + tail)
+                    == Some((Err(failure), tail)) by {
+                    assert(prefix + tail =~= first_prefix + (seq![ev] + tail));
+                    part2_cold_prefix_at(|events| base(input, events), first_prefix, Err(error),
+                        seq![ev] + tail);
+                    assert((seq![ev] + tail).drop_first() =~= tail);
+                }
+                assert(part2_cold_prefix(|events| part2_pdf_framing_run(input, limits, base, events), prefix, Err(failure)));
+            }
+            Err(_) => {}
         }
-        assert(part2_cold_prefix(|events| part2_pdf_framing_run(input, limits, base, events), prefix, Err(failure)));
     }
     part2_decode_eta(|events| part2_pdf_framing_run(input, limits, base, events), Err(failure));
 }
@@ -295,10 +316,15 @@ pub(crate) proof fn part2_framing_retried<T>(
 {
     let first_prefix = part2_cold_witness(|events| base(input, events), Err(error));
     let second_prefix = part2_cold_witness(|events| base(repaired, events), second);
-    let prefix = first_prefix + seq![Part2JpipSnapshotEvent::Admitted] + second_prefix;
+    let ev = Part2JpipSnapshotEvent::PdfEocCopy {
+        input,
+        elements: repaired.len() as usize,
+        succeeded: true,
+    };
+    let prefix = first_prefix + seq![ev] + second_prefix;
     assert forall|tail| #[trigger] part2_pdf_framing_run(input, limits, base, prefix + tail)
         == Some((second, tail)) by {
-        let rest = seq![Part2JpipSnapshotEvent::Admitted] + (second_prefix + tail);
+        let rest = seq![ev] + (second_prefix + tail);
         assert(prefix + tail =~= first_prefix + rest);
         part2_cold_prefix_at(|events| base(input, events), first_prefix, Err(error), rest);
         assert(rest.drop_first() =~= second_prefix + tail);
