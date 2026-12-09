@@ -2189,8 +2189,10 @@ _PDF_COMMON_CONTRACTS = {
             r"input@\s*,\s*" + _coverage_call("crate::options::decode_selection_view", "requested")
             + r"\s*,\s*" + _coverage_call("crate::options::decode_options_limits", "options"),
         ) for name, model, projection in (
-            ("decode_pdf_compatible", "part2_pdf_count_typed_value", "pdf_typed_outcome"),
-            ("decode_pdf_reconstructed", "part2_pdf_count_reconstructed_value", "pdf_reconstructed_outcome"),
+            ("decode_pdf_compatible", "part2_pdf_framing_typed_value", "pdf_typed_outcome"),
+            ("decode_pdf_reconstructed", "part2_pdf_framing_reconstructed_value", "pdf_reconstructed_outcome"),
+            ("decode_pdf_count_compatible", "part2_pdf_count_typed_value", "pdf_typed_outcome"),
+            ("decode_pdf_count_reconstructed", "part2_pdf_count_reconstructed_value", "pdf_reconstructed_outcome"),
             ("decode_pdf_eol_compatible", "part2_pdf_eol_typed_value", "pdf_typed_outcome"),
             ("decode_pdf_eol_reconstructed", "part2_pdf_eol_reconstructed_value", "pdf_reconstructed_outcome"),
             ("decode_pdf_compatible_untrimmed", "part2_pdf_typed_value", "pdf_typed_outcome"),
@@ -2198,6 +2200,10 @@ _PDF_COMMON_CONTRACTS = {
         )
     },
     ("src/decode/pdf_compat.rs", "inspect_pdf_compatible"): (
+        "part2_pdf_framing_inspect_value", _coverage_call("codestream::complete_codestream_info_outcome", r"\1"), None,
+        r"input@\s*,\s*" + _coverage_call("crate::options::decode_options_limits", "options"),
+    ),
+    ("src/decode/pdf_compat.rs", "inspect_pdf_count_compatible"): (
         "part2_pdf_count_inspect_value", _coverage_call("codestream::complete_codestream_info_outcome", r"\1"), None,
         r"input@\s*,\s*" + _coverage_call("crate::options::decode_options_limits", "options"),
     ),
@@ -2460,15 +2466,15 @@ _PDF_COUNT_TESTS = {
     ("src/pdf_tile_count.rs", "count_storage_refusals_propagate_and_restore_without_changing_other_bytes"),
 }
 _PDF_COUNT_NATIVE_ORDER = {
-    "decode_pdf_compatible": (
+    "decode_pdf_count_compatible": (
         "decode_pdf_eol_compatible(input,options,requested)", "kind:MalformedKind::InvalidTilePart",
         "prepare_pdf_count_repair(input,options,error)", "decode_pdf_eol_compatible(&repaired.bytes,options,requested)",
         "record_pdf_counts(decoded.recovery,repaired.fields,repaired.bytes.len()asu64,repaired.work_units,)"),
-    "decode_pdf_reconstructed": (
+    "decode_pdf_count_reconstructed": (
         "decode_pdf_eol_reconstructed(input,options,requested)", "kind:MalformedKind::InvalidTilePart",
         "prepare_pdf_count_repair(input,options,error)", "decode_pdf_eol_reconstructed(&repaired.bytes,options,requested)",
         "record_pdf_counts(decoded.recovery,repaired.fields,repaired.bytes.len()asu64,repaired.work_units,)"),
-    "inspect_pdf_compatible": (
+    "inspect_pdf_count_compatible": (
         "inspect_pdf_eol_compatible(input,options)", "kind:MalformedKind::InvalidTilePart",
         "prepare_pdf_count_repair(input,options,error)", "inspect_pdf_eol_compatible(&repaired.bytes,options)"),
 }
@@ -19652,9 +19658,9 @@ def validate_normative_coverage(
                      r"decoded_image_output_outcome\s*\(\s*result\s*\)\s*==\s*crate::specs::part2_decode_raw_single_container\s*\("),
                 ),
                 ("src/decode/compact.rs", "decode_pdf_compatible_compact"): (
-                    "part2_pdf_count_typed_value",
+                    "part2_pdf_framing_typed_value",
                     (r"decoded_image_output_outcome\s*\(\s*result\s*\)\s*!=\s*Err\s*\(\s*DecodeError::AllocationFailed\s*\)\s*==>",
-                     r"decoded_image_output_outcome\s*\(\s*result\s*\)\s*==\s*compact_pdf_typed_image\s*\(\s*crate::specs::part2_pdf_count_typed_value\s*\("),
+                     r"decoded_image_output_outcome\s*\(\s*result\s*\)\s*==\s*compact_pdf_typed_image\s*\(\s*crate::specs::part2_pdf_framing_typed_value\s*\("),
                 ),
             }.get((reference["path"], short))
             fast_path_verified = False

@@ -358,28 +358,28 @@ pub(crate) open spec fn part2_pdf_framing_inspect_run(
         |bytes, calls| part2_pdf_count_inspect_run(bytes, limits, calls), events)
 }
 
-pub(crate) closed spec fn part2_pdf_framing_typed_result(
+pub closed spec fn part2_pdf_framing_typed_result(
     input: Seq<u8>, requested: Part2DecodeSelection, limits: &crate::ResourceLimits,
     result: Result<Part2PdfTyped, crate::DecodeError>,
 ) -> bool {
     part2_cold_framed(|events| part2_pdf_framing_typed_run(input, requested, limits, events), result)
 }
 
-pub(crate) closed spec fn part2_pdf_framing_reconstructed_result(
+pub closed spec fn part2_pdf_framing_reconstructed_result(
     input: Seq<u8>, requested: Part2DecodeSelection, limits: &crate::ResourceLimits,
     result: Result<Part2PdfReconstructed, crate::DecodeError>,
 ) -> bool {
     part2_cold_framed(|events| part2_pdf_framing_reconstructed_run(input, requested, limits, events), result)
 }
 
-pub(crate) closed spec fn part2_pdf_framing_inspect_result(
+pub closed spec fn part2_pdf_framing_inspect_result(
     input: Seq<u8>, limits: &crate::ResourceLimits,
     result: Result<Part2RawCodestreamInfo, crate::DecodeError>,
 ) -> bool {
     part2_cold_framed(|events| part2_pdf_framing_inspect_run(input, limits, events), result)
 }
 
-pub(crate) open spec fn part2_pdf_framing_typed_value(
+pub closed spec fn part2_pdf_framing_typed_value(
     input: Seq<u8>, requested: Part2DecodeSelection, limits: &crate::ResourceLimits,
 ) -> Result<Part2PdfTyped, crate::DecodeError> {
     match part2_pdf_count_typed_value(input, requested, limits) {
@@ -393,7 +393,7 @@ pub(crate) open spec fn part2_pdf_framing_typed_value(
     }
 }
 
-pub(crate) open spec fn part2_pdf_framing_reconstructed_value(
+pub closed spec fn part2_pdf_framing_reconstructed_value(
     input: Seq<u8>, requested: Part2DecodeSelection, limits: &crate::ResourceLimits,
 ) -> Result<Part2PdfReconstructed, crate::DecodeError> {
     match part2_pdf_count_reconstructed_value(input, requested, limits) {
@@ -407,7 +407,7 @@ pub(crate) open spec fn part2_pdf_framing_reconstructed_value(
     }
 }
 
-pub(crate) open spec fn part2_pdf_framing_inspect_value(
+pub closed spec fn part2_pdf_framing_inspect_value(
     input: Seq<u8>, limits: &crate::ResourceLimits,
 ) -> Result<Part2RawCodestreamInfo, crate::DecodeError> {
     match part2_pdf_count_inspect_value(input, limits) {
@@ -431,6 +431,33 @@ pub(crate) proof fn part2_pdf_framing_contracts_unfold(
             == part2_cold_framed(|events| part2_pdf_framing_reconstructed_run(input, requested, limits, events), result),
         forall|result| #[trigger] part2_pdf_framing_inspect_result(input, limits, result)
             == part2_cold_framed(|events| part2_pdf_framing_inspect_run(input, limits, events), result),
+        part2_pdf_framing_typed_value(input, requested, limits) == match part2_pdf_count_typed_value(input, requested, limits) {
+            Err(error) => if !part2_framing_retry(error) { Err(error) } else {
+                match part2_framing_repair_value(input, limits, error) {
+                    Err(failure) => Err(failure),
+                    Ok(repaired) => part2_pdf_count_typed_value(repaired, requested, limits),
+                }
+            },
+            Ok(value) => Ok(value),
+        },
+        part2_pdf_framing_reconstructed_value(input, requested, limits) == match part2_pdf_count_reconstructed_value(input, requested, limits) {
+            Err(error) => if !part2_framing_retry(error) { Err(error) } else {
+                match part2_framing_repair_value(input, limits, error) {
+                    Err(failure) => Err(failure),
+                    Ok(repaired) => part2_pdf_count_reconstructed_value(repaired, requested, limits),
+                }
+            },
+            Ok(value) => Ok(value),
+        },
+        part2_pdf_framing_inspect_value(input, limits) == match part2_pdf_count_inspect_value(input, limits) {
+            Err(error) => if !part2_framing_retry(error) { Err(error) } else {
+                match part2_framing_repair_value(input, limits, error) {
+                    Err(failure) => Err(failure),
+                    Ok(repaired) => part2_pdf_count_inspect_value(repaired, limits),
+                }
+            },
+            Ok(value) => Ok(value),
+        },
 {}
 
 pub(crate) proof fn part2_pdf_count_frames_unfold(
