@@ -2251,6 +2251,114 @@ fn reconstructed_output_keeps_strict_errors_limits_and_success_after_failure() {
 }
 
 #[test]
+fn pdf_framing_repairs_recover_oversized_jp2c_psot_and_mono_mct() {
+    let options = DecodeOptions::default();
+    let selection = DecodeSelection::full_image();
+    let raw = dimension_recovery_codestream();
+    let expected = decode_codestream(&raw, &options).unwrap();
+    let centered = decode_codestream_reconstructed_selected(&raw, &options, &selection).unwrap();
+
+    // 1. Oversized jp2c box length extending past EOF while payload ends cleanly in EOC.
+    let mut oversized_jp2 = jp2_for_codestream(&raw, 1, 1);
+    let jp2c_pos = oversized_jp2.windows(4).position(|w| w == b"jp2c").unwrap() - 4;
+    let declared = u32::from_be_bytes(oversized_jp2[jp2c_pos..jp2c_pos + 4].try_into().unwrap());
+    oversized_jp2[jp2c_pos..jp2c_pos + 4].copy_from_slice(&(declared + 100).to_be_bytes());
+    assert!(decode_jp2(&oversized_jp2, &options).is_err());
+    assert_eq!(
+        crate::inspect_pdf_compatible(&oversized_jp2, &options)
+            .unwrap()
+            .image_size
+            .width,
+        1
+    );
+    assert_eq!(
+        crate::decode_pdf_compatible(&oversized_jp2, &options, &selection)
+            .unwrap()
+            .image,
+        expected
+    );
+    assert_eq!(
+        crate::decode_pdf_reconstructed(&oversized_jp2, &options, &selection)
+            .unwrap()
+            .image,
+        centered
+    );
+    assert!(crate::decode_pdf_compatible_compact(&oversized_jp2, &options, &selection).is_ok());
+
+    // 2. Single-tile oversized Psot missing terminal EOC.
+    let sot = raw.windows(2).position(|p| p == [0xff, 0x90]).unwrap();
+    assert!(raw.ends_with(&[0xff, 0xd9]));
+    let mut oversized_psot = raw[..raw.len() - 2].to_vec();
+    let psot = u32::from_be_bytes(oversized_psot[sot + 6..sot + 10].try_into().unwrap());
+    oversized_psot[sot + 6..sot + 10].copy_from_slice(&(psot + 100).to_be_bytes());
+    assert!(decode_codestream(&oversized_psot, &options).is_err());
+    assert_eq!(
+        crate::inspect_pdf_compatible(&oversized_psot, &options)
+            .unwrap()
+            .image_size
+            .width,
+        1
+    );
+    assert_eq!(
+        crate::decode_pdf_compatible(&oversized_psot, &options, &selection)
+            .unwrap()
+            .image,
+        expected
+    );
+    assert_eq!(
+        crate::decode_pdf_reconstructed(&oversized_psot, &options, &selection)
+            .unwrap()
+            .image,
+        centered
+    );
+    assert!(crate::decode_pdf_compatible_compact(&oversized_psot, &options, &selection).is_ok());
+
+    // 3. 1-component grayscale codestream with COD.mct = 1.
+    let mut mono_mct = raw.clone();
+    let cod = mono_mct.windows(2).position(|p| p == [0xff, 0x52]).unwrap();
+    mono_mct[cod + 8] = 1;
+    assert!(decode_codestream(&mono_mct, &options).is_err());
+    assert_eq!(
+        crate::decode_pdf_compatible(&mono_mct, &options, &selection)
+            .unwrap()
+            .image,
+        expected
+    );
+    assert_eq!(
+        crate::decode_pdf_reconstructed(&mono_mct, &options, &selection)
+            .unwrap()
+            .image,
+        centered
+    );
+    assert!(crate::decode_pdf_compatible_compact(&mono_mct, &options, &selection).is_ok());
+
+    // Limit enforcement: tiny input-byte limit still rejects before repair copy.
+    let tight = DecodeOptions::new(
+        ResourceLimits::default()
+            .with_maximum_input_bytes(oversized_psot.len() as u64)
+            .unwrap(),
+    );
+    assert!(matches!(
+        crate::decode_pdf_compatible(&oversized_psot, &tight, &selection),
+        Err(DecodeError::LimitExceeded {
+            resource: Resource::InputBytes,
+            ..
+        })
+    ));
+
+    // Allocation refusal propagates cleanly on repair copy.
+    assert_eq!(
+        crate::allocation::with_refusal(0, || crate::decode_pdf_compatible(
+            &oversized_jp2,
+            &options,
+            &selection
+        ))
+        .unwrap_err(),
+        DecodeError::AllocationFailed,
+    );
+}
+
+#[test]
 fn actual_raw_typed_result_derives_full_and_reduced_signed_unsigned_planes_from_bytes() {
     let options = DecodeOptions::default();
     let qcd = [0x40, 0x40, 0x48, 0x48, 0x50, 0x48, 0x48, 0x50];

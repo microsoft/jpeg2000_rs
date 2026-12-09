@@ -6053,7 +6053,7 @@ pub fn decode_jp2_selected_compact(
     ensures
         decoded_image_output_outcome(result) != Err(DecodeError::AllocationFailed) ==>
             decoded_image_output_outcome(result)
-                == compact_pdf_typed_image(crate::specs::part2_pdf_count_typed_value(
+                == compact_pdf_typed_image(crate::specs::part2_pdf_framing_typed_value(
                     input@,
                     crate::options::decode_selection_view(requested),
                     crate::options::decode_options_limits(options),
