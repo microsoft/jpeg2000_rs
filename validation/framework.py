@@ -2237,6 +2237,10 @@ _PDF_COMMON_CONTRACTS = {
         r"input@\s*,\s*stream@\s*,\s*base\s*,\s*"
         + _coverage_call("crate::options::decode_options_limits", "options") + r"\s*,\s*error",
     ),
+    ("src/pdf_framing_repair.rs", "recover_pdf_framing"): (
+        "part2_framing_repair_value", _coverage_call("crate::recovery::repair_outcome", r"\1"), None,
+        r"input@\s*,\s*limits\s*,\s*error",
+    ),
 }
 _PDF_EOL_MODEL_BODIES = {
     "part2_pdf_eol_end": """
