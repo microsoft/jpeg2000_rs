@@ -1,6 +1,7 @@
 use jpeg2000_decoder::{
-    COOPERATIVE_DEADLINES_ENABLED, ChannelType, DecodeError, DecodeOptions, DecodeSelection,
-    DecodedImageOutput, MalformedKind, TypedSamples, codestream, jp2,
+    COOPERATIVE_DEADLINES_ENABLED, ChannelAssociation, ChannelDefinition, ChannelType, DecodeError,
+    DecodeOptions, DecodeSelection, DecodedImageOutput, MalformedKind, TypedSamples, codestream,
+    jp2,
 };
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -9,6 +10,102 @@ const PREFIX_PLANES: usize = 4;
 
 static LIVE_OWNED_PLANES: AtomicUsize = AtomicUsize::new(0);
 static OWNED_PLANES: Mutex<Vec<(usize, usize, usize)>> = Mutex::new(Vec::new());
+
+pub struct CompatImage {
+    output: DecodedImageOutput,
+    order: Vec<u16>,
+}
+
+impl CompatImage {
+    fn new(output: DecodedImageOutput, reorder_cdef: bool) -> Self {
+        let order = if reorder_cdef {
+            cdef_component_order(&output)
+        } else {
+            Vec::new()
+        };
+        Self { output, order }
+    }
+
+    fn map_index(&self, index: u16) -> Option<u16> {
+        if self.order.is_empty() {
+            Some(index)
+        } else {
+            self.order.get(usize::from(index)).copied()
+        }
+    }
+}
+
+fn cdef_component_order(output: &DecodedImageOutput) -> Vec<u16> {
+    let count = output.component_count();
+    let Ok(count_u16) = u16::try_from(count) else {
+        return Vec::new();
+    };
+    let defs_at = |index: u16| -> &[ChannelDefinition] {
+        match output {
+            DecodedImageOutput::Compact(c) => c
+                .component(index)
+                .map_or(&[], |comp| comp.channel_definitions()),
+            DecodedImageOutput::Wide(w) => w
+                .component(index)
+                .map_or(&[], |comp| comp.channel_definitions()),
+        }
+    };
+    if !(0..count_u16).any(|i| !defs_at(i).is_empty()) {
+        return Vec::new();
+    }
+    let mut colors: Vec<(u16, u16)> = Vec::new();
+    let mut implicit_colors: Vec<u16> = Vec::new();
+    let mut alphas: Vec<u16> = Vec::new();
+    let mut others: Vec<u16> = Vec::new();
+    for index in 0..count_u16 {
+        let defs = defs_at(index);
+        if defs.is_empty() {
+            implicit_colors.push(index);
+            continue;
+        }
+        let mut color_assoc: Option<u16> = None;
+        let mut is_alpha = false;
+        for def in defs {
+            match (def.channel_type(), def.association()) {
+                (ChannelType::Color, ChannelAssociation::Color(assoc)) if assoc >= 1 => {
+                    color_assoc = Some(color_assoc.map_or(assoc, |cur| cur.min(assoc)));
+                }
+                (
+                    ChannelType::Color,
+                    ChannelAssociation::WholeImage | ChannelAssociation::Unassociated,
+                ) => {
+                    color_assoc = Some(color_assoc.unwrap_or(u16::MAX));
+                }
+                (ChannelType::Opacity | ChannelType::PremultipliedOpacity, _) => {
+                    is_alpha = true;
+                }
+                _ => {}
+            }
+        }
+        if let Some(assoc) = color_assoc {
+            colors.push((assoc, index));
+        } else if is_alpha {
+            alphas.push(index);
+        } else {
+            others.push(index);
+        }
+    }
+    colors.sort_by_key(|&(assoc, index)| (assoc, index));
+    let mut ordered = Vec::with_capacity(count);
+    ordered.extend(colors.into_iter().map(|(_, index)| index));
+    ordered.extend(implicit_colors);
+    ordered.extend(alphas);
+    ordered.extend(others);
+    if ordered
+        .iter()
+        .enumerate()
+        .all(|(pos, &idx)| usize::from(idx) == pos)
+    {
+        Vec::new()
+    } else {
+        ordered
+    }
+}
 
 #[repr(C)]
 pub struct Header {
@@ -230,7 +327,7 @@ pub unsafe extern "C" fn jpeg2000_compat_decode_v3(
     indexed: bool,
     strict: bool,
     reduce: u8,
-) -> *mut DecodedImageOutput {
+) -> *mut CompatImage {
     let Some(bytes) = (unsafe { input(data, len) }) else {
         return std::ptr::null_mut();
     };
@@ -270,7 +367,9 @@ pub unsafe extern "C" fn jpeg2000_compat_decode_v3(
     } else {
         jpeg2000_decoder::decode_codestream_selected_compact(bytes, &options, &selection)
     };
-    result.map_or(std::ptr::null_mut(), |image| Box::into_raw(Box::new(image)))
+    result.map_or(std::ptr::null_mut(), |image| {
+        Box::into_raw(Box::new(CompatImage::new(image, boxed && !indexed)))
+    })
 }
 
 fn plane_alpha(definitions: &[jpeg2000_decoder::ChannelDefinition]) -> u32 {
@@ -289,14 +388,17 @@ fn plane_alpha(definitions: &[jpeg2000_decoder::ChannelDefinition]) -> u32 {
 /// `image` must be a live result of `jpeg2000_compat_decode_v3`; `plane` must be
 /// a valid, exclusive output reference.
 pub unsafe extern "C" fn jpeg2000_compat_plane_v3(
-    image: &DecodedImageOutput,
+    image: &CompatImage,
     index: u32,
     plane: &mut Plane,
 ) -> bool {
     let Ok(index) = u16::try_from(index) else {
         return false;
     };
-    match image {
+    let Some(index) = image.map_index(index) else {
+        return false;
+    };
+    match &image.output {
         DecodedImageOutput::Compact(compact) => {
             let Ok(c) = compact.component(index) else {
                 return false;
@@ -335,8 +437,8 @@ pub unsafe extern "C" fn jpeg2000_compat_plane_v3(
 #[unsafe(no_mangle)]
 /// # Safety
 /// `image` must be a live result of `jpeg2000_compat_decode_v3`.
-pub unsafe extern "C" fn jpeg2000_compat_component_count_v3(image: &DecodedImageOutput) -> usize {
-    image.component_count()
+pub unsafe extern "C" fn jpeg2000_compat_component_count_v3(image: &CompatImage) -> usize {
+    image.output.component_count()
 }
 
 #[unsafe(no_mangle)]
@@ -344,7 +446,7 @@ pub unsafe extern "C" fn jpeg2000_compat_component_count_v3(image: &DecodedImage
 /// `image` must be a live decoded image and `plane` a valid reference. `dest`
 /// must point to `len` writable `i32` values, disjoint from the image and plane.
 pub unsafe extern "C" fn jpeg2000_compat_copy_plane_v3(
-    image: &DecodedImageOutput,
+    image: &CompatImage,
     index: u32,
     dest: *mut i32,
     len: usize,
@@ -353,10 +455,13 @@ pub unsafe extern "C" fn jpeg2000_compat_copy_plane_v3(
     let Ok(index) = u16::try_from(index) else {
         return false;
     };
+    let Some(index) = image.map_index(index) else {
+        return false;
+    };
     if dest.is_null() {
         return false;
     }
-    match image {
+    match &image.output {
         DecodedImageOutput::Compact(compact) => {
             let Ok(c) = compact.component(index) else {
                 return false;
@@ -414,7 +519,7 @@ pub unsafe extern "C" fn jpeg2000_compat_copy_plane_v3(
 /// and `plane` must be a valid reference. A non-null returned pointer must be
 /// released via `jpeg2000_compat_free_plane_v3`.
 pub unsafe extern "C" fn jpeg2000_compat_take_plane_v3(
-    image: &mut DecodedImageOutput,
+    image: &mut CompatImage,
     index: u32,
     len: usize,
     plane: &Plane,
@@ -422,7 +527,10 @@ pub unsafe extern "C" fn jpeg2000_compat_take_plane_v3(
     let Ok(index) = u16::try_from(index) else {
         return std::ptr::null_mut();
     };
-    let DecodedImageOutput::Compact(compact) = image else {
+    let Some(index) = image.map_index(index) else {
+        return std::ptr::null_mut();
+    };
+    let DecodedImageOutput::Compact(compact) = &mut image.output else {
         return std::ptr::null_mut();
     };
     let Some(c) = compact.component_mut(index) else {
@@ -482,7 +590,7 @@ pub unsafe extern "C" fn jpeg2000_compat_free_plane_v3(ptr: *mut i32) -> bool {
 /// # Safety
 /// `image` must be null or an unconsumed result of `jpeg2000_compat_decode_v3`,
 /// with no outstanding references.
-pub unsafe extern "C" fn jpeg2000_compat_destroy_v3(image: *mut DecodedImageOutput) {
+pub unsafe extern "C" fn jpeg2000_compat_destroy_v3(image: *mut CompatImage) {
     if !image.is_null() {
         drop(unsafe { Box::from_raw(image) });
     }
@@ -691,7 +799,10 @@ mod tests {
             unsafe { jpeg2000_compat_decode_v3(data.as_ptr(), data.len(), true, false, false, 0) };
         assert!(!decoded.is_null());
         unsafe {
-            assert!((*decoded).is_compact(), "1x1 JP2 should use compact output");
+            assert!(
+                (*decoded).output.is_compact(),
+                "1x1 JP2 should use compact output"
+            );
             let mut plane = Plane::default();
             assert!(jpeg2000_compat_plane_v3(&*decoded, 0, &mut plane));
             let len = (plane.width as usize) * (plane.height as usize);
@@ -709,7 +820,7 @@ mod tests {
             assert_eq!(copied, expected);
 
             // Take plane transfers ownership without copying or reallocating.
-            let before_ptr = match &*decoded {
+            let before_ptr = match &(*decoded).output {
                 DecodedImageOutput::Compact(c) => c.components()[0].samples().as_ptr(),
                 DecodedImageOutput::Wide(_) => unreachable!(),
             };
@@ -747,7 +858,7 @@ mod tests {
             TypedSamples::Unsigned(s) => s.iter().map(|&v| v as i32).collect(),
             TypedSamples::Signed(s) => s.iter().map(|&v| v as i32).collect(),
         };
-        let mut output = DecodedImageOutput::Wide(wide);
+        let mut output = CompatImage::new(DecodedImageOutput::Wide(wide), false);
         let mut plane = Plane::default();
         unsafe {
             assert!(jpeg2000_compat_plane_v3(&output, 0, &mut plane));
@@ -762,6 +873,74 @@ mod tests {
                 &plane
             ));
             assert_eq!(buf, expected);
+        }
+    }
+
+    #[test]
+    fn cdef_reorders_reversed_rgb_and_alpha_first_planes() {
+        let raw = include_bytes!("../../../validation/generated/corpus/raw-minimal.j2k");
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&1u32.to_be_bytes());
+        ihdr.extend_from_slice(&1u32.to_be_bytes());
+        ihdr.extend_from_slice(&1u16.to_be_bytes());
+        ihdr.extend_from_slice(&[7, 7, 0, 0]);
+        let colr = [1u8, 0, 0, 0, 0, 0, 16];
+        // 256-entry 4-column palette: index 128 -> (alpha=99, B=30, G=20, R=10).
+        let mut pclr = Vec::new();
+        pclr.extend_from_slice(&256u16.to_be_bytes());
+        pclr.extend_from_slice(&[4, 7, 7, 7, 7]);
+        for i in 0..256 {
+            if i == 128 {
+                pclr.extend_from_slice(&[99, 30, 20, 10]);
+            } else {
+                pclr.extend_from_slice(&[0, 0, 0, 0]);
+            }
+        }
+        let cmap: [u8; 16] = [0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 2, 0, 0, 1, 3];
+        // ch0 = Opacity(whole), ch1 = B(3), ch2 = G(2), ch3 = R(1).
+        let cdef: [u8; 26] = [
+            0, 4, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 3, 0, 2, 0, 0, 0, 2, 0, 3, 0, 0, 0, 1,
+        ];
+        let mut jp2h = Vec::new();
+        jp2h.extend_from_slice(&jp2_box(b"ihdr", &ihdr));
+        jp2h.extend_from_slice(&jp2_box(b"colr", &colr));
+        jp2h.extend_from_slice(&jp2_box(b"pclr", &pclr));
+        jp2h.extend_from_slice(&jp2_box(b"cmap", &cmap));
+        jp2h.extend_from_slice(&jp2_box(b"cdef", &cdef));
+        let mut data = Vec::new();
+        data.extend_from_slice(&jp2_box(b"jP  ", &[0x0d, 0x0a, 0x87, 0x0a]));
+        data.extend_from_slice(&jp2_box(b"ftyp", b"jp2 \0\0\0\0jp2 "));
+        data.extend_from_slice(&jp2_box(b"jp2h", &jp2h));
+        data.extend_from_slice(&jp2_box(b"jp2c", raw));
+
+        for strict in [true, false] {
+            let decoded = unsafe {
+                jpeg2000_compat_decode_v3(data.as_ptr(), data.len(), true, false, strict, 0)
+            };
+            assert!(!decoded.is_null());
+            unsafe {
+                assert_eq!(jpeg2000_compat_component_count_v3(&*decoded), 4);
+                let expected = [(10_i32, 0_u32), (20, 0), (30, 0), (99, 1)];
+                for (i, &(val, alpha)) in expected.iter().enumerate() {
+                    let mut plane = Plane::default();
+                    assert!(jpeg2000_compat_plane_v3(&*decoded, i as u32, &mut plane));
+                    assert_eq!(plane.alpha, alpha);
+                    let mut sample = [0_i32; 1];
+                    assert!(jpeg2000_compat_copy_plane_v3(
+                        &*decoded,
+                        i as u32,
+                        sample.as_mut_ptr(),
+                        1,
+                        &plane
+                    ));
+                    assert_eq!(sample[0], val);
+                    let ptr = jpeg2000_compat_take_plane_v3(&mut *decoded, i as u32, 1, &plane);
+                    assert!(!ptr.is_null());
+                    assert_eq!(*ptr, val);
+                    assert!(jpeg2000_compat_free_plane_v3(ptr));
+                }
+                jpeg2000_compat_destroy_v3(decoded);
+            }
         }
     }
 }
