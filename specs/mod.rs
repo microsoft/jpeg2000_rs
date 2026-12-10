@@ -325,6 +325,8 @@ mod pdf_eol;
 pub use pdf_eol::*;
 mod pdf_tile_count;
 pub use pdf_tile_count::*;
+mod pdf_framing_repair;
+pub use pdf_framing_repair::*;
 mod container_colors;
 pub use container_colors::*;
 mod jpx_public_images;

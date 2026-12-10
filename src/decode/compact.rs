@@ -6053,7 +6053,7 @@ pub fn decode_jp2_selected_compact(
     ensures
         decoded_image_output_outcome(result) != Err(DecodeError::AllocationFailed) ==>
             decoded_image_output_outcome(result)
-                == compact_pdf_typed_image(crate::specs::part2_pdf_count_typed_value(
+                == compact_pdf_typed_image(crate::specs::part2_pdf_framing_typed_value(
                     input@,
                     crate::options::decode_selection_view(requested),
                     crate::options::decode_options_limits(options),
@@ -6064,6 +6064,14 @@ pub fn decode_pdf_compatible_compact(
     options: &DecodeOptions,
     requested: &DecodeSelection,
 ) -> Result<DecodedImageOutput, DecodeError> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::part2_pdf_framing_contracts_unfold(
+            input@,
+            crate::options::decode_selection_view(requested),
+            crate::options::decode_options_limits(options),
+        );
+    }
     #[cfg(all(feature = "cooperative-deadlines", not(verus_keep_ghost)))]
     crate::deadline::checkpoint()?;
     if let Some(image) = try_decode_pdf_compatible_compact(input, options, requested) {
