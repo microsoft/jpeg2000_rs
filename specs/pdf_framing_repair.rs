@@ -474,4 +474,104 @@ pub(crate) proof fn part2_pdf_count_frames_unfold(
     part2_pdf_count_contracts_unfold(input, requested, limits);
 }
 
+pub(crate) proof fn part2_framing_repair_normal(
+    input: Seq<u8>, limits: &crate::ResourceLimits, error: crate::DecodeError,
+)
+    ensures part2_framing_repair_result(input, limits, error, part2_framing_repair_value(input, limits, error)),
+{}
+
+pub(crate) proof fn part2_pdf_framing_typed_normal(
+    input: Seq<u8>, requested: Part2DecodeSelection, limits: &crate::ResourceLimits,
+)
+    ensures part2_pdf_framing_typed_result(input, requested, limits,
+        part2_pdf_framing_typed_value(input, requested, limits)),
+{
+    let base = |bytes, calls| part2_pdf_count_typed_run(bytes, requested, limits, calls);
+    part2_pdf_count_typed_normal(input, requested, limits);
+    part2_pdf_count_frames_unfold(input, requested, limits);
+    part2_pdf_framing_contracts_unfold(input, requested, limits);
+    let first = part2_pdf_count_typed_value(input, requested, limits);
+    part2_decode_eta(|events| part2_pdf_count_typed_run(input, requested, limits, events), first);
+    match first {
+        Err(error) => if !part2_framing_retry(error) {
+            part2_framing_passthrough(input, limits, base, Err(error));
+        } else {
+            match part2_framing_repair_value(input, limits, error) {
+                Err(failure) => part2_framing_repair_failed(input, limits, base, error, failure),
+                Ok(repaired) => {
+                    part2_pdf_count_typed_normal(repaired, requested, limits);
+                    part2_pdf_count_frames_unfold(repaired, requested, limits);
+                    let second = part2_pdf_count_typed_value(repaired, requested, limits);
+                    part2_decode_eta(|events| part2_pdf_count_typed_run(repaired, requested, limits, events), second);
+                    part2_framing_retried(input, limits, base, error, repaired, second);
+                }
+            }
+        },
+        Ok(value) => part2_framing_passthrough(input, limits, base, Ok(value)),
+    }
+}
+
+pub(crate) proof fn part2_pdf_framing_reconstructed_normal(
+    input: Seq<u8>, requested: Part2DecodeSelection, limits: &crate::ResourceLimits,
+)
+    ensures part2_pdf_framing_reconstructed_result(input, requested, limits,
+        part2_pdf_framing_reconstructed_value(input, requested, limits)),
+{
+    let base = |bytes, calls| part2_pdf_count_reconstructed_run(bytes, requested, limits, calls);
+    part2_pdf_count_reconstructed_normal(input, requested, limits);
+    part2_pdf_count_frames_unfold(input, requested, limits);
+    part2_pdf_framing_contracts_unfold(input, requested, limits);
+    let first = part2_pdf_count_reconstructed_value(input, requested, limits);
+    part2_decode_eta(|events| part2_pdf_count_reconstructed_run(input, requested, limits, events), first);
+    match first {
+        Err(error) => if !part2_framing_retry(error) {
+            part2_framing_passthrough(input, limits, base, Err(error));
+        } else {
+            match part2_framing_repair_value(input, limits, error) {
+                Err(failure) => part2_framing_repair_failed(input, limits, base, error, failure),
+                Ok(repaired) => {
+                    part2_pdf_count_reconstructed_normal(repaired, requested, limits);
+                    part2_pdf_count_frames_unfold(repaired, requested, limits);
+                    let second = part2_pdf_count_reconstructed_value(repaired, requested, limits);
+                    part2_decode_eta(|events| part2_pdf_count_reconstructed_run(repaired, requested, limits, events), second);
+                    part2_framing_retried(input, limits, base, error, repaired, second);
+                }
+            }
+        },
+        Ok(value) => part2_framing_passthrough(input, limits, base, Ok(value)),
+    }
+}
+
+pub(crate) proof fn part2_pdf_framing_inspect_normal(
+    input: Seq<u8>, limits: &crate::ResourceLimits,
+)
+    ensures part2_pdf_framing_inspect_result(input, limits,
+        part2_pdf_framing_inspect_value(input, limits)),
+{
+    let base = |bytes, calls| part2_pdf_count_inspect_run(bytes, limits, calls);
+    let req = (Part2TileSelection::All, None, 0u8);
+    part2_pdf_count_inspect_normal(input, limits);
+    part2_pdf_count_frames_unfold(input, req, limits);
+    part2_pdf_framing_contracts_unfold(input, req, limits);
+    let first = part2_pdf_count_inspect_value(input, limits);
+    part2_decode_eta(|events| part2_pdf_count_inspect_run(input, limits, events), first);
+    match first {
+        Err(error) => if !part2_framing_retry(error) {
+            part2_framing_passthrough(input, limits, base, Err(error));
+        } else {
+            match part2_framing_repair_value(input, limits, error) {
+                Err(failure) => part2_framing_repair_failed(input, limits, base, error, failure),
+                Ok(repaired) => {
+                    part2_pdf_count_inspect_normal(repaired, limits);
+                    part2_pdf_count_frames_unfold(repaired, req, limits);
+                    let second = part2_pdf_count_inspect_value(repaired, limits);
+                    part2_decode_eta(|events| part2_pdf_count_inspect_run(repaired, limits, events), second);
+                    part2_framing_retried(input, limits, base, error, repaired, second);
+                }
+            }
+        },
+        Ok(value) => part2_framing_passthrough(input, limits, base, Ok(value)),
+    }
+}
+
 }

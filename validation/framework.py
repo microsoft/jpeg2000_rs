@@ -5866,6 +5866,14 @@ _COLD_RESULT_MODELS = {
             "part2_count_" + name + "_result", "specs/pdf_tile_count.rs", "part2_count_" + name + "_normal",
         ) for name in ("prepare", "repair")
     },
+    **{
+        "part2_pdf_framing_" + name + "_value": (
+            "part2_pdf_framing_" + name + "_result", "specs/pdf_framing_repair.rs", "part2_pdf_framing_" + name + "_normal",
+        ) for name in ("typed", "reconstructed", "inspect")
+    },
+    "part2_framing_repair_value": (
+        "part2_framing_repair_result", "specs/pdf_framing_repair.rs", "part2_framing_repair_normal",
+    ),
     "part2_present_raw_typed_value": (
         "part2_present_raw_typed_result", "specs/pdf_present_tile.rs", "part2_present_raw_normal",
     ),
