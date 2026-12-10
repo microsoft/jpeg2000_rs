@@ -113,9 +113,7 @@ fn find_jp2_box(
         let Ok(len) = usize::try_from(lbox) else {
             return None;
         };
-        let Some(next) = pos.checked_add(len) else {
-            return None;
-        };
+        let next = pos.checked_add(len)?;
         if next > end {
             return None;
         }
