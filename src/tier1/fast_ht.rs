@@ -432,7 +432,7 @@ impl<'a> FastCleanupReaders<'a> {
                 final(self).ghost_quads@ == old(self).ghost_quads@,
                 final(self).ghost_meta_prev@ == old(self).ghost_meta_prev@,
                 final(self).ghost_significant@ == old(self).ghost_significant@,
-                final(self).vlc_bits >= 57 || final(self).vlc_remaining == 0,
+                final(self).vlc_bits >= 32 || final(self).vlc_remaining == 0,
         )
     )]
     #[inline(always)]
@@ -498,6 +498,9 @@ impl<'a> FastCleanupReaders<'a> {
                 self.vlc_bits += 32;
                 self.vlc_remaining = r - 4;
                 self.vlc_later_gt_8f = b3 > 0x8f;
+                if self.vlc_bits >= 32 {
+                    return;
+                }
             } else {
                 break;
             }
@@ -512,7 +515,7 @@ impl<'a> FastCleanupReaders<'a> {
                 decreases self.vlc_remaining,
             )
         )]
-        while self.vlc_bits <= 56 && self.vlc_remaining > 0 {
+        while self.vlc_bits < 32 && self.vlc_remaining > 0 {
             #[cfg(verus_keep_ghost)]
             proof! {
                 reveal(FastCleanupReaders::wf);
@@ -1649,7 +1652,7 @@ fn fast_magsgn_new<'a>(
 }
 
 impl<'a> FastMagSgn<'a> {
-    /// Multi-word 4-byte SWAR refill up to `> 48` bits (guaranteeing `>= 49` bits on return!).
+    /// Multi-word 4-byte/2-byte SWAR refill up to `>= 48` bits.
     #[cfg_attr(
         verus_keep_ghost,
         verifier::spinoff_prover,
@@ -1659,7 +1662,7 @@ impl<'a> FastMagSgn<'a> {
                 final(self).wf(cleanup_len@, count@, scanned@)
                     && final(self).view_state() == old(self).view_state()
                     && final(self).ghost_stats@ == old(self).ghost_stats@
-                    && final(self).bits >= 49
+                    && final(self).bits >= 48
             ),
         )
     )]
@@ -1725,11 +1728,51 @@ impl<'a> FastMagSgn<'a> {
                 self.buf |= u64::from(w) << self.bits;
                 self.bits += 32;
                 self.pos = p + 4;
-                if self.bits > 48 {
+                if self.bits >= 48 {
                     return true;
                 }
             } else {
                 break;
+            }
+        }
+        if self.bits < 48 && !self.prev_ff && self.pos + 2 <= len {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                reveal(FastMagSgn::wf);
+            }
+            let p = self.pos;
+            let b0 = self.input[p];
+            let b1 = self.input[p + 1];
+            if b0 != 0xff && b1 != 0xff {
+                let w: u64 = u64::from(b0) | (u64::from(b1) << 8);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let prod = crate::specs::magsgn_read_bits_spec(self.ghost_state@, self.bits as nat).1;
+                    crate::specs::magsgn_read_bits_props(self.ghost_state@, self.bits as nat);
+                    crate::specs::magsgn_read_two_bytes_swar(prod, p);
+                    crate::specs::magsgn_read_bits_concat(self.ghost_state@, self.bits as nat, 16);
+                    let old_buf = self.buf;
+                    let old_bits = self.bits;
+                    let new_buf = old_buf | (w << (old_bits as u64));
+                    let new_bits = (old_bits + 16u8) as u64;
+                    assert(w < 65536u64) by (bit_vector)
+                        requires w == ((b0 as u64) | ((b1 as u64) << 8u64));
+                    if old_bits < 48 {
+                        assert((new_buf >> new_bits) == 0u64) by (bit_vector)
+                            requires
+                                old_bits < 48u8,
+                                new_bits == add(old_bits as u64, 16u64),
+                                (old_buf >> (old_bits as u64)) == 0u64,
+                                w < 65536u64,
+                                new_buf == (old_buf | (w << (old_bits as u64)));
+                    }
+                }
+                self.buf |= w << self.bits;
+                self.bits += 16;
+                self.pos = p + 2;
+                if self.bits >= 48 {
+                    return true;
+                }
             }
         }
         #[cfg_attr(
@@ -1746,7 +1789,7 @@ impl<'a> FastMagSgn<'a> {
                 decreases 64 - self.bits,
             )
         )]
-        while self.bits <= 56 {
+        while self.bits < 48 {
             #[cfg(verus_keep_ghost)]
             proof! {
                 reveal(FastMagSgn::wf);
@@ -2095,7 +2138,7 @@ verus! {
             idx == ((quad@.y as nat + (sample & 1u8) as nat) * (width as nat) + (quad@.x as nat + (sample >> 1u8) as nat)),
             idx < old(words).len(),
             old(words)[idx as int] == HT_COMPACT_EMPTY,
-            12 <= *old(mbits) <= 64,
+            completed_u <= *old(mbits) <= 64,
             *old(mbits) < 64 ==> (*old(mbuf) >> (*old(mbits) as u64)) == 0u64,
             old(magsgn).wf(cleanup_len@, count@, scanned@),
             old(magsgn).buf == *old(mbuf) && old(magsgn).bits == *old(mbits),
@@ -2109,7 +2152,7 @@ verus! {
             final(words).len() == old(words).len(),
             result ==> (
                 final(magsgn).wf(cleanup_len@, count@, scanned@ + 1)
-                    && *final(mbits) + 12 >= *old(mbits)
+                    && *final(mbits) + completed_u >= *old(mbits)
                     && *final(mbits) <= *old(mbits)
                     && (*final(mbits) < 64 ==> (*final(mbuf) >> (*final(mbits) as u64)) == 0u64)
                     && final(magsgn).buf == *final(mbuf) && final(magsgn).bits == *final(mbits)
@@ -2257,7 +2300,7 @@ fn decode_sample_48_all_sig(
             x + 1 < width,
             y + 1 < height,
             old(magsgn).wf(cleanup_len@, count@, scanned@),
-            old(magsgn).bits >= 48,
+            old(magsgn).bits >= 4 * completed_u,
             scanned@ + 4 <= count@,
             count@ == (width as nat) * (height as nat),
             old(magsgn).ghost_stats@.coefficients_scanned == scanned@,
@@ -2486,7 +2529,7 @@ fn decode_quad_fast_48_all_sig(
             y + 1 < height,
             sig <= 15,
             old(magsgn).wf(cleanup_len@, count@, scanned@),
-            old(magsgn).bits >= 48,
+            old(magsgn).bits >= 4 * completed_u,
             scanned@ + 4 <= count@,
             count@ == (width as nat) * (height as nat),
             old(magsgn).ghost_stats@.coefficients_scanned == scanned@,
@@ -2596,7 +2639,7 @@ fn decode_quad_fast_48_sparse(
                 x + 1 < width && y + 1 < height,
                 sig <= 15,
                 mbits <= 64,
-                mbits >= (4 - s) * 12,
+                mbits >= (4 - s) * completed_u,
                 mbits < 64 ==> (mbuf >> (mbits as u64)) == 0u64,
                 cur_ms.input == magsgn.input@,
                 cur_ms.next_byte <= magsgn.input.len(),
@@ -2705,6 +2748,8 @@ fn decode_quad_fast_48_sparse(
                         && ((((emb_1 >> s) & 1u8) as u64) << (mn as u64))
                             == if (emb_1 & (1u8 << s)) != 0u8 { 1u64 << (mn as u64) } else { 0u64 }
                 ) by (bit_vector) requires s < 4u8, mn <= 12u8;
+                assert(mbits >= completed_u && mbits - mn >= (4 - (s + 1)) * completed_u) by (nonlinear_arith)
+                    requires s < 4u8, mbits >= (4 - s) * completed_u, mn <= completed_u;
                 let g_exp = (64 - vstd::std_specs::bits::u64_leading_zeros(bin)) as u8;
                 if s == 1 {
                     assert(cur_exp@ =~= ce_before.update(
@@ -2745,6 +2790,11 @@ fn decode_quad_fast_48_sparse(
                     ..cur_stats
                 };
             }
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(mbits >= (4 - (s + 1)) * completed_u) by (nonlinear_arith)
+                requires s < 4u8, mbits >= (4 - (s + 1)) * completed_u || mbits >= (4 - s) * completed_u;
         }
         s += 1;
     }
@@ -2861,7 +2911,7 @@ fn decode_quad_fast_48(
         }
         return true;
     }
-    if magsgn.bits < 48
+    if magsgn.bits < 4 * completed_u
         && !magsgn.refill(
             #[cfg(verus_keep_ghost)]
             cleanup_len,
@@ -5096,7 +5146,7 @@ verus! {
             dst_idx < old(plane).len(),
             old(ghost_words)@[((quad@.y as nat + (sample & 1u8) as nat) * (width as nat)
                 + (quad@.x as nat + (sample >> 1u8) as nat)) as int] == HT_COMPACT_EMPTY,
-            12 <= *old(mbits) <= 64,
+            completed_u <= *old(mbits) <= 64,
             *old(mbits) < 64 ==> (*old(mbuf) >> (*old(mbits) as u64)) == 0u64,
             old(magsgn).wf(cleanup_len@, count@, scanned@),
             old(magsgn).buf == *old(mbuf) && old(magsgn).bits == *old(mbits),
@@ -5116,7 +5166,7 @@ verus! {
                 let local_idx = ((quad@.y as nat + (sample & 1u8) as nat) * (width as nat)
                     + (quad@.x as nat + (sample >> 1u8) as nat)) as int;
                 final(magsgn).wf(cleanup_len@, count@, scanned@ + 1)
-                    && *final(mbits) + 12 >= *old(mbits)
+                    && *final(mbits) + completed_u >= *old(mbits)
                     && *final(mbits) <= *old(mbits)
                     && (*final(mbits) < 64 ==> (*final(mbuf) >> (*final(mbits) as u64)) == 0u64)
                     && final(magsgn).buf == *final(mbuf) && final(magsgn).bits == *final(mbits)
@@ -5310,7 +5360,7 @@ fn decode_sample_48_all_sig_i32<const REVERSIBLE: bool>(
             x + 1 < width,
             y + 1 < height,
             old(magsgn).wf(cleanup_len@, count@, scanned@),
-            old(magsgn).bits >= 48,
+            old(magsgn).bits >= 4 * completed_u,
             scanned@ + 4 <= count@,
             count@ == (width as nat) * (height as nat),
             old(magsgn).ghost_stats@.coefficients_scanned == scanned@,
@@ -5622,7 +5672,7 @@ fn decode_quad_fast_48_all_sig_i32<const REVERSIBLE: bool>(
             y + 1 < height,
             sig <= 15,
             old(magsgn).wf(cleanup_len@, count@, scanned@),
-            old(magsgn).bits >= 48,
+            old(magsgn).bits >= 4 * completed_u,
             scanned@ + 4 <= count@,
             count@ == (width as nat) * (height as nat),
             old(magsgn).ghost_stats@.coefficients_scanned == scanned@,
@@ -5770,7 +5820,7 @@ fn decode_quad_fast_48_sparse_i32<const REVERSIBLE: bool>(
                 x + 1 < width && y + 1 < height,
                 sig <= 15,
                 mbits <= 64,
-                mbits >= (4 - s) * 12,
+                mbits >= (4 - s) * completed_u,
                 mbits < 64 ==> (mbuf >> (mbits as u64)) == 0u64,
                 cur_ms.input == magsgn.input@,
                 cur_ms.next_byte <= magsgn.input.len(),
@@ -5922,6 +5972,8 @@ fn decode_quad_fast_48_sparse_i32<const REVERSIBLE: bool>(
                         && ((((emb_1 >> s) & 1u8) as u64) << (mn as u64))
                             == if (emb_1 & (1u8 << s)) != 0u8 { 1u64 << (mn as u64) } else { 0u64 }
                 ) by (bit_vector) requires s < 4u8, mn <= 12u8;
+                assert(mbits >= completed_u && mbits - mn >= (4 - (s + 1)) * completed_u) by (nonlinear_arith)
+                    requires s < 4u8, mbits >= (4 - s) * completed_u, mn <= completed_u;
                 let new_word = mag | HT_COMPACT_EMPTY_SIG | ((raw & 1u64) << 39u64);
                 plane_direct_update_preserves(
                     p_before, orig_plane@, w_before, stride, dst_x, dst_y, width, height, step, REVERSIBLE,
@@ -5968,6 +6020,11 @@ fn decode_quad_fast_48_sparse_i32<const REVERSIBLE: bool>(
                     ..cur_stats
                 };
             }
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(mbits >= (4 - (s + 1)) * completed_u) by (nonlinear_arith)
+                requires s < 4u8, mbits >= (4 - (s + 1)) * completed_u || mbits >= (4 - s) * completed_u;
         }
         s += 1;
     }
@@ -6109,7 +6166,7 @@ fn decode_quad_fast_48_i32<const REVERSIBLE: bool>(
         }
         return true;
     }
-    if magsgn.bits < 48
+    if magsgn.bits < 4 * completed_u
         && !magsgn.refill(
             #[cfg(verus_keep_ghost)]
             cleanup_len,
@@ -7383,6 +7440,36 @@ fn decode_fast_ht_row_i32<const REVERSIBLE: bool>(
                 (dst_y + (height as nat)) * stride <= plane.len();
     }
     let row0_base = (dst_y + 2 * row) * stride + dst_x;
+    if quads_per_row > 32 || stride < usize::from(width) {
+        return false;
+    }
+    let has_row1 = 2 * row + 1 < usize::from(height);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if has_row1 {
+            assert(row0_base + stride + (width as nat) <= plane.len()) by (nonlinear_arith)
+                requires
+                    row0_base == (dst_y + 2 * row) * stride + dst_x,
+                    2 * row + 1 < height,
+                    dst_x + (width as nat) <= stride,
+                    (dst_y + (height as nat)) * stride <= plane.len();
+        } else {
+            assert(row0_base + (width as nat) <= plane.len()) by (nonlinear_arith)
+                requires
+                    row0_base == (dst_y + 2 * row) * stride + dst_x,
+                    2 * row < height,
+                    dst_x + (width as nat) <= stride,
+                    (dst_y + (height as nat)) * stride <= plane.len();
+        }
+    }
+    let req_len = if has_row1 {
+        row0_base + stride + usize::from(width)
+    } else {
+        row0_base + usize::from(width)
+    };
+    if req_len > plane.len() {
+        return false;
+    }
     let initial = row == 0;
     *cur_pat = [0_u8; 36];
     *cur_exp = [0_u8; 34];
@@ -7661,6 +7748,7 @@ fn decode_fast_ht_row_i32<const REVERSIBLE: bool>(
             }),
     )
 )]
+#[inline(never)]
 fn decode_fast_ht_cleanup_to_i32_plane_impl<const REVERSIBLE: bool>(
     width: u16,
     height: u16,
@@ -8127,14 +8215,30 @@ mod tests {
         let data = [0x12_u8, 0x34, 0x56, 0x78, 0xff, 0x7f, 0xff, 0x7f];
         let mut ms = fast_magsgn_new(&data);
         ms.refill();
-        // First 4 bytes = 32 bits, then 0xff = 8 bits, then 0x7f = 7 bits, then 0xff = 8 bits,
-        // then 0x7f = 7 bits => 62 bits total.
-        assert_eq!(ms.bits, 62);
+        // First 4 bytes = 32 bits, then 0xff = 8 bits (40), 0x7f = 7 bits (47),
+        // then 0xff = 8 bits => 55 bits (>= 48 refill target).
+        assert_eq!(ms.bits, 55);
         assert_eq!(ms.buf & 0xffff_ffff, 0x7856_3412);
-        // Consume first 40 bits (0x12, 0x34, 0x56, 0x78, 0xff); remaining 22 bits are all 1s.
+        // Consume first 40 bits (0x12, 0x34, 0x56, 0x78, 0xff); remaining buffered + unread bits are all 1s.
         ms.buf >>= 40;
         ms.bits -= 40;
         assert!(ms.finish_check());
+
+        // 2-byte SWAR refill path when 33 <= bits < 48.
+        let data2 = [
+            0x11_u8, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa,
+        ];
+        let mut ms2 = fast_magsgn_new(&data2);
+        ms2.refill();
+        assert_eq!(ms2.bits, 64);
+        assert_eq!(ms2.pos, 8);
+        ms2.buf >>= 28;
+        ms2.bits -= 28;
+        assert_eq!(ms2.bits, 36);
+        assert!(ms2.refill());
+        assert_eq!(ms2.bits, 52);
+        assert_eq!(ms2.pos, 10);
+        assert_eq!((ms2.buf >> 36) & 0xffff, 0xaa99);
 
         // Trailing zero bit after consumed bits must be rejected by finish_check().
         let bad = [0x12_u8, 0x34, 0x56, 0x78, 0xfe];

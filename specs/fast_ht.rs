@@ -1155,6 +1155,33 @@ pub proof fn magsgn_read_four_bytes_swar(s: HtMagSgnState, pos: usize)
             c32 == (c24 | ((b3 as u64) << 24u64));
 }
 
+#[verifier::spinoff_prover]
+pub proof fn magsgn_read_two_bytes_swar(s: HtMagSgnState, pos: usize)
+    requires
+        magsgn_at_boundary(s, pos, false),
+        pos + 2 <= s.input.len(),
+        s.work_units + 16 <= s.maximum_work_units,
+        s.physical_bits_read + 16 <= u64::MAX,
+        s.fill_bits_read + 16 <= u64::MAX,
+        s.input[pos as int] != 0xffu8,
+        s.input[(pos + 1) as int] != 0xffu8,
+    ensures
+        ({
+            let b0 = s.input[pos as int];
+            let b1 = s.input[(pos + 1) as int];
+            let w: u64 = (b0 as u64) | ((b1 as u64) << 8u64);
+            let res = magsgn_read_bits_spec(s, 16);
+            res.0 == Ok::<u64, crate::DecodeError>(w)
+                && magsgn_at_boundary(res.1, (pos + 2) as usize, false)
+        }),
+{
+    magsgn_read_full_byte(s, pos, false);
+    let s1 = magsgn_read_bits_spec(s, 8).1;
+    magsgn_read_bits_props(s, 8);
+    magsgn_read_full_byte(s1, (pos + 1) as usize, false);
+    magsgn_read_bits_concat(s, 8, 8);
+}
+
 pub open spec fn magsgn_rem_physical_bits(s: HtMagSgnState) -> nat {
     let cur = if s.has_byte && s.current_is_physical && s.next_bit <= s.last_bit && s.last_bit < 8 {
         (s.last_bit - s.next_bit + 1) as nat
