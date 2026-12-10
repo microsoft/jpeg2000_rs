@@ -1,10 +1,10 @@
 //! Colour profiles, palette samples, component mappings, and channel definitions.
 
 use super::{
-    BoxRef, ChannelAssociation, ChannelDefinitionRecord, ChannelType, ColorMethod,
-    ColorSpecification, ComponentBitDepth, ComponentMapping, DecodeError, MalformedKind,
-    MappingType, Palette, PaletteColumn, Resource, ResourceLimits, add_offset, parse_bit_depth,
-    read_u16, read_u32,
+    BoxRef, ChannelAssociation, ChannelDefinitionRecord, ChannelType, CieJabParameters,
+    CieLabParameters, ColorMethod, ColorSpecification, ComponentBitDepth, ComponentMapping,
+    DecodeError, EnumeratedColorParameters, MalformedKind, MappingType, Palette, PaletteColumn,
+    Resource, ResourceLimits, add_offset, parse_bit_depth, read_u16, read_u32,
 };
 #[cfg(verus_keep_ghost)]
 use super::{color_specification_method, palette_view};
@@ -20,6 +20,7 @@ pub(crate) const fn enumerated_color_specification(color_space: u32) -> ColorSpe
         precedence: 0,
         approximation: 0,
         icc_profile: None,
+        enumerated_parameters: None,
     }
 }
 
@@ -43,6 +44,24 @@ impl ColorSpecification {
         match &self.icc_profile {
             Some(profile) => Some(profile.as_slice()),
             None => None,
+        }
+    }
+
+    pub const fn enumerated_parameters(&self) -> Option<EnumeratedColorParameters> {
+        self.enumerated_parameters
+    }
+
+    pub const fn cielab_parameters(&self) -> Option<CieLabParameters> {
+        match self.enumerated_parameters {
+            Some(EnumeratedColorParameters::CieLab(params)) => Some(params),
+            _ => None,
+        }
+    }
+
+    pub const fn ciejab_parameters(&self) -> Option<CieJabParameters> {
+        match self.enumerated_parameters {
+            Some(EnumeratedColorParameters::CieJab(params)) => Some(params),
+            _ => None,
         }
     }
 }
@@ -168,21 +187,113 @@ pub(super) fn parse_color_specification(
         .map_err(|_| DecodeError::malformed(base_offset, MalformedKind::ArithmeticOverflow))?;
     let method_value = box_ref.payload[0];
     let mut icc_profile = None;
+    let mut enumerated_parameters = None;
     let method = if method_value == 1 {
-        if box_ref.payload.len() != 7 {
+        if box_ref.payload.len() < 7 {
             return Err(DecodeError::malformed(
                 add_offset(base_offset, box_ref.header.offset())?,
                 MalformedKind::InvalidBoxLength,
             ));
         }
-        ColorMethod::Enumerated {
-            color_space: read_u32([
-                box_ref.payload[3],
-                box_ref.payload[4],
-                box_ref.payload[5],
-                box_ref.payload[6],
-            ]),
+        let color_space = read_u32([
+            box_ref.payload[3],
+            box_ref.payload[4],
+            box_ref.payload[5],
+            box_ref.payload[6],
+        ]);
+        if box_ref.payload.len() != 7 {
+            if color_space == super::ENUMERATED_CIELAB && box_ref.payload.len() == 35 {
+                enumerated_parameters = Some(EnumeratedColorParameters::CieLab(CieLabParameters {
+                    rl: read_u32([
+                        box_ref.payload[7],
+                        box_ref.payload[8],
+                        box_ref.payload[9],
+                        box_ref.payload[10],
+                    ]),
+                    ol: read_u32([
+                        box_ref.payload[11],
+                        box_ref.payload[12],
+                        box_ref.payload[13],
+                        box_ref.payload[14],
+                    ]),
+                    ra: read_u32([
+                        box_ref.payload[15],
+                        box_ref.payload[16],
+                        box_ref.payload[17],
+                        box_ref.payload[18],
+                    ]),
+                    oa: read_u32([
+                        box_ref.payload[19],
+                        box_ref.payload[20],
+                        box_ref.payload[21],
+                        box_ref.payload[22],
+                    ]),
+                    rb: read_u32([
+                        box_ref.payload[23],
+                        box_ref.payload[24],
+                        box_ref.payload[25],
+                        box_ref.payload[26],
+                    ]),
+                    ob: read_u32([
+                        box_ref.payload[27],
+                        box_ref.payload[28],
+                        box_ref.payload[29],
+                        box_ref.payload[30],
+                    ]),
+                    il: read_u32([
+                        box_ref.payload[31],
+                        box_ref.payload[32],
+                        box_ref.payload[33],
+                        box_ref.payload[34],
+                    ]),
+                }));
+            } else if color_space == super::ENUMERATED_CIEJAB && box_ref.payload.len() == 31 {
+                enumerated_parameters = Some(EnumeratedColorParameters::CieJab(CieJabParameters {
+                    rj: read_u32([
+                        box_ref.payload[7],
+                        box_ref.payload[8],
+                        box_ref.payload[9],
+                        box_ref.payload[10],
+                    ]),
+                    oj: read_u32([
+                        box_ref.payload[11],
+                        box_ref.payload[12],
+                        box_ref.payload[13],
+                        box_ref.payload[14],
+                    ]),
+                    ra: read_u32([
+                        box_ref.payload[15],
+                        box_ref.payload[16],
+                        box_ref.payload[17],
+                        box_ref.payload[18],
+                    ]),
+                    oa: read_u32([
+                        box_ref.payload[19],
+                        box_ref.payload[20],
+                        box_ref.payload[21],
+                        box_ref.payload[22],
+                    ]),
+                    rb: read_u32([
+                        box_ref.payload[23],
+                        box_ref.payload[24],
+                        box_ref.payload[25],
+                        box_ref.payload[26],
+                    ]),
+                    ob: read_u32([
+                        box_ref.payload[27],
+                        box_ref.payload[28],
+                        box_ref.payload[29],
+                        box_ref.payload[30],
+                    ]),
+                }));
+            } else {
+                return Err(DecodeError::malformed(
+                    add_offset(base_offset, box_ref.header.offset())?,
+                    MalformedKind::InvalidBoxLength,
+                ));
+            }
         }
+        ColorMethod::Enumerated { color_space }
     } else if method_value == 2 {
         if profile_bytes == 0 {
             return Err(DecodeError::malformed(
@@ -226,6 +337,7 @@ pub(super) fn parse_color_specification(
         precedence: box_ref.payload[1],
         approximation: box_ref.payload[2],
         icc_profile,
+        enumerated_parameters,
     })
 }
 

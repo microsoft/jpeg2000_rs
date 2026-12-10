@@ -15983,7 +15983,7 @@ def validate_normative_coverage(
                 ),
                 "part2_unspecified_jph_color": (
                     "definitions[i].1.0 == crate::ChannelType::Color", "crate::MalformedKind::InvalidProfile",
-                    "Ok((crate::jp2::ColorMethod::Unspecified, 0, 0, None))",
+                    "Ok((crate::jp2::ColorMethod::Unspecified, 0, 0, None, None))",
                 ),
             }.items():
                 actual = _coverage_spec_function_body(model, name)

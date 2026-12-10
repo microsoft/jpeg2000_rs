@@ -167,7 +167,7 @@ impl ResourceLimits {
         maximum_code_blocks: 16_777_216,
         maximum_code_block_passes: crate::tier1::MAX_TIER1_PASSES,
         maximum_code_block_bytes: 67_580,
-        maximum_layers: 256,
+        maximum_layers: 4_096,
         maximum_frames: 4_096,
         maximum_packets: 67_108_864,
         maximum_packet_header_bytes: 268_435_456,
@@ -428,6 +428,17 @@ impl ResourceLimits {
         )?;
         let mut updated = self;
         updated.maximum_decoded_bytes = value;
+        Ok(updated)
+    }
+
+    pub fn with_maximum_layers(self, value: u16) -> Result<Self, DecodeError> {
+        Self::ensure_tightened(
+            Resource::Layers,
+            u64::from(Self::HARDENED.maximum_layers),
+            u64::from(value),
+        )?;
+        let mut updated = self;
+        updated.maximum_layers = value;
         Ok(updated)
     }
 
