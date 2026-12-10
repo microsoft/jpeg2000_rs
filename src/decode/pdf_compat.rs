@@ -1360,14 +1360,14 @@ pub fn decode_pdf_compatible(
     let error = match first {
         Err(
             error @ DecodeError::MalformedInput {
-                kind: MalformedKind::InvalidBoxLength,
+                kind: MalformedKind::InvalidBoxLength | MalformedKind::MissingRequiredStructure,
                 ..
             },
         )
         | Err(
             error @ DecodeError::MalformedInput {
                 offset: 0,
-                kind: MalformedKind::InvalidTransform,
+                kind: MalformedKind::ContainerCodestreamMismatch | MalformedKind::InvalidTransform,
             },
         ) => error,
         other => {
@@ -1433,14 +1433,14 @@ pub fn decode_pdf_reconstructed(
     let error = match first {
         Err(
             error @ DecodeError::MalformedInput {
-                kind: MalformedKind::InvalidBoxLength,
+                kind: MalformedKind::InvalidBoxLength | MalformedKind::MissingRequiredStructure,
                 ..
             },
         )
         | Err(
             error @ DecodeError::MalformedInput {
                 offset: 0,
-                kind: MalformedKind::InvalidTransform,
+                kind: MalformedKind::ContainerCodestreamMismatch | MalformedKind::InvalidTransform,
             },
         ) => error,
         other => {
@@ -1505,14 +1505,14 @@ pub fn inspect_pdf_compatible(
     let error = match first {
         Err(
             error @ DecodeError::MalformedInput {
-                kind: MalformedKind::InvalidBoxLength,
+                kind: MalformedKind::InvalidBoxLength | MalformedKind::MissingRequiredStructure,
                 ..
             },
         )
         | Err(
             error @ DecodeError::MalformedInput {
                 offset: 0,
-                kind: MalformedKind::InvalidTransform,
+                kind: MalformedKind::ContainerCodestreamMismatch | MalformedKind::InvalidTransform,
             },
         ) => error,
         other => {

@@ -2285,6 +2285,113 @@ fn pdf_framing_repairs_recover_oversized_jp2c_and_mono_mct() {
     );
     assert!(crate::decode_pdf_compatible_compact(&oversized_jp2, &options, &selection).is_ok());
 
+    // 1b. Oversized trailing unknown box immediately after complete jp2c box.
+    let mut trailing_box_jp2 = jp2_for_codestream(&raw, 1, 1);
+    trailing_box_jp2.extend_from_slice(&[0x0d, 0x0a, 0x65, 0x6e, b'd', b's', b't', b'r', 0, 0]);
+    assert!(decode_jp2(&trailing_box_jp2, &options).is_err());
+    assert_eq!(
+        crate::decode_pdf_compatible(&trailing_box_jp2, &options, &selection)
+            .unwrap()
+            .image,
+        expected
+    );
+    assert!(crate::decode_pdf_compatible_compact(&trailing_box_jp2, &options, &selection).is_ok());
+
+    // 1c. Root-level cmap box immediately after jp2h + short pclr palette padding.
+    let mut pclr = Vec::new();
+    let pclr_len = 8u32 + 3 + 3 + 2 * 3;
+    pclr.extend_from_slice(&pclr_len.to_be_bytes());
+    pclr.extend_from_slice(b"pclr");
+    pclr.extend_from_slice(&2u16.to_be_bytes()); // NE = 2 (< 256)
+    pclr.push(3); // NPC = 3
+    pclr.extend_from_slice(&[7, 7, 7]); // 8-bit unsigned columns
+    pclr.extend_from_slice(&[10, 20, 30, 40, 50, 60]); // 2 entries
+    let mut cmap = Vec::new();
+    cmap.extend_from_slice(&20u32.to_be_bytes());
+    cmap.extend_from_slice(b"cmap");
+    for col in 0u8..3 {
+        cmap.extend_from_slice(&0u16.to_be_bytes());
+        cmap.push(1);
+        cmap.push(col);
+    }
+    let base_jp2 = jp2_for_codestream(&raw, 1, 1);
+    let jp2h_pos = base_jp2.windows(4).position(|w| w == b"jp2h").unwrap() - 4;
+    let jp2h_len =
+        u32::from_be_bytes(base_jp2[jp2h_pos..jp2h_pos + 4].try_into().unwrap()) as usize;
+    let jp2h_end = jp2h_pos + jp2h_len;
+    // Construct JP2 with cmap outside jp2h (immediately after jp2h) and pclr inside jp2h.
+    let mut outside_cmap = Vec::new();
+    outside_cmap.extend_from_slice(&base_jp2[..jp2h_end]);
+    outside_cmap.extend_from_slice(&pclr);
+    let new_jp2h = (jp2h_len + pclr.len()) as u32;
+    outside_cmap[jp2h_pos..jp2h_pos + 4].copy_from_slice(&new_jp2h.to_be_bytes());
+    outside_cmap.extend_from_slice(&cmap);
+    outside_cmap.extend_from_slice(&base_jp2[jp2h_end..]);
+    assert!(decode_jp2(&outside_cmap, &options).is_err());
+    // Short pclr palette with NE = 2 (< 256): test end-to-end with an 8-bit codestream whose
+    // decoded sample is 128 (exceeding NE = 2).
+    let raw_128: &[u8] = &[
+        0xff, 0x4f, 0xff, 0x51, 0x00, 0x29, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+        0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+        0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x07, 0x01, 0x01,
+        0xff, 0x52, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x04, 0x04, 0x00, 0x01, 0xff,
+        0x5c, 0x00, 0x04, 0x40, 0x40, 0xff, 0x90, 0x00, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f,
+        0x00, 0x01, 0xff, 0x93, 0x00, 0xff, 0xd9,
+    ];
+    let base_128 = jp2_for_codestream(raw_128, 1, 1);
+    let j2h_128_pos = base_128.windows(4).position(|w| w == b"jp2h").unwrap() - 4;
+    let j2h_128_len =
+        u32::from_be_bytes(base_128[j2h_128_pos..j2h_128_pos + 4].try_into().unwrap()) as usize;
+    let j2h_128_end = j2h_128_pos + j2h_128_len;
+    let mut short_pclr = Vec::new();
+    short_pclr.extend_from_slice(&base_128[..j2h_128_end]);
+    short_pclr.extend_from_slice(&pclr);
+    short_pclr.extend_from_slice(&cmap);
+    short_pclr[j2h_128_pos..j2h_128_pos + 4]
+        .copy_from_slice(&((j2h_128_len + pclr.len() + cmap.len()) as u32).to_be_bytes());
+    short_pclr.extend_from_slice(&base_128[j2h_128_end..]);
+    assert!(decode_jp2(&short_pclr, &options).is_err());
+    let padded = crate::decode_pdf_compatible(&short_pclr, &options, &selection).unwrap();
+    assert_eq!(padded.image.components().len(), 3);
+    assert_eq!(
+        padded.image.component(0).unwrap().samples(),
+        &TypedSamples::Unsigned(vec![40])
+    );
+    assert_eq!(
+        padded.image.component(1).unwrap().samples(),
+        &TypedSamples::Unsigned(vec![50])
+    );
+    assert_eq!(
+        padded.image.component(2).unwrap().samples(),
+        &TypedSamples::Unsigned(vec![60])
+    );
+
+    let mut full_pclr = Vec::new();
+    let full_pclr_len = 8u32 + 3 + 3 + 256 * 3;
+    full_pclr.extend_from_slice(&full_pclr_len.to_be_bytes());
+    full_pclr.extend_from_slice(b"pclr");
+    full_pclr.extend_from_slice(&256u16.to_be_bytes());
+    full_pclr.push(3);
+    full_pclr.extend_from_slice(&[7, 7, 7]);
+    for _ in 0..256 {
+        full_pclr.extend_from_slice(&[11, 22, 33]);
+    }
+    let mut cmap_outside_full = Vec::new();
+    cmap_outside_full.extend_from_slice(&base_jp2[..jp2h_end]);
+    cmap_outside_full.extend_from_slice(&full_pclr);
+    cmap_outside_full[jp2h_pos..jp2h_pos + 4]
+        .copy_from_slice(&((jp2h_len + full_pclr.len()) as u32).to_be_bytes());
+    cmap_outside_full.extend_from_slice(&cmap);
+    cmap_outside_full.extend_from_slice(&base_jp2[jp2h_end..]);
+    assert!(decode_jp2(&cmap_outside_full, &options).is_err());
+    let fixed_cmap =
+        crate::decode_pdf_compatible(&cmap_outside_full, &options, &selection).unwrap();
+    assert_eq!(fixed_cmap.image.components().len(), 3);
+    assert_eq!(
+        fixed_cmap.image.component(0).unwrap().samples(),
+        &TypedSamples::Unsigned(vec![11])
+    );
+
     // 2. Oversized Psot with missing EOC must remain rejected per sized-EOC contract.
     let sot = raw.windows(2).position(|p| p == [0xff, 0x90]).unwrap();
     assert!(raw.ends_with(&[0xff, 0xd9]));
