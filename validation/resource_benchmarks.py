@@ -43,7 +43,7 @@ R1_REJECTIONS = {
     "declared-height": ("Height", 1_000_000, 1_000_001),
     "declared-components": ("Components", 64, 65),
     "declared-tiles": ("Tiles", 16_384, 16_641),
-    "declared-layers": ("Layers", 256, 257),
+    "declared-layers": ("Layers", 4_096, 4_097),
     "declared-jpx-codestreams": ("Codestreams", 64, 65),
     "declared-jpip-offset": ("InputBytes", 2_147_483_648, 2_147_483_649),
 }
@@ -549,7 +549,7 @@ def _rejection_inputs() -> dict[str, tuple[bytes, str, str]]:
         siz = struct.pack(">HIIIIIIIIH", 0, width, height, 0, 0, tile, tile, 0, 0, components)
         return b"\xff\x4f" + framework.segment(0xff51, siz + bytes((7, 1, 1)) * components) + framework.raw_codestream()[45:]
     layered = bytearray(framework.raw_codestream())
-    struct.pack_into(">H", layered, layered.index(b"\xff\x52") + 6, 257)
+    struct.pack_into(">H", layered, layered.index(b"\xff\x52") + 6, 4_097)
     jpx = framework.jpx_file(framework.raw_codestream())
     jpx += framework.box(b"jp2c", framework.raw_codestream()) * 64
     return {

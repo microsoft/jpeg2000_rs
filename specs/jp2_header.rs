@@ -41,7 +41,7 @@ pub open spec fn part2_unspecified_jph_color(definitions: Seq<Part2ChannelRecord
     if exists |i: int| 0 <= i < definitions.len() && definitions[i].1.0 == crate::ChannelType::Color {
         Err(crate::DecodeError::MalformedInput { offset: base, kind: crate::MalformedKind::InvalidProfile })
     } else {
-        Ok((crate::jp2::ColorMethod::Unspecified, 0, 0, None))
+        Ok((crate::jp2::ColorMethod::Unspecified, 0, 0, None, None))
     }
 }
 

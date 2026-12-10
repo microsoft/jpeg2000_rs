@@ -2446,6 +2446,191 @@ fn pdf_framing_repairs_recover_oversized_jp2c_and_mono_mct() {
 }
 
 #[test]
+fn pdf_framing_repair_normalizes_uninitialized_root_cmap_trailing_entries() {
+    let options = DecodeOptions::default();
+    let selection = DecodeSelection::full_image();
+    let raw = dimension_recovery_codestream();
+    let base_jp2 = jp2_for_codestream(&raw, 1, 1);
+    let jp2h_pos = base_jp2.windows(4).position(|w| w == b"jp2h").unwrap() - 4;
+    let jp2h_len =
+        u32::from_be_bytes(base_jp2[jp2h_pos..jp2h_pos + 4].try_into().unwrap()) as usize;
+    let jp2h_end = jp2h_pos + jp2h_len;
+
+    // 5-column palette with root-level cmap whose trailing entries 1..4 are uninitialized garbage.
+    let mut pclr = Vec::new();
+    let pclr_len = 8u32 + 3 + 5 + 256 * 5;
+    pclr.extend_from_slice(&pclr_len.to_be_bytes());
+    pclr.extend_from_slice(b"pclr");
+    pclr.extend_from_slice(&256u16.to_be_bytes());
+    pclr.push(5);
+    pclr.extend_from_slice(&[7, 7, 7, 7, 7]);
+    for _ in 0..256 {
+        pclr.extend_from_slice(&[10, 20, 30, 40, 50]);
+    }
+    let garbage_cmap = box32(
+        *b"cmap",
+        &[
+            0x00, 0x00, 0x01, 0x00, // entry 0: valid (0, 1, 0)
+            0x00, 0x00, 0x00, 0x6d, // entry 1: invalid mtyp=0, pcol=0x6d
+            0xcc, 0xc0, 0xea, 0xdb, // entry 2: uninitialized
+            0x00, 0x01, 0x11, 0x13, // entry 3: uninitialized
+            0x00, 0x01, 0x00, 0x00, // entry 4: invalid cmp=1
+        ],
+    );
+    let mut uninit_cmap_jp2 = Vec::new();
+    uninit_cmap_jp2.extend_from_slice(&base_jp2[..jp2h_end]);
+    uninit_cmap_jp2.extend_from_slice(&pclr);
+    uninit_cmap_jp2[jp2h_pos..jp2h_pos + 4]
+        .copy_from_slice(&((jp2h_len + pclr.len()) as u32).to_be_bytes());
+    uninit_cmap_jp2.extend_from_slice(&garbage_cmap);
+    uninit_cmap_jp2.extend_from_slice(&base_jp2[jp2h_end..]);
+
+    assert!(decode_jp2(&uninit_cmap_jp2, &options).is_err());
+    assert!(crate::inspect_pdf_compatible(&uninit_cmap_jp2, &options).is_ok());
+    let decoded = crate::decode_pdf_compatible(&uninit_cmap_jp2, &options, &selection).unwrap();
+    assert_eq!(decoded.image.components().len(), 5);
+    for (col, expected_val) in [10_u64, 20, 30, 40, 50].into_iter().enumerate() {
+        assert_eq!(
+            decoded.image.component(col as u16).unwrap().samples(),
+            &TypedSamples::Unsigned(vec![expected_val])
+        );
+    }
+    assert!(crate::decode_pdf_compatible_compact(&uninit_cmap_jp2, &options, &selection).is_ok());
+
+    // Valid non-identity root-level cmap (reversed trailing columns) is preserved without overwriting.
+    let valid_custom_cmap = box32(
+        *b"cmap",
+        &[
+            0, 0, 1, 0, // col 0
+            0, 0, 1, 4, // col 4
+            0, 0, 1, 3, // col 3
+            0, 0, 1, 2, // col 2
+            0, 0, 1, 1, // col 1
+        ],
+    );
+    let mut custom_jp2 = Vec::new();
+    custom_jp2.extend_from_slice(&base_jp2[..jp2h_end]);
+    custom_jp2.extend_from_slice(&pclr);
+    custom_jp2[jp2h_pos..jp2h_pos + 4]
+        .copy_from_slice(&((jp2h_len + pclr.len()) as u32).to_be_bytes());
+    custom_jp2.extend_from_slice(&valid_custom_cmap);
+    custom_jp2.extend_from_slice(&base_jp2[jp2h_end..]);
+    let custom_decoded = crate::decode_pdf_compatible(&custom_jp2, &options, &selection).unwrap();
+    for (col, expected_val) in [10_u64, 50, 40, 30, 20].into_iter().enumerate() {
+        assert_eq!(
+            custom_decoded
+                .image
+                .component(col as u16)
+                .unwrap()
+                .samples(),
+            &TypedSamples::Unsigned(vec![expected_val])
+        );
+    }
+}
+
+#[test]
+fn pdf_compat_accepts_jp2_without_colr_box_for_devicen_images() {
+    let options = DecodeOptions::default();
+    let selection = DecodeSelection::full_image();
+    let raw = dimension_recovery_codestream();
+    let expected = decode_codestream(&raw, &options).unwrap();
+    let centered = decode_codestream_reconstructed_selected(&raw, &options, &selection).unwrap();
+
+    for unk_c in [0_u8, 1] {
+        let ihdr = box32(*b"ihdr", &[0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 7, 7, unk_c, 0]);
+        let mut jp2 = box32(*b"jP  ", &[0x0d, 0x0a, 0x87, 0x0a]);
+        jp2.extend(box32(*b"ftyp", b"jp2 \0\0\0\0jp2 jpxbjpx "));
+        jp2.extend(box32(*b"rreq", &[1, 0, 0, 0, 0, 0, 0]));
+        jp2.extend(box32(*b"jp2h", &ihdr));
+        jp2.extend(box32(*b"jp2c", &raw));
+
+        // Strict JP2 parsing still requires colr.
+        assert!(matches!(
+            jp2::parse(&jp2, options.limits()),
+            Err(DecodeError::MalformedInput {
+                kind: MalformedKind::MissingRequiredStructure,
+                ..
+            })
+        ));
+        assert!(decode_jp2(&jp2, &options).is_err());
+
+        // All PDF-compatible entrypoints accept jp2h without colr.
+        assert_eq!(
+            crate::inspect_pdf_compatible(&jp2, &options)
+                .unwrap()
+                .image_size
+                .width,
+            1
+        );
+        assert_eq!(
+            crate::decode_pdf_compatible(&jp2, &options, &selection)
+                .unwrap()
+                .image,
+            expected
+        );
+        assert_eq!(
+            crate::decode_pdf_reconstructed(&jp2, &options, &selection)
+                .unwrap()
+                .image,
+            centered
+        );
+        assert!(crate::decode_pdf_compatible_compact(&jp2, &options, &selection).is_ok());
+    }
+
+    // Missing bpcc when ihdr declares variable bit depth (0xff) must remain rejected.
+    let ihdr_var = box32(*b"ihdr", &[0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0xff, 7, 0, 0]);
+    let mut missing_bpcc = box32(*b"jP  ", &[0x0d, 0x0a, 0x87, 0x0a]);
+    missing_bpcc.extend(box32(*b"ftyp", b"jp2 \0\0\0\0jp2 "));
+    missing_bpcc.extend(box32(*b"jp2h", &ihdr_var));
+    missing_bpcc.extend(box32(*b"jp2c", &raw));
+    assert!(matches!(
+        crate::inspect_pdf_compatible(&missing_bpcc, &options),
+        Err(DecodeError::MalformedInput {
+            kind: MalformedKind::MissingRequiredStructure,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn maximum_layers_hardened_default_and_with_maximum_layers_setter() {
+    assert_eq!(ResourceLimits::HARDENED.maximum_layers(), 4_096);
+    let tightened = ResourceLimits::HARDENED.with_maximum_layers(256).unwrap();
+    assert_eq!(tightened.maximum_layers(), 256);
+    assert_eq!(
+        ResourceLimits::HARDENED
+            .with_maximum_layers(4_096)
+            .unwrap()
+            .maximum_layers(),
+        4_096
+    );
+    assert_eq!(
+        ResourceLimits::HARDENED.with_maximum_layers(4_097),
+        Err(DecodeError::LimitExceeded {
+            resource: Resource::Layers,
+            limit: 4_096,
+            actual: 4_097,
+        })
+    );
+
+    // Codestream declaring 1,000 quality layers succeeds under default HARDENED limits
+    // and fails closed when tightened below 1,000 via with_maximum_layers().
+    let mut raw = dimension_recovery_codestream();
+    let cod = raw.windows(2).position(|p| p == [0xff, 0x52]).unwrap();
+    raw[cod + 6..cod + 8].copy_from_slice(&1_000_u16.to_be_bytes());
+    let inspected = crate::inspect_pdf_compatible(&raw, &DecodeOptions::default()).unwrap();
+    assert_eq!(inspected.coding_style.layers, 1_000);
+    assert_eq!(
+        crate::inspect_pdf_compatible(&raw, &DecodeOptions::new(tightened)),
+        Err(DecodeError::LimitExceeded {
+            resource: Resource::Layers,
+            limit: 256,
+            actual: 1_000,
+        })
+    );
+}
+
+#[test]
 fn actual_raw_typed_result_derives_full_and_reduced_signed_unsigned_planes_from_bytes() {
     let options = DecodeOptions::default();
     let qcd = [0x40, 0x40, 0x48, 0x48, 0x50, 0x48, 0x48, 0x50];

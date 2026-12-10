@@ -3,7 +3,10 @@
 //! Strictly gated on the original failure error and existing resource limits:
 //! - Oversized `jp2c` box length whose payload is a complete codestream ending in EOC.
 //! - Oversized trailing non-`jp2c` box immediately after a complete codestream ending in EOC.
-//! - Root-level `cmap` box immediately following `jp2h` when `jp2h` lacks `cmap`.
+//! - Root-level `cmap` box immediately following `jp2h` when `jp2h` lacks `cmap` (including
+//!   normalizing uninitialized trailing entries for 1-component palettized images).
+//! - JP2 `jp2h` missing a `colr` box in PDF DeviceN images (populated with an unspecified
+//!   placeholder `colr` box during PDF-compatible decoding, leaving strict `jp2::parse` unchanged).
 //! - JP2 `pclr` palette with fewer entries than the component bit-depth range (padded by repeating
 //!   the last entry, matching OpenJPEG2/Hayro clamping).
 //! - 1-component codestream whose main-header `COD` sets `mct = 1`.
@@ -361,6 +364,276 @@ fn recover_invalid_box_length(
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires payload_pos + 4 * (npc as usize) <= input.len() && npc >= 2,
+    ensures result == crate::specs::part2_framing_cmap_has_invalid_trailing(input@, payload_pos as nat, npc, 1),
+))]
+fn has_invalid_root_cmap_trailing_entry(input: &[u8], payload_pos: usize, npc: u8) -> bool {
+    let mut idx = 1_usize;
+    let count = usize::from(npc);
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            1 <= idx <= count,
+            count == npc as usize,
+            payload_pos + 4 * count <= input.len(),
+            crate::specs::part2_framing_cmap_has_invalid_trailing(input@, payload_pos as nat, npc, 1)
+                == crate::specs::part2_framing_cmap_has_invalid_trailing(input@, payload_pos as nat, npc, idx as nat),
+        decreases count - idx,
+    ))]
+    while idx < count {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal_with_fuel(crate::specs::part2_framing_cmap_has_invalid_trailing, 1); }
+        let entry_pos = payload_pos + 4 * idx;
+        let valid = input[entry_pos] == 0
+            && input[entry_pos + 1] == 0
+            && ((input[entry_pos + 2] == 0 && input[entry_pos + 3] == 0)
+                || (input[entry_pos + 2] == 1 && input[entry_pos + 3] < npc));
+        if !valid {
+            return true;
+        }
+        idx += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal_with_fuel(crate::specs::part2_framing_cmap_has_invalid_trailing, 1); }
+    false
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires jp2h_pos + 8 <= jp2h_end && jp2h_end <= input.len() && cmap_len >= 12 && cmap_len <= input.len() - jp2h_end,
+    ensures result == crate::specs::part2_framing_root_cmap_normalize_npc(input@, jp2h_pos, jp2h_end, cmap_len),
+        match result {
+            Some(npc) => npc >= 2 && cmap_len == 8 + 4 * (npc as usize),
+            None => true,
+        },
+))]
+fn root_cmap_normalize_npc(
+    input: &[u8],
+    jp2h_pos: usize,
+    jp2h_end: usize,
+    cmap_len: usize,
+) -> Option<u8> {
+    let (ihdr_pos, ihdr_end) = find_jp2_box(input, jp2h_pos + 8, jp2h_end, b'i', b'h', b'd', b'r')?;
+    if ihdr_end - ihdr_pos != 22 || read_u16([input[ihdr_pos + 16], input[ihdr_pos + 17]]) != 1 {
+        return None;
+    }
+    let (pclr_pos, pclr_end) = find_jp2_box(input, jp2h_pos + 8, jp2h_end, b'p', b'c', b'l', b'r')?;
+    if pclr_end - pclr_pos < 11 {
+        return None;
+    }
+    let npc = input[pclr_pos + 10];
+    if npc < 2
+        || cmap_len != 8 + 4 * usize::from(npc)
+        || input[jp2h_end + 8] != 0
+        || input[jp2h_end + 9] != 0
+        || input[jp2h_end + 10] != 1
+        || input[jp2h_end + 11] != 0
+    {
+        return None;
+    }
+    if has_invalid_root_cmap_trailing_entry(input, jp2h_end + 8, npc) {
+        Some(npc)
+    } else {
+        None
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires payload_pos + 4 * (npc as usize) <= buf.len() && npc >= 2,
+    ensures final(buf)@ == crate::specs::part2_framing_write_identity_cmap(old(buf)@, payload_pos as int, npc, 1),
+))]
+fn write_identity_cmap(buf: &mut [u8], payload_pos: usize, npc: u8) {
+    let mut idx = 1_usize;
+    let count = usize::from(npc);
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            1 <= idx <= count,
+            count == npc as usize,
+            payload_pos + 4 * count <= buf.len(),
+            crate::specs::part2_framing_write_identity_cmap(buf@, payload_pos as int, npc, idx as nat)
+                == crate::specs::part2_framing_write_identity_cmap(old(buf)@, payload_pos as int, npc, 1),
+        decreases count - idx,
+    ))]
+    while idx < count {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal_with_fuel(crate::specs::part2_framing_write_identity_cmap, 1); }
+        let pos = payload_pos + 4 * idx;
+        buf[pos] = 0;
+        buf[pos + 1] = 0;
+        buf[pos + 2] = 1;
+        buf[pos + 3] = idx as u8;
+        idx += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal_with_fuel(crate::specs::part2_framing_write_identity_cmap, 1); }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires jp2h_pos + 8 <= jp2h_end && jp2h_end <= input.len() && input.len() - jp2h_end >= 12,
+    ensures crate::recovery::repair_outcome(result)
+            == crate::specs::part2_framing_repair_root_cmap(input@, limits, jp2h_pos, jp2h_lbox, jp2h_end, error)
+        || (crate::specs::part2_framing_repair_root_cmap(input@, limits, jp2h_pos, jp2h_lbox, jp2h_end, error).is_ok()
+            && crate::recovery::repair_outcome(result) == Err(DecodeError::AllocationFailed)),
+))]
+fn recover_root_cmap(
+    input: &[u8],
+    limits: &ResourceLimits,
+    jp2h_pos: usize,
+    jp2h_lbox: u32,
+    jp2h_end: usize,
+    error: DecodeError,
+) -> Result<Vec<u8>, DecodeError> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(crate::recovery::repair_outcome);
+        reveal(crate::specs::raw_repair_result);
+    }
+    let cmap_lbox = read_u32([
+        input[jp2h_end],
+        input[jp2h_end + 1],
+        input[jp2h_end + 2],
+        input[jp2h_end + 3],
+    ]);
+    if cmap_lbox < 12 {
+        return Err(error);
+    }
+    let Ok(cmap_len) = usize::try_from(cmap_lbox) else {
+        return Err(error);
+    };
+    if cmap_len > input.len() - jp2h_end {
+        return Err(error);
+    }
+    let Some(new_lbox) = jp2h_lbox.checked_add(cmap_lbox) else {
+        return Err(error);
+    };
+    admit_framing_repair(input.len(), limits)?;
+    let normalize_npc = root_cmap_normalize_npc(input, jp2h_pos, jp2h_end, cmap_len);
+    let mut repaired = crate::allocation::copy_values(input)?;
+    put_u32_be(&mut repaired, jp2h_pos, new_lbox);
+    if let Some(npc) = normalize_npc {
+        write_identity_cmap(&mut repaired, jp2h_end + 8, npc);
+    }
+    Ok(repaired)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires idx < 15,
+    ensures result == crate::specs::part2_framing_synthetic_colr_byte(idx as int),
+))]
+fn synthetic_colr_byte(idx: usize) -> u8 {
+    match idx {
+        3 => 15,
+        4 => b'c',
+        5 => b'o',
+        6 => b'l',
+        7 => b'r',
+        8 => 1,
+        _ => 0,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires
+        jp2h_end <= input.len(),
+        new_len == input.len() + 15,
+        jp2h_pos + 4 <= new_len,
+    ensures
+        crate::recovery::repair_outcome(result) == Ok(crate::specs::part2_framing_insert_colr_seq(
+            input@, new_len, jp2h_pos, new_jp2h_lbox, jp2h_end,
+        ))
+        || crate::recovery::repair_outcome(result) == Err(DecodeError::AllocationFailed),
+))]
+fn build_inserted_colr(
+    input: &[u8],
+    new_len: usize,
+    jp2h_pos: usize,
+    new_jp2h_lbox: u32,
+    jp2h_end: usize,
+) -> Result<Vec<u8>, DecodeError> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(crate::recovery::repair_outcome);
+    }
+    let mut repaired = crate::allocation::filled_values(0_u8, new_len)?;
+    let mut i = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= new_len,
+            repaired@.len() == new_len as int,
+            new_len == input.len() + 15,
+            jp2h_end <= input.len(),
+            forall|k: int| 0 <= k < i as int ==>
+                repaired@[k] == crate::specs::part2_framing_insert_colr_byte(input@, jp2h_end as int, k),
+        decreases new_len - i,
+    ))]
+    while i < new_len {
+        if i < jp2h_end {
+            repaired[i] = input[i];
+        } else if i < jp2h_end + 15 {
+            repaired[i] = synthetic_colr_byte(i - jp2h_end);
+        } else {
+            repaired[i] = input[i - 15];
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(repaired@ =~= Seq::new(new_len as nat, |k: int|
+            crate::specs::part2_framing_insert_colr_byte(input@, jp2h_end as int, k)));
+    }
+    put_u32_be(&mut repaired, jp2h_pos, new_jp2h_lbox);
+    Ok(repaired)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    requires jp2h_pos + 8 <= jp2h_end && jp2h_end <= input.len(),
+    ensures crate::recovery::repair_outcome(result)
+            == crate::specs::part2_framing_repair_missing_colr(input@, limits, jp2h_pos, jp2h_lbox, jp2h_end, error)
+        || (crate::specs::part2_framing_repair_missing_colr(input@, limits, jp2h_pos, jp2h_lbox, jp2h_end, error).is_ok()
+            && crate::recovery::repair_outcome(result) == Err(DecodeError::AllocationFailed)),
+))]
+fn recover_missing_colr(
+    input: &[u8],
+    limits: &ResourceLimits,
+    jp2h_pos: usize,
+    jp2h_lbox: u32,
+    jp2h_end: usize,
+    error: DecodeError,
+) -> Result<Vec<u8>, DecodeError> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(crate::recovery::repair_outcome);
+    }
+    let Some((ihdr_pos, ihdr_end)) =
+        find_jp2_box(input, jp2h_pos + 8, jp2h_end, b'i', b'h', b'd', b'r')
+    else {
+        return Err(error);
+    };
+    if ihdr_end - ihdr_pos != 22 {
+        return Err(error);
+    }
+    if find_jp2_box(input, jp2h_pos + 8, jp2h_end, b'c', b'o', b'l', b'r').is_some() {
+        return Err(error);
+    }
+    if input[ihdr_pos + 18] == 0xff
+        && find_jp2_box(input, jp2h_pos + 8, jp2h_end, b'b', b'p', b'c', b'c').is_none()
+    {
+        return Err(error);
+    }
+    if find_jp2_box(input, jp2h_pos + 8, jp2h_end, b'p', b'c', b'l', b'r').is_some()
+        && find_jp2_box(input, jp2h_pos + 8, jp2h_end, b'c', b'm', b'a', b'p').is_none()
+    {
+        return Err(error);
+    }
+    let Some(new_jp2h_lbox) = jp2h_lbox.checked_add(15) else {
+        return Err(error);
+    };
+    let Some(new_len) = input.len().checked_add(15) else {
+        return Err(error);
+    };
+    admit_framing_repair(new_len, limits)?;
+    build_inserted_colr(input, new_len, jp2h_pos, new_jp2h_lbox, jp2h_end)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures crate::recovery::repair_outcome(result)
             == crate::specs::part2_framing_repair_cmap(input@, limits, offset, error)
         || (crate::specs::part2_framing_repair_cmap(input@, limits, offset, error).is_ok()
@@ -409,38 +682,19 @@ fn recover_missing_structure(
     let Some(jp2h_end) = jp2h_pos.checked_add(jp2h_len) else {
         return Err(error);
     };
-    if jp2h_end > input.len() || input.len() - jp2h_end < 12 {
+    if jp2h_end > input.len() {
         return Err(error);
     }
-    if input[jp2h_end + 4] != b'c'
-        || input[jp2h_end + 5] != b'm'
-        || input[jp2h_end + 6] != b'a'
-        || input[jp2h_end + 7] != b'p'
+    if input.len() - jp2h_end >= 12
+        && input[jp2h_end + 4] == b'c'
+        && input[jp2h_end + 5] == b'm'
+        && input[jp2h_end + 6] == b'a'
+        && input[jp2h_end + 7] == b'p'
     {
-        return Err(error);
+        recover_root_cmap(input, limits, jp2h_pos, jp2h_lbox, jp2h_end, error)
+    } else {
+        recover_missing_colr(input, limits, jp2h_pos, jp2h_lbox, jp2h_end, error)
     }
-    let cmap_lbox = read_u32([
-        input[jp2h_end],
-        input[jp2h_end + 1],
-        input[jp2h_end + 2],
-        input[jp2h_end + 3],
-    ]);
-    if cmap_lbox < 12 {
-        return Err(error);
-    }
-    let Ok(cmap_len) = usize::try_from(cmap_lbox) else {
-        return Err(error);
-    };
-    if cmap_len > input.len() - jp2h_end {
-        return Err(error);
-    }
-    let Some(new_lbox) = jp2h_lbox.checked_add(cmap_lbox) else {
-        return Err(error);
-    };
-    admit_framing_repair(input.len(), limits)?;
-    let mut repaired = crate::allocation::copy_values(input)?;
-    put_u32_be(&mut repaired, jp2h_pos, new_lbox);
-    Ok(repaired)
 }
 
 #[allow(clippy::too_many_arguments)]

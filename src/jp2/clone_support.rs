@@ -15,6 +15,7 @@ pub(super) fn color_specification_clone(source: &ColorSpecification) -> ColorSpe
         precedence: Clone::clone(&source.precedence),
         approximation: Clone::clone(&source.approximation),
         icc_profile: Clone::clone(&source.icc_profile),
+        enumerated_parameters: Clone::clone(&source.enumerated_parameters),
     }
 }
 
@@ -162,6 +163,7 @@ pub(super) fn try_jp2_header_clone(source: &Jp2Header) -> Result<Jp2Header, Deco
             precedence: Clone::clone(&source.color.precedence),
             approximation: Clone::clone(&source.color.approximation),
             icc_profile,
+            enumerated_parameters: Clone::clone(&source.color.enumerated_parameters),
         },
         nested_box_count: Clone::clone(&source.nested_box_count),
         palette_entries: Clone::clone(&source.palette_entries),
