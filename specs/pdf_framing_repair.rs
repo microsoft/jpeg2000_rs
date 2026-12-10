@@ -200,6 +200,33 @@ pub(crate) open spec fn part2_framing_repair_result(
             && result == Err(crate::DecodeError::AllocationFailed))
 }
 
+pub(crate) open spec fn part2_framing_repair_run(
+    input: Seq<u8>, limits: &crate::ResourceLimits, error: crate::DecodeError,
+    events: Seq<Part2JpipSnapshotEvent>,
+) -> Part2ColdRun<Seq<u8>> {
+    match part2_framing_repair_value(input, limits, error) {
+        Err(failure) => Some((Err(failure), events)),
+        Ok(repaired) => if events.len() == 0 {
+            None
+        } else {
+            match events[0] {
+                Part2JpipSnapshotEvent::PdfEocCopy {
+                    input: ev_in,
+                    elements,
+                    succeeded,
+                } if ev_in == input && elements == repaired.len() as usize => {
+                    if !succeeded {
+                        Some((Err(crate::DecodeError::AllocationFailed), events.drop_first()))
+                    } else {
+                        Some((Ok(repaired), events.drop_first()))
+                    }
+                }
+                _ => None,
+            }
+        },
+    }
+}
+
 pub(crate) open spec fn part2_pdf_framing_run<T>(
     input: Seq<u8>, limits: &crate::ResourceLimits,
     base: spec_fn(Seq<u8>, Seq<Part2JpipSnapshotEvent>) -> Part2ColdRun<T>,
