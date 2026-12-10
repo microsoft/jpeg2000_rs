@@ -133,6 +133,10 @@ Release preparation does not by itself approve an immutable tag or upload.
 Qualify the reviewed candidate and actual integrated source/archive, then
 execute the tag and publication workflow described above.
 
+Maintenance source also includes cooperative deadline polling in compact,
+Mallat, fast-DWT, and fast-legacy decode paths. These checkpoints require the
+default-off `cooperative-deadlines` feature; default decoding is unchanged.
+
 ## Published bounded maintenance 0.1.1
 
 - Release branch: `release/0.1`; tag: `v0.1.1`.

@@ -3533,6 +3533,10 @@ pub(super) fn try_decode_tile_i32_into<'data>(
         reveal(codestream::tile_part_owned_view);
         codestream::selection_geometry_known_fields(size);
     }
+    #[cfg(all(feature = "cooperative-deadlines", not(verus_keep_ghost)))]
+    if crate::deadline::checkpoint().is_err() {
+        return None;
+    }
     let first = metadata.first;
     if first.multiple_component_transform.is_some() {
         return None;
