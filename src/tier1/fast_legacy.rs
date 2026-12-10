@@ -1187,7 +1187,10 @@ impl<'a> FastMq<'a> {
                     }
                 }
             }
-        } else if shift <= self.ct + 8 && self.padded[self.pos] != 0xff {
+        } else if shift <= self.ct + 8
+            && self.pos + 1 < self.padded.len()
+            && self.padded[self.pos] != 0xff
+        {
             let b_next = self.padded[self.pos + 1];
             #[cfg(verus_keep_ghost)]
             proof! {
@@ -1249,11 +1252,9 @@ impl<'a> FastMq<'a> {
             }
             if self.ov_mask == 0u32 {
                 assert(pre_ov == 0u32);
-                assert forall|i: int| 0 <= i < 19 implies {
-                    let s_i = #[trigger] self.ctx@[i];
-                    let c_i = self.ghost_mq@.contexts[i];
-                    c_i.0 < 47u8 && s_i == (((c_i.0 as u8) << 1u8) | if c_i.1 { 1u8 } else { 0u8 })
-                } by {
+                assert(self.ctx@.len() == 32 && self.ctx@[18] == 92u8 && self.ghost_mq@.contexts.len() == 19);
+                assert forall|i: int| 0 <= i < 19 implies
+                    crate::specs::fast_mq_ctx_item_ok(#[trigger] self.ctx@[i], self.ghost_mq@.contexts[i]) by {
                     if i == cx as int {
                         assert(self.ctx@[i] == next_st);
                     } else {
@@ -1461,7 +1462,10 @@ impl<'a> FastMq<'a> {
                     }
                 }
             }
-        } else if shift <= self.ct + 8 && self.padded[self.pos] != 0xff {
+        } else if shift <= self.ct + 8
+            && self.pos + 1 < self.padded.len()
+            && self.padded[self.pos] != 0xff
+        {
             let b_next = self.padded[self.pos + 1];
             #[cfg(verus_keep_ghost)]
             proof! {
@@ -1518,11 +1522,9 @@ impl<'a> FastMq<'a> {
             assert(updated_ctx[18] == 92u8);
             if self.ov_mask == 0u32 {
                 assert(pre_ov == 0u32);
-                assert forall|i: int| 0 <= i < 19 implies {
-                    let s_i = #[trigger] updated_ctx[i];
-                    let c_i = self.ghost_mq@.contexts[i];
-                    c_i.0 < 47u8 && s_i == (((c_i.0 as u8) << 1u8) | if c_i.1 { 1u8 } else { 0u8 })
-                } by {
+                assert(updated_ctx.len() == 32 && updated_ctx[18] == 92u8 && self.ghost_mq@.contexts.len() == 19);
+                assert forall|i: int| 0 <= i < 19 implies
+                    crate::specs::fast_mq_ctx_item_ok(#[trigger] updated_ctx[i], self.ghost_mq@.contexts[i]) by {
                     if i == 16int {
                         assert(updated_ctx[i] == next_st);
                     } else {
@@ -1691,7 +1693,10 @@ impl<'a> FastMq<'a> {
                     self.ghost_mq@ = done_s;
                 }
             }
-        } else if shift <= self.ct + 8 && self.padded[self.pos] != 0xff {
+        } else if shift <= self.ct + 8
+            && self.pos + 1 < self.padded.len()
+            && self.padded[self.pos] != 0xff
+        {
             let b_next = self.padded[self.pos + 1];
             #[cfg(verus_keep_ghost)]
             proof! {
@@ -1751,11 +1756,9 @@ impl<'a> FastMq<'a> {
             }
             if self.ov_mask == 0u32 {
                 assert(pre_ov == 0u32);
-                assert forall|i: int| 0 <= i < 19 implies {
-                    let s_i = #[trigger] self.ctx@[i];
-                    let c_i = self.ghost_mq@.contexts[i];
-                    c_i.0 < 47u8 && s_i == (((c_i.0 as u8) << 1u8) | if c_i.1 { 1u8 } else { 0u8 })
-                } by {
+                assert(self.ctx@.len() == 32 && self.ctx@[18] == 92u8 && self.ghost_mq@.contexts.len() == 19);
+                assert forall|i: int| 0 <= i < 19 implies
+                    crate::specs::fast_mq_ctx_item_ok(#[trigger] self.ctx@[i], self.ghost_mq@.contexts[i]) by {
                     if i == cx as int {
                         assert(self.ctx@[i] == next_st);
                     } else {
@@ -1774,6 +1777,7 @@ impl<'a> FastMq<'a> {
                 assert(self.pos == self.ghost_mq@.byte_index);
                 assert(self.a_hi == ((self.ghost_mq@.a as u32) << 16u32));
                 assert(self.c == self.ghost_mq@.c && self.ct == self.ghost_mq@.ct as u32);
+                assert(self.ctx@.len() == 32 && self.ctx@[18] == 92u8 && self.ghost_mq@.contexts.len() == 19);
                 assert(crate::specs::fast_mq_ctx_match(self.ctx@, self.ghost_mq@.contexts));
                 assert(self.ghost_mq@.marker_padding_count <= self.ghost_mq@.work_units + 1);
             }
@@ -2594,6 +2598,10 @@ fn decode_sign_and_mark(
     #[cfg(verus_keep_ghost)]
     proof! {
         crate::specs::fast_idx_bounds(w, h, x, y / 4);
+        assert(y * w + x < w * h) by (nonlinear_arith) requires x < w, y < h;
+    }
+    if idx < fw + 1 || idx + fw + 1 >= flags.len() || y * w + x >= mag.len() {
+        return;
     }
     let f = flags[idx];
     let w_f = flags[idx - 1];
@@ -2801,6 +2809,9 @@ fn decode_sign_and_mark_first_noncausal(
         assert(y * w + x < w * h) by (nonlinear_arith) requires x < w, y < h;
         let _cur = mq.ghost_plane@.coefficients[(y * w + x) as int];
         assert(!_cur.significant);
+    }
+    if idx < fw + 1 || idx + fw + 1 >= flags.len() || y * w + x >= mag.len() {
+        return;
     }
     let f = flags[idx];
     let w_f = flags[idx - 1];
@@ -4331,6 +4342,10 @@ fn pass_cleanup_first_noncausal(
             statistics: mq.ghost_stats@,
         };
     }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(0nat * (w as nat) == 0nat) by (nonlinear_arith);
+    }
     let mut s = 0_usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -4402,6 +4417,16 @@ fn pass_cleanup_first_noncausal(
             assert(y0 + 4 <= h);
             assert((y0 * w) as nat + (w * 4) as nat == ((y0 + 4) * w) as nat) by (nonlinear_arith);
             assert(((y0 + 4) * w) as nat <= (w * h) as nat) by (nonlinear_arith) requires y0 + 4 <= h;
+            crate::specs::fast_idx_bounds(w, h, 0, s);
+            crate::specs::fast_idx_bounds(w, h, (w - 1) as usize, s);
+            assert(row_base >= fw + 1 && row_base + fw + w < flags@.len() && (y0 + 4) * w <= mag@.len());
+        }
+        if row_base < fw + 1 || row_base + fw + w >= flags.len() || (y0 + 4) * w > mag.len() {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(false);
+            }
+            return;
         }
         let mut x = 0_usize;
         #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -5357,6 +5382,11 @@ fn pass_sigprop(
                 assert(y0 + 4 <= h);
                 assert((y0 * w) as nat + (w * 4) as nat == ((y0 + 4) * w) as nat) by (nonlinear_arith);
                 assert(((y0 + 4) * w) as nat <= (w * h) as nat) by (nonlinear_arith) requires y0 + 4 <= h;
+                crate::specs::fast_idx_bounds(w, h, 0, s);
+                crate::specs::fast_idx_bounds(w, h, (w - 1) as usize, s);
+            }
+            if row_base < fw + 1 || row_base + fw + w >= flags.len() || (y0 + 4) * w > mag.len() {
+                break;
             }
             let mut x = 0_usize;
             #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -6485,6 +6515,13 @@ fn pass_magref(
             let m1 = m0 + w;
             let m2 = m1 + w;
             let m3 = m2 + w;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                crate::specs::fast_idx_bounds(w, h, (w - 1) as usize, s);
+            }
+            if row_base + w > flags.len() || m3 + w > mag.len() {
+                break;
+            }
             #[cfg(verus_keep_ghost)]
             proof_decl! {
                 let ghost stripe_ov = mq.ov_mask;
@@ -8272,6 +8309,11 @@ fn pass_cleanup(
                 assert(y0 + 4 <= h);
                 assert((y0 * w) as nat + (w * 4) as nat == ((y0 + 4) * w) as nat) by (nonlinear_arith);
                 assert(((y0 + 4) * w) as nat <= (w * h) as nat) by (nonlinear_arith) requires y0 + 4 <= h;
+                crate::specs::fast_idx_bounds(w, h, 0, s);
+                crate::specs::fast_idx_bounds(w, h, (w - 1) as usize, s);
+            }
+            if row_base < fw + 1 || row_base + fw + w >= flags.len() || (y0 + 4) * w > mag.len() {
+                break;
             }
             let mut x = 0_usize;
             #[cfg_attr(verus_keep_ghost, verus_spec(
