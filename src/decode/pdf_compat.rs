@@ -1360,7 +1360,7 @@ pub fn decode_pdf_compatible(
     let error = match first {
         Err(
             error @ DecodeError::MalformedInput {
-                kind: MalformedKind::InvalidBoxLength | MalformedKind::InvalidTilePart,
+                kind: MalformedKind::InvalidBoxLength,
                 ..
             },
         )
@@ -1433,7 +1433,7 @@ pub fn decode_pdf_reconstructed(
     let error = match first {
         Err(
             error @ DecodeError::MalformedInput {
-                kind: MalformedKind::InvalidBoxLength | MalformedKind::InvalidTilePart,
+                kind: MalformedKind::InvalidBoxLength,
                 ..
             },
         )
@@ -1505,7 +1505,7 @@ pub fn inspect_pdf_compatible(
     let error = match first {
         Err(
             error @ DecodeError::MalformedInput {
-                kind: MalformedKind::InvalidBoxLength | MalformedKind::InvalidTilePart,
+                kind: MalformedKind::InvalidBoxLength,
                 ..
             },
         )
