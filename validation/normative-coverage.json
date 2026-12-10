@@ -4808,7 +4808,7 @@
         {"path": "src/decode/raw_typed_result_tests.rs", "symbol": "pdf_terminal_eol_recovery_is_reported_bounded_and_consistent"},
         {"path": "src/decode/raw_typed_result_tests.rs", "symbol": "pdf_common_composes_dimension_tile_and_trailer_policies_with_genuine_geometry"},
         {"path": "src/decode/raw_typed_result_tests.rs", "symbol": "pdf_common_keeps_headroom_output_metadata_profiles_and_reduced_grids"},
-        {"path": "src/decode/raw_typed_result_tests.rs", "symbol": "pdf_framing_repairs_recover_oversized_jp2c_psot_and_mono_mct"}
+        {"path": "src/decode/raw_typed_result_tests.rs", "symbol": "pdf_framing_repairs_recover_oversized_jp2c_and_mono_mct"}
       ]
     },
     {
