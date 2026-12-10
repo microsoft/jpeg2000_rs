@@ -1633,18 +1633,28 @@ fn decode_precinct_packet_payload_after_headers(
         passes: 0,
     };
     #[cfg(all(feature = "best-effort-packet-recovery", not(verus_keep_ghost)))]
-    let active_contributions = match truncated_count {
-        Some(limit) => {
-            tile_offset = data.len();
-            &contributions[..limit]
-        }
-        None => &contributions[..],
+    let executed = {
+        let active_contributions = match truncated_count {
+            Some(limit) => {
+                tile_offset = data.len();
+                &contributions[..limit]
+            }
+            None => &contributions[..],
+        };
+        execute_packet_body_contributions(
+            &mut precinct.decoders,
+            active_contributions,
+            data,
+            &mut execution,
+            (offset, 0),
+            decode_tier1,
+            limits,
+        )
     };
     #[cfg(any(not(feature = "best-effort-packet-recovery"), verus_keep_ghost))]
-    let active_contributions = &contributions[..];
     let executed = execute_packet_body_contributions(
         &mut precinct.decoders,
-        active_contributions,
+        &contributions,
         data,
         &mut execution,
         (offset, 0),
