@@ -1783,6 +1783,7 @@ impl<'a> FastMq<'a> {
                 assert(self.pos == self.ghost_mq@.byte_index);
                 assert(self.a_hi == ((self.ghost_mq@.a as u32) << 16u32));
                 assert(self.c == self.ghost_mq@.c && self.ct == self.ghost_mq@.ct as u32);
+                assert(self.ctx@.len() == 32 && self.ctx@[18] == 92u8 && self.ghost_mq@.contexts.len() == 19);
                 assert(crate::specs::fast_mq_ctx_match(self.ctx@, self.ghost_mq@.contexts));
                 assert(self.ghost_mq@.marker_padding_count <= self.ghost_mq@.work_units + 1);
             }
