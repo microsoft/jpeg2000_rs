@@ -100,10 +100,32 @@ preparing any subsequent version.
 
 ## 0.3 release line
 
-The `release/0.3` decoder manifest is version 0.3.0 with
+The `release/0.3` decoder manifest is version 0.3.1 with
 `publish = ["crates-io"]`; `main` advances separately to unpublished 0.4
-development with publication disabled. Version 0.3.0 builds on the 0.2 line
-with:
+development with publication disabled. Version 0.3.1 builds on the published
+[0.3.0](https://crates.io/crates/jpeg2000-decoder/0.3.0) baseline with:
+
+- Bounded PDF-compatible framing repairs for oversized `jp2c`/trailing boxes,
+  adjacent root-level `cmap` boxes (including normalization of uninitialized
+  trailing entries for 1-component palettized images), short `pclr` palette
+  padding, missing `colr` boxes in PDF DeviceN `jp2h` headers, and 1-component
+  `COD.mct = 1` (#564, #574).
+- Bounded best-effort recovery API (`decode_best_effort`,
+  `decode_best_effort_compact`, `decode_best_effort_reconstructed`,
+  `inspect_best_effort`) and opt-in `best-effort-packet-recovery` feature
+  (#563).
+- ISO/IEC 15444-2 parametric `CIELab` (`enumCS = 14`, 28-byte EP) and `CIEJab`
+  (`enumCS = 19`, 24-byte EP) `colr` box parsing and typed accessors on
+  `ColorSpecification`, expanded single-codestream PDF JPX `rreq` standard
+  feature admission, and raised `ResourceLimits::HARDENED.maximum_layers`
+  (`4_096`) with `ResourceLimits::with_maximum_layers(u16)` (#574).
+- Verified Tier-1 bounds-check hoisting and HT refill optimizations (#566),
+  cooperative deadline polling across compact, Mallat, fast-DWT, and
+  fast-legacy paths under the default-off `cooperative-deadlines` feature
+  (#567), and JP2 `cdef` channel reordering in the unpublished OpenJPEG C
+  adapter (#561).
+
+Version 0.3.0 built on the 0.2 line with:
 
 - Compact `i32` plane decoding via `CompactImage` and `DecodedImageOutput`,
   including fused 8-bit RCT/ICT, single-allocation plane zeroing, and multi-tile
@@ -132,10 +154,6 @@ claimed.
 Release preparation does not by itself approve an immutable tag or upload.
 Qualify the reviewed candidate and actual integrated source/archive, then
 execute the tag and publication workflow described above.
-
-Maintenance source also includes cooperative deadline polling in compact,
-Mallat, fast-DWT, and fast-legacy decode paths. These checkpoints require the
-default-off `cooperative-deadlines` feature; default decoding is unchanged.
 
 ## Published bounded maintenance 0.1.1
 
