@@ -189,6 +189,7 @@ specs/packet_tile.rs
 specs/pdf_compat.rs
 specs/pdf_dimensions.rs
 specs/pdf_eol.rs
+specs/pdf_framing_repair.rs
 specs/pdf_jpx.rs
 specs/pdf_present_tile.rs
 specs/pdf_tile_count.rs
@@ -401,6 +402,7 @@ src/packet/tag_tree.rs
 src/packet/tests.rs
 src/packet/tile.rs
 src/packet.rs
+src/pdf_framing_repair.rs
 src/pdf_mq.rs
 src/pdf_tile_count.rs
 src/recovery/tests.rs
