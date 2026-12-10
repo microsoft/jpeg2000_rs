@@ -408,6 +408,77 @@ static void test_strict_jpx_without_jp2_compat_rejected(int indexed) {
     close_decoder(&d);
 }
 
+static void test_cdef_reordering(int indexed, int lenient) {
+    struct Bytes stream = {0}, siz = {0}, cod = {0}, qcd = {0}, sot = {0};
+    u16(&stream, 0xff4f);
+    u16(&siz, 0);
+    u32(&siz, 1);
+    u32(&siz, 1);
+    u32(&siz, 0);
+    u32(&siz, 0);
+    u32(&siz, 1);
+    u32(&siz, 1);
+    u32(&siz, 0);
+    u32(&siz, 0);
+    u16(&siz, 4);
+    for (uint8_t i = 0; i < 4; ++i) {
+        byte(&siz, 7);
+        byte(&siz, (uint8_t)(i + 1));
+        byte(&siz, 1);
+    }
+    marker(&stream, 0xff51, &siz);
+    append(&cod, (uint8_t[]){0, 0, 0, 1, 0, 0, 0, 0, 0, 1}, 10);
+    marker(&stream, 0xff52, &cod);
+    append(&qcd, (uint8_t[]){0, 0x40}, 2);
+    marker(&stream, 0xff5c, &qcd);
+    u16(&sot, 0);
+    u32(&sot, 18);
+    byte(&sot, 0);
+    byte(&sot, 1);
+    marker(&stream, 0xff90, &sot);
+    u16(&stream, 0xff93);
+    append(&stream, (uint8_t[]){0, 0, 0, 0}, 4);
+    u16(&stream, 0xffd9);
+
+    struct Bytes input = {0}, header = {0}, image = {0}, colr = {0}, cdef = {0};
+    struct Bytes signature = {{0x0d, 0x0a, 0x87, 0x0a}, 4};
+    struct Bytes type = {{'j', 'p', '2', ' ', 0, 0, 0, 0, 'j', 'p', '2', ' '}, 12};
+    box(&input, "jP  ", &signature);
+    box(&input, "ftyp", &type);
+    u32(&image, 1);
+    u32(&image, 1);
+    u16(&image, 4);
+    append(&image, (uint8_t[]){7, 7, 0, 0}, 4);
+    box(&header, "ihdr", &image);
+    append(&colr, (uint8_t[]){1, 0, 0, 0, 0, 0, 16}, 7);
+    box(&header, "colr", &colr);
+    /* cdef: comp 0 = opacity(whole), comp 1 = B(3), comp 2 = G(2), comp 3 = R(1). */
+    u16(&cdef, 4);
+    u16(&cdef, 0); u16(&cdef, 1); u16(&cdef, 0);
+    u16(&cdef, 1); u16(&cdef, 0); u16(&cdef, 3);
+    u16(&cdef, 2); u16(&cdef, 0); u16(&cdef, 2);
+    u16(&cdef, 3); u16(&cdef, 0); u16(&cdef, 1);
+    box(&header, "cdef", &cdef);
+    box(&input, "jp2h", &header);
+    box(&input, "jp2c", &stream);
+
+    struct Decoder d;
+    open_decoder(&d, &input, 1, indexed, lenient, 0);
+    assert(opj_decode(d.codec, d.stream, d.image));
+    assert(opj_end_decompress(d.codec, d.stream) && d.errors == 0);
+    assert(d.image->numcomps == 4);
+    if (indexed) {
+        assert(d.image->comps[0].dx == 1 && d.image->comps[1].dx == 2 &&
+               d.image->comps[2].dx == 3 && d.image->comps[3].dx == 4);
+    } else {
+        assert(d.image->comps[0].dx == 4 && d.image->comps[0].alpha == 0);
+        assert(d.image->comps[1].dx == 3 && d.image->comps[1].alpha == 0);
+        assert(d.image->comps[2].dx == 2 && d.image->comps[2].alpha == 0);
+        assert(d.image->comps[3].dx == 1 && d.image->comps[3].alpha == 1);
+    }
+    close_decoder(&d);
+}
+
 int main(void) {
     test_origin(1, 0);
     test_origin(2, 0);
@@ -432,6 +503,9 @@ int main(void) {
     test_component_prefix(3, 1, 0, 0, 0);
     test_component_prefix(4, 1, 1, 1, 0);
     test_component_prefix(5, 0, 0, 1, 1);
-    puts("28 OpenJPEG adapter regression cases passed");
+    for (int indexed = 0; indexed <= 1; ++indexed)
+        for (int lenient = 0; lenient <= 1; ++lenient)
+            test_cdef_reordering(indexed, lenient);
+    puts("32 OpenJPEG adapter regression cases passed");
     return 0;
 }
