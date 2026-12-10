@@ -3492,6 +3492,10 @@ pub(super) fn reconstruct_private_legacy_component_mallat_i32_into(
     dwt_scratch: &mut FastDwtScratch,
     limits: &ResourceLimits,
 ) -> (Option<MallatPlaneI32>, Vec<u64>) {
+    #[cfg(all(feature = "cooperative-deadlines", not(verus_keep_ghost)))]
+    if crate::deadline::checkpoint().is_err() {
+        return (None, scratch);
+    }
     let Ok(coding_style) = first.component_coding_styles.style(plan.component) else {
         return (None, scratch);
     };
