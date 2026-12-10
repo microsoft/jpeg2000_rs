@@ -49,6 +49,16 @@ fn word(
     Ok((value, end))
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures result == crate::specs::part2_pdf_rreq_feature_supported(feature),
+))]
+fn is_supported_feature(feature: u64) -> bool {
+    matches!(
+        feature,
+        1 | 3 | 4 | 5 | 8 | 12 | 17..=39 | 44..=46 | 55
+    )
+}
+
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures result == crate::specs::part2_pdf_rreq_features(bytes@, offset, width, count, 0, start, 0),
@@ -74,7 +84,7 @@ fn features(
         proof! { reveal_with_fuel(crate::specs::part2_pdf_rreq_features, 1); }
         let (feature, next) = word(bytes, position, 2, offset)?;
         let (mask, next) = word(bytes, next, width, offset)?;
-        if matches!(feature, 1 | 4 | 5) {
+        if is_supported_feature(feature) {
             covered |= mask;
         }
         position = next;

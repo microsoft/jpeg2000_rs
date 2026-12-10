@@ -239,6 +239,194 @@ pub(crate) open spec fn part2_framing_repair_box_length(
     }
 }
 
+pub(crate) open spec fn part2_framing_cmap_entry_valid(
+    input: Seq<u8>, entry_pos: int, npc: u8,
+) -> bool {
+    input[entry_pos] == 0u8
+        && input[entry_pos + 1] == 0u8
+        && ((input[entry_pos + 2] == 0u8 && input[entry_pos + 3] == 0u8)
+            || (input[entry_pos + 2] == 1u8 && input[entry_pos + 3] < npc))
+}
+
+#[verifier::opaque]
+pub(crate) open spec fn part2_framing_cmap_has_invalid_trailing(
+    input: Seq<u8>, payload_pos: nat, npc: u8, idx: nat,
+) -> bool
+    decreases npc as nat - idx,
+{
+    if idx >= npc as nat {
+        false
+    } else if !part2_framing_cmap_entry_valid(input, (payload_pos + 4 * idx) as int, npc) {
+        true
+    } else {
+        part2_framing_cmap_has_invalid_trailing(input, payload_pos, npc, idx + 1)
+    }
+}
+
+pub(crate) open spec fn part2_framing_root_cmap_normalize_npc(
+    input: Seq<u8>, jp2h_pos: usize, jp2h_end: usize, cmap_len: usize,
+) -> Option<u8> {
+    if jp2h_pos + 8 > jp2h_end || jp2h_end > input.len() || cmap_len < 12 || cmap_len > input.len() - jp2h_end {
+        None
+    } else {
+        match part2_framing_find_box(input, (jp2h_pos + 8) as nat, jp2h_end as nat, 0x69u8, 0x68u8, 0x64u8, 0x72u8) {
+            None => None,
+            Some((ihdr_pos, ihdr_end)) => if ihdr_end - ihdr_pos != 22
+                || part1_marker_value(input[ihdr_pos as int + 16], input[ihdr_pos as int + 17]) != 1u16
+            {
+                None
+            } else {
+                match part2_framing_find_box(input, (jp2h_pos + 8) as nat, jp2h_end as nat, 0x70u8, 0x63u8, 0x6cu8, 0x72u8) {
+                    None => None,
+                    Some((pclr_pos, pclr_end)) => if pclr_end - pclr_pos < 11 {
+                        None
+                    } else {
+                        let npc = input[pclr_pos as int + 10];
+                        if npc < 2u8
+                            || cmap_len != 8 + 4 * (npc as usize)
+                            || input[jp2h_end as int + 8] != 0u8
+                            || input[jp2h_end as int + 9] != 0u8
+                            || input[jp2h_end as int + 10] != 1u8
+                            || input[jp2h_end as int + 11] != 0u8
+                        {
+                            None
+                        } else if part2_framing_cmap_has_invalid_trailing(input, (jp2h_end + 8) as nat, npc, 1) {
+                            Some(npc)
+                        } else {
+                            None
+                        }
+                    },
+                }
+            },
+        }
+    }
+}
+
+#[verifier::opaque]
+pub(crate) open spec fn part2_framing_write_identity_cmap(
+    bytes: Seq<u8>, payload_pos: int, npc: u8, idx: nat,
+) -> Seq<u8>
+    decreases npc as nat - idx,
+{
+    if idx >= npc as nat {
+        bytes
+    } else {
+        let pos = payload_pos + 4 * (idx as int);
+        let updated = bytes
+            .update(pos, 0u8)
+            .update(pos + 1, 0u8)
+            .update(pos + 2, 1u8)
+            .update(pos + 3, idx as u8);
+        part2_framing_write_identity_cmap(updated, payload_pos, npc, idx + 1)
+    }
+}
+
+pub(crate) open spec fn part2_framing_synthetic_colr_byte(idx: int) -> u8 {
+    if idx == 3 {
+        15u8
+    } else if idx == 4 {
+        0x63u8
+    } else if idx == 5 {
+        0x6fu8
+    } else if idx == 6 {
+        0x6cu8
+    } else if idx == 7 {
+        0x72u8
+    } else if idx == 8 {
+        1u8
+    } else {
+        0u8
+    }
+}
+
+pub(crate) open spec fn part2_framing_insert_colr_byte(
+    input: Seq<u8>, jp2h_end: int, idx: int,
+) -> u8 {
+    if idx < jp2h_end {
+        input[idx]
+    } else if idx < jp2h_end + 15 {
+        part2_framing_synthetic_colr_byte(idx - jp2h_end)
+    } else {
+        input[idx - 15]
+    }
+}
+
+pub(crate) open spec fn part2_framing_insert_colr_seq(
+    input: Seq<u8>, new_len: usize, jp2h_pos: usize, new_jp2h_lbox: u32, jp2h_end: usize,
+) -> Seq<u8> {
+    let base_seq = Seq::new(new_len as nat, |k: int|
+        part2_framing_insert_colr_byte(input, jp2h_end as int, k));
+    part2_framing_put4(base_seq, jp2h_pos as int, new_jp2h_lbox)
+}
+
+pub(crate) open spec fn part2_framing_repair_root_cmap(
+    input: Seq<u8>, limits: &crate::ResourceLimits,
+    jp2h_pos: usize, jp2h_lbox: u32, jp2h_end: usize, error: crate::DecodeError,
+) -> Result<Seq<u8>, crate::DecodeError> {
+    if jp2h_pos + 8 > jp2h_end || jp2h_end > input.len() || input.len() - jp2h_end < 12 {
+        Err(error)
+    } else {
+        let cmap_lbox = part1_codestream_u32(
+            input[jp2h_end as int], input[jp2h_end as int + 1],
+            input[jp2h_end as int + 2], input[jp2h_end as int + 3],
+        );
+        if cmap_lbox < 12 || (cmap_lbox as nat) > usize::MAX as nat
+            || (cmap_lbox as nat) > input.len() - jp2h_end
+            || (jp2h_lbox as nat) + (cmap_lbox as nat) > u32::MAX as nat
+        {
+            Err(error)
+        } else {
+            let cmap_len = cmap_lbox as usize;
+            let new_lbox = (jp2h_lbox + cmap_lbox) as u32;
+            match part2_framing_admit(input.len() as usize, limits) {
+                Err(failure) => Err(failure),
+                Ok(()) => {
+                    let patched = part2_framing_put4(input, jp2h_pos as int, new_lbox);
+                    match part2_framing_root_cmap_normalize_npc(input, jp2h_pos, jp2h_end, cmap_len) {
+                        Some(npc) => Ok(part2_framing_write_identity_cmap(patched, jp2h_end as int + 8, npc, 1)),
+                        None => Ok(patched),
+                    }
+                },
+            }
+        }
+    }
+}
+
+pub(crate) open spec fn part2_framing_repair_missing_colr(
+    input: Seq<u8>, limits: &crate::ResourceLimits,
+    jp2h_pos: usize, jp2h_lbox: u32, jp2h_end: usize, error: crate::DecodeError,
+) -> Result<Seq<u8>, crate::DecodeError> {
+    if jp2h_pos + 8 > jp2h_end || jp2h_end > input.len() {
+        Err(error)
+    } else {
+        match part2_framing_find_box(input, (jp2h_pos + 8) as nat, jp2h_end as nat, 0x69u8, 0x68u8, 0x64u8, 0x72u8) {
+            None => Err(error),
+            Some((ihdr_pos, ihdr_end)) => if ihdr_end - ihdr_pos != 22 {
+                Err(error)
+            } else if part2_framing_find_box(input, (jp2h_pos + 8) as nat, jp2h_end as nat, 0x63u8, 0x6fu8, 0x6cu8, 0x72u8).is_some() {
+                Err(error)
+            } else if input[ihdr_pos as int + 18] == 0xffu8
+                && part2_framing_find_box(input, (jp2h_pos + 8) as nat, jp2h_end as nat, 0x62u8, 0x70u8, 0x63u8, 0x63u8).is_none()
+            {
+                Err(error)
+            } else if part2_framing_find_box(input, (jp2h_pos + 8) as nat, jp2h_end as nat, 0x70u8, 0x63u8, 0x6cu8, 0x72u8).is_some()
+                && part2_framing_find_box(input, (jp2h_pos + 8) as nat, jp2h_end as nat, 0x63u8, 0x6du8, 0x61u8, 0x70u8).is_none()
+            {
+                Err(error)
+            } else if (jp2h_lbox as nat) + 15 > u32::MAX as nat || input.len() + 15 > usize::MAX as nat {
+                Err(error)
+            } else {
+                let new_jp2h_lbox = (jp2h_lbox + 15) as u32;
+                let new_len = (input.len() + 15) as usize;
+                match part2_framing_admit(new_len, limits) {
+                    Err(failure) => Err(failure),
+                    Ok(()) => Ok(part2_framing_insert_colr_seq(input, new_len, jp2h_pos, new_jp2h_lbox, jp2h_end)),
+                }
+            },
+        }
+    }
+}
+
 pub(crate) open spec fn part2_framing_repair_cmap(
     input: Seq<u8>, limits: &crate::ResourceLimits, offset: u64, error: crate::DecodeError,
 ) -> Result<Seq<u8>, crate::DecodeError> {
@@ -268,30 +456,15 @@ pub(crate) open spec fn part2_framing_repair_cmap(
                     Err(error)
                 } else {
                     let jp2h_end = (jp2h_pos as nat + jp2h_lbox as nat) as usize;
-                    if input.len() - jp2h_end < 12
-                        || input[jp2h_end as int + 4] != 0x63u8
-                        || input[jp2h_end as int + 5] != 0x6du8
-                        || input[jp2h_end as int + 6] != 0x61u8
-                        || input[jp2h_end as int + 7] != 0x70u8
+                    if input.len() - jp2h_end >= 12
+                        && input[jp2h_end as int + 4] == 0x63u8
+                        && input[jp2h_end as int + 5] == 0x6du8
+                        && input[jp2h_end as int + 6] == 0x61u8
+                        && input[jp2h_end as int + 7] == 0x70u8
                     {
-                        Err(error)
+                        part2_framing_repair_root_cmap(input, limits, jp2h_pos, jp2h_lbox, jp2h_end, error)
                     } else {
-                        let cmap_lbox = part1_codestream_u32(
-                            input[jp2h_end as int], input[jp2h_end as int + 1],
-                            input[jp2h_end as int + 2], input[jp2h_end as int + 3],
-                        );
-                        if cmap_lbox < 12 || (cmap_lbox as nat) > usize::MAX as nat
-                            || (cmap_lbox as nat) > input.len() - jp2h_end
-                            || (jp2h_lbox as nat) + (cmap_lbox as nat) > u32::MAX as nat
-                        {
-                            Err(error)
-                        } else {
-                            let new_lbox = (jp2h_lbox + cmap_lbox) as u32;
-                            match part2_framing_admit(input.len() as usize, limits) {
-                                Err(failure) => Err(failure),
-                                Ok(()) => Ok(part2_framing_put4(input, jp2h_pos as int, new_lbox)),
-                            }
-                        }
+                        part2_framing_repair_missing_colr(input, limits, jp2h_pos, jp2h_lbox, jp2h_end, error)
                     }
                 }
             }

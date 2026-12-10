@@ -458,6 +458,7 @@ pub(super) fn unspecified_jph_color(
         precedence: 0,
         approximation: 0,
         icc_profile: None,
+        enumerated_parameters: None,
     })
 }
 

@@ -176,6 +176,53 @@ fn pdf_jpx_honors_reader_masks_widths_and_required_features() {
 }
 
 #[test]
+fn pdf_jpx_accepts_expanded_standard_rreq_feature_sets() {
+    let (_, _, jpx) = single_image_jpx_routing_control();
+    let jpx_with_jp2_compat =
+        replace_jpx_fixture_box(&jpx, jp2::BoxType::FILE_TYPE, b"jpx \0\0\0\x01jpx jp2 ");
+    let options = DecodeOptions::default();
+    let selection = DecodeSelection::full_image();
+    let expected = decode_jpx_codestream_selected(&jpx, 0, &options, &selection).unwrap();
+
+    // Real-world rreq standard feature sets observed in single-codestream PDF JPX files.
+    let valid_feature_sets: &[&[u16]] = &[&[46], &[45], &[17], &[5, 55, 18, 1, 8, 12, 31, 20]];
+    for base in [&jpx, &jpx_with_jp2_compat] {
+        for &features in valid_feature_sets {
+            let mut rreq = vec![1, 0x80, 0x80];
+            rreq.extend_from_slice(&(features.len() as u16).to_be_bytes());
+            for &sf in features {
+                rreq.extend_from_slice(&sf.to_be_bytes());
+                rreq.push(0x80);
+            }
+            rreq.extend_from_slice(&[0, 0]);
+            let input = replace_jpx_fixture_box(base, jp2::BoxType::READER_REQUIREMENTS, &rreq);
+            assert!(crate::inspect_pdf_compatible(&input, &options).is_ok());
+            assert_eq!(
+                crate::decode_pdf_compatible(&input, &options, &selection)
+                    .unwrap()
+                    .image,
+                expected
+            );
+            assert!(crate::decode_pdf_reconstructed(&input, &options, &selection).is_ok());
+            assert!(crate::decode_pdf_compatible_compact(&input, &options, &selection).is_ok());
+        }
+    }
+
+    // Unsupported features (multiple layers, Part 2 extensions, fragmentation, unknown) stay rejected.
+    for unsupported_sf in [2_u16, 6, 7, 9, 99] {
+        let mut rreq = vec![1, 0x80, 0x80, 0, 1];
+        rreq.extend_from_slice(&unsupported_sf.to_be_bytes());
+        rreq.push(0x80);
+        rreq.extend_from_slice(&[0, 0]);
+        let input = replace_jpx_fixture_box(&jpx, jp2::BoxType::READER_REQUIREMENTS, &rreq);
+        assert!(matches!(
+            crate::inspect_pdf_compatible(&input, &options),
+            Err(DecodeError::UnsupportedFeature { .. })
+        ));
+    }
+}
+
+#[test]
 fn pdf_jpx_refuses_ambiguous_composition_and_preserves_allocation_errors() {
     let (stream, jp2, jpx) = single_image_jpx_routing_control();
     let options = DecodeOptions::default();
