@@ -1252,11 +1252,9 @@ impl<'a> FastMq<'a> {
             }
             if self.ov_mask == 0u32 {
                 assert(pre_ov == 0u32);
-                assert forall|i: int| 0 <= i < 19 implies {
-                    let s_i = #[trigger] self.ctx@[i];
-                    let c_i = self.ghost_mq@.contexts[i];
-                    c_i.0 < 47u8 && s_i == (((c_i.0 as u8) << 1u8) | if c_i.1 { 1u8 } else { 0u8 })
-                } by {
+                assert(self.ctx@.len() == 32 && self.ctx@[18] == 92u8 && self.ghost_mq@.contexts.len() == 19);
+                assert forall|i: int| 0 <= i < 19 implies
+                    crate::specs::fast_mq_ctx_item_ok(#[trigger] self.ctx@[i], self.ghost_mq@.contexts[i]) by {
                     if i == cx as int {
                         assert(self.ctx@[i] == next_st);
                     } else {
@@ -1524,11 +1522,9 @@ impl<'a> FastMq<'a> {
             assert(updated_ctx[18] == 92u8);
             if self.ov_mask == 0u32 {
                 assert(pre_ov == 0u32);
-                assert forall|i: int| 0 <= i < 19 implies {
-                    let s_i = #[trigger] updated_ctx[i];
-                    let c_i = self.ghost_mq@.contexts[i];
-                    c_i.0 < 47u8 && s_i == (((c_i.0 as u8) << 1u8) | if c_i.1 { 1u8 } else { 0u8 })
-                } by {
+                assert(updated_ctx.len() == 32 && updated_ctx[18] == 92u8 && self.ghost_mq@.contexts.len() == 19);
+                assert forall|i: int| 0 <= i < 19 implies
+                    crate::specs::fast_mq_ctx_item_ok(#[trigger] updated_ctx[i], self.ghost_mq@.contexts[i]) by {
                     if i == 16int {
                         assert(updated_ctx[i] == next_st);
                     } else {
@@ -1760,11 +1756,9 @@ impl<'a> FastMq<'a> {
             }
             if self.ov_mask == 0u32 {
                 assert(pre_ov == 0u32);
-                assert forall|i: int| 0 <= i < 19 implies {
-                    let s_i = #[trigger] self.ctx@[i];
-                    let c_i = self.ghost_mq@.contexts[i];
-                    c_i.0 < 47u8 && s_i == (((c_i.0 as u8) << 1u8) | if c_i.1 { 1u8 } else { 0u8 })
-                } by {
+                assert(self.ctx@.len() == 32 && self.ctx@[18] == 92u8 && self.ghost_mq@.contexts.len() == 19);
+                assert forall|i: int| 0 <= i < 19 implies
+                    crate::specs::fast_mq_ctx_item_ok(#[trigger] self.ctx@[i], self.ghost_mq@.contexts[i]) by {
                     if i == cx as int {
                         assert(self.ctx@[i] == next_st);
                     } else {
