@@ -7,6 +7,8 @@ mod esrgb_image;
 pub use esrgb_image::*;
 mod allocation;
 pub use allocation::*;
+mod best_effort;
+pub(crate) use best_effort::*;
 mod cold_prepare_copies;
 pub use cold_prepare_copies::*;
 mod cold_image_storage;

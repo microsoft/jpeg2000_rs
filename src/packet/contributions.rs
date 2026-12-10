@@ -576,7 +576,22 @@ fn read_header_zero_bitplanes(
         let ghost original_tree = tag_tree_view(tree);
         let ghost original_reader = packet_bit_reader_view(reader);
     }
-    let maximum_zero_bitplanes = u32::from(context.maximum_zero_bitplanes);
+    #[cfg(all(feature = "best-effort-packet-recovery", not(verus_keep_ghost)))]
+    let allow_exceeding_zero_bitplanes = crate::best_effort_packet::active();
+    let maximum_zero_bitplanes = {
+        #[cfg(all(feature = "best-effort-packet-recovery", not(verus_keep_ghost)))]
+        {
+            if allow_exceeding_zero_bitplanes {
+                u32::from(context.maximum_zero_bitplanes).max(256)
+            } else {
+                u32::from(context.maximum_zero_bitplanes)
+            }
+        }
+        #[cfg(any(not(feature = "best-effort-packet-recovery"), verus_keep_ghost))]
+        {
+            u32::from(context.maximum_zero_bitplanes)
+        }
+    };
     let mut threshold = 1_u32;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant threshold >= 1,
@@ -611,7 +626,10 @@ fn read_header_zero_bitplanes(
                     ));
                 }
             };
-            if zero_bitplanes >= context.maximum_zero_bitplanes {
+            let exceeds = zero_bitplanes >= context.maximum_zero_bitplanes;
+            #[cfg(all(feature = "best-effort-packet-recovery", not(verus_keep_ghost)))]
+            let exceeds = exceeds && !allow_exceeding_zero_bitplanes;
+            if exceeds {
                 return Err(packet_reader_error(
                     reader.bytes_consumed(),
                     MalformedKind::InvalidPacketHeader,

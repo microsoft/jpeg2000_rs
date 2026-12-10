@@ -415,6 +415,20 @@ pub(crate) fn decode_code_block_contribution_body_staged(
     crate::limits::resource_code_block_byte_limit(limits),crate::limits::resource_input_byte_limit(limits),crate::limits::resource_work_limit(limits));}
     #[cfg(verus_keep_ghost)]
     proof! { reveal(crate::specs::part1_legacy_code_block_staged); }
+    #[cfg(all(feature = "best-effort-packet-recovery", not(verus_keep_ghost)))]
+    if crate::best_effort_packet::active() && decoder.exceeds_bitplanes(contribution.zero_bitplanes)
+    {
+        let declared_length =
+            usize::try_from(contribution.data_length).map_err(|_| packet_arithmetic_overflow())?;
+        if body.len() != declared_length {
+            return Err(packet_invalid_code_block());
+        }
+        return Ok(CodeBlockBodyDecode {
+            segments: contribution.segment_count(),
+            passes: u32::from(contribution.new_passes),
+            bytes: contribution.data_length,
+        });
+    }
     prepare_code_block_contribution_body(decoder, contribution, body)?;
     if contribution.high_throughput {
         let decoded = decode_ht_contribution_segments(decoder, contribution, body, limits);

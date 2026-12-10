@@ -1611,6 +1611,19 @@ fn decode_precinct_packet_payload_after_headers(
         index: 0,
         end: tile_offset,
     };
+    #[cfg(all(feature = "best-effort-packet-recovery", not(verus_keep_ghost)))]
+    let truncated_count =
+        match preflight_packet_body_ranges(&contributions, data, &mut preflight, (offset, 0)) {
+            Ok(()) => None,
+            Err(DecodeError::MalformedInput {
+                kind: MalformedKind::Truncated,
+                ..
+            }) if crate::best_effort_packet::active() && expected_packet_length.is_none() => {
+                Some(preflight.index)
+            }
+            Err(error) => return Err(error),
+        };
+    #[cfg(any(not(feature = "best-effort-packet-recovery"), verus_keep_ghost))]
     preflight_packet_body_ranges(&contributions, data, &mut preflight, (offset, 0))?;
     tile_offset = preflight.end;
     let mut execution = PacketBodyExecutionProgress {
@@ -1619,9 +1632,19 @@ fn decode_precinct_packet_payload_after_headers(
         segments: 0,
         passes: 0,
     };
+    #[cfg(all(feature = "best-effort-packet-recovery", not(verus_keep_ghost)))]
+    let active_contributions = match truncated_count {
+        Some(limit) => {
+            tile_offset = data.len();
+            &contributions[..limit]
+        }
+        None => &contributions[..],
+    };
+    #[cfg(any(not(feature = "best-effort-packet-recovery"), verus_keep_ghost))]
+    let active_contributions = &contributions[..];
     let executed = execute_packet_body_contributions(
         &mut precinct.decoders,
-        &contributions,
+        active_contributions,
         data,
         &mut execution,
         (offset, 0),
