@@ -116,6 +116,20 @@ impl Tier1CodeBlockDecoder {
         limits: &ResourceLimits,
         compact_allowed: bool,
     ) -> Result<Tier1SegmentDecode, DecodeError> {
+        #[cfg(all(feature = "best-effort-packet-recovery", not(verus_keep_ghost)))]
+        let pass_count = if crate::best_effort_packet::active() {
+            let remaining = self.maximum_passes.saturating_sub(self.next_pass);
+            if remaining == 0 {
+                return Ok(Tier1SegmentDecode {
+                    passes: 0,
+                    bytes: u32::try_from(input.len()).map_err(|_| arithmetic_overflow())?,
+                    statistics: Tier1PassStatistics::default(),
+                });
+            }
+            pass_count.min(remaining)
+        } else {
+            pass_count
+        };
         #[cfg(verus_keep_ghost)]
         proof_decl! {let ghost before=tier1_decoder_state(self);let ghost caps=super::legacy_storage_limits(limits);
         let ghost compact_caps=super::compact_legacy_storage_limits(limits);}

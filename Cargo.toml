@@ -38,6 +38,7 @@ default = []
 verus = ["dep:vstd"]
 cooperative-deadlines = []
 pdf-mq-recovery = []
+best-effort-packet-recovery = []
 incremental-input = []
 
 [dependencies]

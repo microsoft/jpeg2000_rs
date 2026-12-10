@@ -32,6 +32,14 @@ compile_error!(
 #[cfg(all(feature = "pdf-mq-recovery", not(verus_keep_ghost)))]
 mod pdf_mq;
 
+#[cfg(all(verus_keep_ghost, feature = "best-effort-packet-recovery"))]
+compile_error!(
+    "best-effort-packet-recovery is a native-only qualification profile; pinned Verus does not verify its scoped TLS policy. Verify without this opt-in feature."
+);
+
+#[cfg(all(feature = "best-effort-packet-recovery", not(verus_keep_ghost)))]
+mod best_effort_packet;
+
 #[cfg(all(verus_keep_ghost, feature = "incremental-input"))]
 compile_error!(
     "incremental-input is a runtime-only qualification profile; buffered framing/replay orchestration is not included in pinned Verus qualification. Verify without this opt-in feature."
@@ -146,6 +154,12 @@ pub use jpx::{
 pub use limits::ResourceLimits;
 pub use options::{DecodeOptions, DecodeSelection, ImageRegion, TileSelection};
 
+#[cfg_attr(verus_keep_ghost, verifier::verify)]
+mod best_effort;
+pub use best_effort::{
+    decode_best_effort, decode_best_effort_compact, decode_best_effort_reconstructed,
+    inspect_best_effort,
+};
 #[cfg_attr(verus_keep_ghost, verifier::verify)]
 mod pdf_framing_repair;
 #[cfg_attr(verus_keep_ghost, verifier::verify)]
