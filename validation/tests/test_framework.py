@@ -7073,7 +7073,7 @@ class FrameworkTests(WorkingFiles):
 
     def test_inventory_binds_common_pdf_results_to_actual_input_layout_and_reports(self):
         self._assert_complete_packet_contract_bindings(
-            {framework._PDF_COMMON_ENTRY}, framework._PDF_COMMON_CONTRACTS, 20, isolate=False,
+            {framework._PDF_COMMON_ENTRY}, framework._PDF_COMMON_CONTRACTS, 24, isolate=False,
         )
 
     def test_inventory_pdf_counts_keep_original_boundaries_order_refusals_and_reports(self):

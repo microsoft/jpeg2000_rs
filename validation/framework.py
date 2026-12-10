@@ -2150,8 +2150,10 @@ _PDF_COMMON_CONTRACTS = {
             r"input@\s*,\s*" + _coverage_call("crate::options::decode_selection_view", "requested")
             + r"\s*,\s*" + _coverage_call("crate::options::decode_options_limits", "options"),
         ) for name, model, projection in (
-            ("decode_pdf_compatible", "part2_pdf_count_typed_value", "pdf_typed_outcome"),
-            ("decode_pdf_reconstructed", "part2_pdf_count_reconstructed_value", "pdf_reconstructed_outcome"),
+            ("decode_pdf_compatible", "part2_pdf_framing_typed_value", "pdf_typed_outcome"),
+            ("decode_pdf_reconstructed", "part2_pdf_framing_reconstructed_value", "pdf_reconstructed_outcome"),
+            ("decode_pdf_count_compatible", "part2_pdf_count_typed_value", "pdf_typed_outcome"),
+            ("decode_pdf_count_reconstructed", "part2_pdf_count_reconstructed_value", "pdf_reconstructed_outcome"),
             ("decode_pdf_eol_compatible", "part2_pdf_eol_typed_value", "pdf_typed_outcome"),
             ("decode_pdf_eol_reconstructed", "part2_pdf_eol_reconstructed_value", "pdf_reconstructed_outcome"),
             ("decode_pdf_compatible_untrimmed", "part2_pdf_typed_value", "pdf_typed_outcome"),
@@ -2159,6 +2161,10 @@ _PDF_COMMON_CONTRACTS = {
         )
     },
     ("src/decode/pdf_compat.rs", "inspect_pdf_compatible"): (
+        "part2_pdf_framing_inspect_value", _coverage_call("codestream::complete_codestream_info_outcome", r"\1"), None,
+        r"input@\s*,\s*" + _coverage_call("crate::options::decode_options_limits", "options"),
+    ),
+    ("src/decode/pdf_compat.rs", "inspect_pdf_count_compatible"): (
         "part2_pdf_count_inspect_value", _coverage_call("codestream::complete_codestream_info_outcome", r"\1"), None,
         r"input@\s*,\s*" + _coverage_call("crate::options::decode_options_limits", "options"),
     ),
@@ -2191,6 +2197,10 @@ _PDF_COMMON_CONTRACTS = {
         "part2_count_repair_value", _coverage_call("count_repair_outcome", r"\1"), None,
         r"input@\s*,\s*stream@\s*,\s*base\s*,\s*"
         + _coverage_call("crate::options::decode_options_limits", "options") + r"\s*,\s*error",
+    ),
+    ("src/pdf_framing_repair.rs", "recover_pdf_framing"): (
+        "part2_framing_repair_value", _coverage_call("crate::recovery::repair_outcome", r"\1"), None,
+        r"input@\s*,\s*limits\s*,\s*error",
     ),
 }
 _PDF_EOL_MODEL_BODIES = {
@@ -2421,15 +2431,15 @@ _PDF_COUNT_TESTS = {
     ("src/pdf_tile_count.rs", "count_storage_refusals_propagate_and_restore_without_changing_other_bytes"),
 }
 _PDF_COUNT_NATIVE_ORDER = {
-    "decode_pdf_compatible": (
+    "decode_pdf_count_compatible": (
         "decode_pdf_eol_compatible(input,options,requested)", "kind:MalformedKind::InvalidTilePart",
         "prepare_pdf_count_repair(input,options,error)", "decode_pdf_eol_compatible(&repaired.bytes,options,requested)",
         "record_pdf_counts(decoded.recovery,repaired.fields,repaired.bytes.len()asu64,repaired.work_units,)"),
-    "decode_pdf_reconstructed": (
+    "decode_pdf_count_reconstructed": (
         "decode_pdf_eol_reconstructed(input,options,requested)", "kind:MalformedKind::InvalidTilePart",
         "prepare_pdf_count_repair(input,options,error)", "decode_pdf_eol_reconstructed(&repaired.bytes,options,requested)",
         "record_pdf_counts(decoded.recovery,repaired.fields,repaired.bytes.len()asu64,repaired.work_units,)"),
-    "inspect_pdf_compatible": (
+    "inspect_pdf_count_compatible": (
         "inspect_pdf_eol_compatible(input,options)", "kind:MalformedKind::InvalidTilePart",
         "prepare_pdf_count_repair(input,options,error)", "inspect_pdf_eol_compatible(&repaired.bytes,options)"),
 }
@@ -5817,6 +5827,14 @@ _COLD_RESULT_MODELS = {
             "part2_count_" + name + "_result", "specs/pdf_tile_count.rs", "part2_count_" + name + "_normal",
         ) for name in ("prepare", "repair")
     },
+    **{
+        "part2_pdf_framing_" + name + "_value": (
+            "part2_pdf_framing_" + name + "_result", "specs/pdf_framing_repair.rs", "part2_pdf_framing_" + name + "_normal",
+        ) for name in ("typed", "reconstructed", "inspect")
+    },
+    "part2_framing_repair_value": (
+        "part2_framing_repair_result", "specs/pdf_framing_repair.rs", "part2_framing_repair_normal",
+    ),
     "part2_present_raw_typed_value": (
         "part2_present_raw_typed_result", "specs/pdf_present_tile.rs", "part2_present_raw_normal",
     ),

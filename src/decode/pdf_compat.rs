@@ -1113,7 +1113,7 @@ fn record_pdf_counts(mut report: PdfRecovery, fields: u32, bytes: u64, work: u64
             pdf_typed_outcome(result) == crate::specs::part2_pdf_count_typed_value(input@,
                 crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options)),
 ))]
-pub fn decode_pdf_compatible(
+fn decode_pdf_count_compatible(
     input: &[u8],
     options: &DecodeOptions,
     requested: &DecodeSelection,
@@ -1189,7 +1189,7 @@ pub fn decode_pdf_compatible(
             pdf_reconstructed_outcome(result) == crate::specs::part2_pdf_count_reconstructed_value(input@,
                 crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options)),
 ))]
-pub fn decode_pdf_reconstructed(
+fn decode_pdf_count_reconstructed(
     input: &[u8],
     options: &DecodeOptions,
     requested: &DecodeSelection,
@@ -1265,7 +1265,7 @@ pub fn decode_pdf_reconstructed(
             codestream::complete_codestream_info_outcome(result) == crate::specs::part2_pdf_count_inspect_value(
                 input@, crate::options::decode_options_limits(options)),
 ))]
-pub fn inspect_pdf_compatible(
+fn inspect_pdf_count_compatible(
     input: &[u8],
     options: &DecodeOptions,
 ) -> Result<codestream::CodestreamInfo, DecodeError> {
@@ -1322,6 +1322,227 @@ pub fn inspect_pdf_compatible(
         crate::specs::part2_count_finished(repaired_value, base, finish, codestream::complete_codestream_info_outcome(inspected));
         crate::specs::part2_count_retried(input@, crate::options::decode_options_limits(options),
             base, finish, error, Ok(repaired_value), codestream::complete_codestream_info_outcome(inspected));
+    }
+    inspected
+}
+
+/// Compose the explicit PDF policies, including bounded framing repairs for
+/// oversized `jp2c` box length, single-tile oversized `Psot` missing EOC, and
+/// 1-component `COD.mct = 1`.
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures crate::specs::part2_pdf_framing_typed_result(input@, crate::options::decode_selection_view(requested),
+        crate::options::decode_options_limits(options), pdf_typed_outcome(result)),
+        pdf_typed_outcome(result) != Err(DecodeError::AllocationFailed) ==>
+            pdf_typed_outcome(result) == crate::specs::part2_pdf_framing_typed_value(input@,
+                crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options)),
+))]
+pub fn decode_pdf_compatible(
+    input: &[u8],
+    options: &DecodeOptions,
+    requested: &DecodeSelection,
+) -> Result<PdfDecodedImage, DecodeError> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost base = |bytes, calls| crate::specs::part2_pdf_count_typed_run(bytes,
+            crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options), calls);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::part2_pdf_count_frames_unfold(input@, crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options));
+        crate::specs::part2_pdf_framing_contracts_unfold(input@, crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options));
+    }
+    let first = decode_pdf_count_compatible(input, options, requested);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::part2_decode_eta(|events| crate::specs::part2_pdf_count_typed_run(input@,
+            crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options), events), pdf_typed_outcome(first));
+    }
+    let error = match first {
+        Err(
+            error @ DecodeError::MalformedInput {
+                kind: MalformedKind::InvalidBoxLength | MalformedKind::MissingRequiredStructure,
+                ..
+            },
+        )
+        | Err(
+            error @ DecodeError::MalformedInput {
+                offset: 0,
+                kind: MalformedKind::ContainerCodestreamMismatch | MalformedKind::InvalidTransform,
+            },
+        ) => error,
+        other => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                crate::specs::part2_framing_passthrough(input@, crate::options::decode_options_limits(options),
+                    base, pdf_typed_outcome(other));
+            }
+            return other;
+        }
+    };
+    let repaired = crate::pdf_framing_repair::recover_pdf_framing(input, options.limits(), error);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(crate::recovery::repair_outcome);
+        if let Err(failure) = repaired {
+            crate::specs::part2_framing_repair_failed(input@, crate::options::decode_options_limits(options),
+                base, error, failure);
+        }
+    }
+    let repaired = repaired?;
+    let decoded = decode_pdf_count_compatible(&repaired, options, requested);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::part2_pdf_count_frames_unfold(repaired@, crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options));
+        crate::specs::part2_decode_eta(|events| crate::specs::part2_pdf_count_typed_run(repaired@,
+            crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options), events), pdf_typed_outcome(decoded));
+        crate::specs::part2_framing_retried(input@, crate::options::decode_options_limits(options),
+            base, error, repaired@, pdf_typed_outcome(decoded));
+    }
+    decoded
+}
+
+/// The same reported framing repairs while retaining centered sample headroom.
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures crate::specs::part2_pdf_framing_reconstructed_result(input@, crate::options::decode_selection_view(requested),
+        crate::options::decode_options_limits(options), pdf_reconstructed_outcome(result)),
+        pdf_reconstructed_outcome(result) != Err(DecodeError::AllocationFailed) ==>
+            pdf_reconstructed_outcome(result) == crate::specs::part2_pdf_framing_reconstructed_value(input@,
+                crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options)),
+))]
+pub fn decode_pdf_reconstructed(
+    input: &[u8],
+    options: &DecodeOptions,
+    requested: &DecodeSelection,
+) -> Result<PdfReconstructedImage, DecodeError> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost base = |bytes, calls| crate::specs::part2_pdf_count_reconstructed_run(bytes,
+            crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options), calls);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::part2_pdf_count_frames_unfold(input@, crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options));
+        crate::specs::part2_pdf_framing_contracts_unfold(input@, crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options));
+    }
+    let first = decode_pdf_count_reconstructed(input, options, requested);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::part2_decode_eta(|events| crate::specs::part2_pdf_count_reconstructed_run(input@,
+            crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options), events), pdf_reconstructed_outcome(first));
+    }
+    let error = match first {
+        Err(
+            error @ DecodeError::MalformedInput {
+                kind: MalformedKind::InvalidBoxLength | MalformedKind::MissingRequiredStructure,
+                ..
+            },
+        )
+        | Err(
+            error @ DecodeError::MalformedInput {
+                offset: 0,
+                kind: MalformedKind::ContainerCodestreamMismatch | MalformedKind::InvalidTransform,
+            },
+        ) => error,
+        other => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                crate::specs::part2_framing_passthrough(input@, crate::options::decode_options_limits(options),
+                    base, pdf_reconstructed_outcome(other));
+            }
+            return other;
+        }
+    };
+    let repaired = crate::pdf_framing_repair::recover_pdf_framing(input, options.limits(), error);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(crate::recovery::repair_outcome);
+        if let Err(failure) = repaired {
+            crate::specs::part2_framing_repair_failed(input@, crate::options::decode_options_limits(options),
+                base, error, failure);
+        }
+    }
+    let repaired = repaired?;
+    let decoded = decode_pdf_count_reconstructed(&repaired, options, requested);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::part2_pdf_count_frames_unfold(repaired@, crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options));
+        crate::specs::part2_decode_eta(|events| crate::specs::part2_pdf_count_reconstructed_run(repaired@,
+            crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options), events), pdf_reconstructed_outcome(decoded));
+        crate::specs::part2_framing_retried(input@, crate::options::decode_options_limits(options),
+            base, error, repaired@, pdf_reconstructed_outcome(decoded));
+    }
+    decoded
+}
+
+/// Inspect with the same bounded count, EOL, and framing repair admission as PDF decoding.
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures crate::specs::part2_pdf_framing_inspect_result(input@, crate::options::decode_options_limits(options),
+        codestream::complete_codestream_info_outcome(result)),
+        codestream::complete_codestream_info_outcome(result) != Err(DecodeError::AllocationFailed) ==>
+            codestream::complete_codestream_info_outcome(result) == crate::specs::part2_pdf_framing_inspect_value(
+                input@, crate::options::decode_options_limits(options)),
+))]
+pub fn inspect_pdf_compatible(
+    input: &[u8],
+    options: &DecodeOptions,
+) -> Result<codestream::CodestreamInfo, DecodeError> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost base = |bytes, calls| crate::specs::part2_pdf_count_inspect_run(bytes, crate::options::decode_options_limits(options), calls);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        codestream::complete_codestream_info_errors_known();
+        crate::specs::part2_pdf_count_frames_unfold(input@, (crate::specs::Part2TileSelection::All, None, 0u8), crate::options::decode_options_limits(options));
+        crate::specs::part2_pdf_framing_contracts_unfold(input@, (crate::specs::Part2TileSelection::All, None, 0u8), crate::options::decode_options_limits(options));
+    }
+    let first = inspect_pdf_count_compatible(input, options);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::part2_decode_eta(|events| crate::specs::part2_pdf_count_inspect_run(input@,
+            crate::options::decode_options_limits(options), events), codestream::complete_codestream_info_outcome(first));
+    }
+    let error = match first {
+        Err(
+            error @ DecodeError::MalformedInput {
+                kind: MalformedKind::InvalidBoxLength | MalformedKind::MissingRequiredStructure,
+                ..
+            },
+        )
+        | Err(
+            error @ DecodeError::MalformedInput {
+                offset: 0,
+                kind: MalformedKind::ContainerCodestreamMismatch | MalformedKind::InvalidTransform,
+            },
+        ) => error,
+        other => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if let Ok(info) = other { codestream::complete_codestream_info_known_fields(&info); }
+                crate::specs::part2_framing_passthrough(input@, crate::options::decode_options_limits(options),
+                    base, codestream::complete_codestream_info_outcome(other));
+            }
+            return other;
+        }
+    };
+    let repaired = crate::pdf_framing_repair::recover_pdf_framing(input, options.limits(), error);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(crate::recovery::repair_outcome);
+        if let Err(failure) = repaired {
+            crate::specs::part2_framing_repair_failed(input@, crate::options::decode_options_limits(options),
+                base, error, failure);
+        }
+    }
+    let repaired = repaired?;
+    let inspected = inspect_pdf_count_compatible(&repaired, options);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        crate::specs::part2_pdf_count_frames_unfold(repaired@, (crate::specs::Part2TileSelection::All, None, 0u8), crate::options::decode_options_limits(options));
+        crate::specs::part2_decode_eta(|events| crate::specs::part2_pdf_count_inspect_run(repaired@,
+            crate::options::decode_options_limits(options), events), codestream::complete_codestream_info_outcome(inspected));
+        crate::specs::part2_framing_retried(input@, crate::options::decode_options_limits(options),
+            base, error, repaired@, codestream::complete_codestream_info_outcome(inspected));
     }
     inspected
 }
