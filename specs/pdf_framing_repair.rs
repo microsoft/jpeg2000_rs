@@ -177,193 +177,202 @@ pub(crate) open spec fn part2_framing_pad_pclr_byte(
     }
 }
 
-pub(crate) open spec fn part2_framing_repair_value(
-    input: Seq<u8>, limits: &crate::ResourceLimits, error: crate::DecodeError,
+pub(crate) open spec fn part2_framing_pad_pclr_seq(
+    input: Seq<u8>, new_len: usize, pclr_end: usize, entry_bytes: usize, extra_bytes: usize,
+    jp2h_pos: usize, new_jp2h_lbox: u32, pclr_pos: usize, new_pclr_lbox: u32, target: u16,
+) -> Seq<u8> {
+    let base_seq = Seq::new(new_len as nat, |k: int|
+        part2_framing_pad_pclr_byte(input, pclr_end as int, entry_bytes as int, extra_bytes as int, k));
+    let with_jp2h = part2_framing_put4(base_seq, jp2h_pos as int, new_jp2h_lbox);
+    let with_pclr = part2_framing_put4(with_jp2h, pclr_pos as int, new_pclr_lbox);
+    part2_framing_put2(with_pclr, pclr_pos as int + 8, target)
+}
+
+pub(crate) open spec fn part2_framing_repair_box_length(
+    input: Seq<u8>, limits: &crate::ResourceLimits, offset: u64, error: crate::DecodeError,
 ) -> Result<Seq<u8>, crate::DecodeError> {
-    match error {
-        crate::DecodeError::MalformedInput { offset, kind: crate::MalformedKind::InvalidBoxLength } => {
-            if offset > usize::MAX as u64 {
+    if offset > usize::MAX as u64 {
+        Err(error)
+    } else {
+        let pos = offset as usize;
+        if pos > input.len() || input.len() - pos < 8 {
+            Err(error)
+        } else {
+            let is_oversized_jp2c = input.len() - pos >= 10
+                && input[pos as int + 4] == 0x6au8
+                && input[pos as int + 5] == 0x70u8
+                && input[pos as int + 6] == 0x32u8
+                && input[pos as int + 7] == 0x63u8
+                && input[pos as int + 8] == 0xffu8
+                && input[pos as int + 9] == 0x4fu8
+                && input[input.len() - 2] == 0xffu8
+                && input[input.len() - 1] == 0xd9u8;
+            let is_trailing_box = pos >= 20
+                && part2_framing_is_jp2_signature(input)
+                && input[pos as int - 2] == 0xffu8
+                && input[pos as int - 1] == 0xd9u8
+                && !(input[pos as int + 4] == 0x6au8 && input[pos as int + 5] == 0x70u8
+                    && input[pos as int + 6] == 0x32u8 && input[pos as int + 7] == 0x63u8)
+                && !(input[pos as int + 4] == 0x6au8 && input[pos as int + 5] == 0x70u8
+                    && input[pos as int + 6] == 0x32u8 && input[pos as int + 7] == 0x68u8)
+                && !(input[pos as int + 4] == 0x6au8 && input[pos as int + 5] == 0x50u8
+                    && input[pos as int + 6] == 0x20u8 && input[pos as int + 7] == 0x20u8)
+                && !(input[pos as int + 4] == 0x66u8 && input[pos as int + 5] == 0x74u8
+                    && input[pos as int + 6] == 0x79u8 && input[pos as int + 7] == 0x70u8);
+            if !is_oversized_jp2c && !is_trailing_box {
                 Err(error)
             } else {
-                let pos = offset as usize;
-                if pos > input.len() || input.len() - pos < 8 {
+                let declared = part1_codestream_u32(
+                    input[pos as int], input[pos as int + 1],
+                    input[pos as int + 2], input[pos as int + 3],
+                );
+                if (declared as u64) <= (input.len() - pos) as u64 {
                     Err(error)
                 } else {
-                    let is_oversized_jp2c = input.len() - pos >= 10
-                        && input[pos as int + 4] == 0x6au8
-                        && input[pos as int + 5] == 0x70u8
-                        && input[pos as int + 6] == 0x32u8
-                        && input[pos as int + 7] == 0x63u8
-                        && input[pos as int + 8] == 0xffu8
-                        && input[pos as int + 9] == 0x4fu8
-                        && input[input.len() - 2] == 0xffu8
-                        && input[input.len() - 1] == 0xd9u8;
-                    let is_trailing_box = pos >= 20
-                        && part2_framing_is_jp2_signature(input)
-                        && input[pos as int - 2] == 0xffu8
-                        && input[pos as int - 1] == 0xd9u8
-                        && !(input[pos as int + 4] == 0x6au8 && input[pos as int + 5] == 0x70u8
-                            && input[pos as int + 6] == 0x32u8 && input[pos as int + 7] == 0x63u8)
-                        && !(input[pos as int + 4] == 0x6au8 && input[pos as int + 5] == 0x70u8
-                            && input[pos as int + 6] == 0x32u8 && input[pos as int + 7] == 0x68u8)
-                        && !(input[pos as int + 4] == 0x6au8 && input[pos as int + 5] == 0x50u8
-                            && input[pos as int + 6] == 0x20u8 && input[pos as int + 7] == 0x20u8)
-                        && !(input[pos as int + 4] == 0x66u8 && input[pos as int + 5] == 0x74u8
-                            && input[pos as int + 6] == 0x79u8 && input[pos as int + 7] == 0x70u8);
-                    if !is_oversized_jp2c && !is_trailing_box {
-                        Err(error)
-                    } else {
-                        let declared = part1_codestream_u32(
-                            input[pos as int], input[pos as int + 1],
-                            input[pos as int + 2], input[pos as int + 3],
-                        );
-                        if (declared as u64) <= (input.len() - pos) as u64 {
-                            Err(error)
-                        } else {
-                            match part2_framing_admit(input.len() as usize, limits) {
-                                Err(failure) => Err(failure),
-                                Ok(()) => Ok(part2_framing_zero4(input, pos as int)),
-                            }
-                        }
+                    match part2_framing_admit(input.len() as usize, limits) {
+                        Err(failure) => Err(failure),
+                        Ok(()) => Ok(part2_framing_zero4(input, pos as int)),
                     }
                 }
             }
         }
-        crate::DecodeError::MalformedInput { offset, kind: crate::MalformedKind::MissingRequiredStructure } => {
-            if !part2_framing_is_jp2_signature(input) || offset > usize::MAX as u64 {
+    }
+}
+
+pub(crate) open spec fn part2_framing_repair_cmap(
+    input: Seq<u8>, limits: &crate::ResourceLimits, offset: u64, error: crate::DecodeError,
+) -> Result<Seq<u8>, crate::DecodeError> {
+    if !part2_framing_is_jp2_signature(input) || offset > usize::MAX as u64 {
+        Err(error)
+    } else {
+        let pos = offset as usize;
+        if pos < 8 || pos > input.len() {
+            Err(error)
+        } else {
+            let jp2h_pos = (pos - 8) as usize;
+            if input[jp2h_pos as int + 4] != 0x6au8
+                || input[jp2h_pos as int + 5] != 0x70u8
+                || input[jp2h_pos as int + 6] != 0x32u8
+                || input[jp2h_pos as int + 7] != 0x68u8
+            {
                 Err(error)
             } else {
-                let pos = offset as usize;
-                if pos < 8 || pos > input.len() {
+                let jp2h_lbox = part1_codestream_u32(
+                    input[jp2h_pos as int], input[jp2h_pos as int + 1],
+                    input[jp2h_pos as int + 2], input[jp2h_pos as int + 3],
+                );
+                if jp2h_lbox < 8 || (jp2h_lbox as nat) > usize::MAX as nat
+                    || (jp2h_pos as nat) + (jp2h_lbox as nat) > usize::MAX as nat
+                    || (jp2h_pos as nat) + (jp2h_lbox as nat) > input.len()
+                {
                     Err(error)
                 } else {
-                    let jp2h_pos = (pos - 8) as usize;
-                    if input[jp2h_pos as int + 4] != 0x6au8
-                        || input[jp2h_pos as int + 5] != 0x70u8
-                        || input[jp2h_pos as int + 6] != 0x32u8
-                        || input[jp2h_pos as int + 7] != 0x68u8
+                    let jp2h_end = (jp2h_pos as nat + jp2h_lbox as nat) as usize;
+                    if input.len() - jp2h_end < 12
+                        || input[jp2h_end as int + 4] != 0x63u8
+                        || input[jp2h_end as int + 5] != 0x6du8
+                        || input[jp2h_end as int + 6] != 0x61u8
+                        || input[jp2h_end as int + 7] != 0x70u8
                     {
                         Err(error)
                     } else {
-                        let jp2h_lbox = part1_codestream_u32(
-                            input[jp2h_pos as int], input[jp2h_pos as int + 1],
-                            input[jp2h_pos as int + 2], input[jp2h_pos as int + 3],
+                        let cmap_lbox = part1_codestream_u32(
+                            input[jp2h_end as int], input[jp2h_end as int + 1],
+                            input[jp2h_end as int + 2], input[jp2h_end as int + 3],
                         );
-                        if jp2h_lbox < 8 || (jp2h_lbox as nat) > usize::MAX as nat
-                            || (jp2h_pos as nat) + (jp2h_lbox as nat) > usize::MAX as nat
-                            || (jp2h_pos as nat) + (jp2h_lbox as nat) > input.len()
+                        if cmap_lbox < 12 || (cmap_lbox as nat) > usize::MAX as nat
+                            || (cmap_lbox as nat) > input.len() - jp2h_end
+                            || (jp2h_lbox as nat) + (cmap_lbox as nat) > u32::MAX as nat
                         {
                             Err(error)
                         } else {
-                            let jp2h_end = (jp2h_pos as nat + jp2h_lbox as nat) as usize;
-                            if input.len() - jp2h_end < 12
-                                || input[jp2h_end as int + 4] != 0x63u8
-                                || input[jp2h_end as int + 5] != 0x6du8
-                                || input[jp2h_end as int + 6] != 0x61u8
-                                || input[jp2h_end as int + 7] != 0x70u8
-                            {
-                                Err(error)
-                            } else {
-                                let cmap_lbox = part1_codestream_u32(
-                                    input[jp2h_end as int], input[jp2h_end as int + 1],
-                                    input[jp2h_end as int + 2], input[jp2h_end as int + 3],
-                                );
-                                if cmap_lbox < 12 || (cmap_lbox as nat) > usize::MAX as nat
-                                    || (cmap_lbox as nat) > input.len() - jp2h_end
-                                    || (jp2h_lbox as nat) + (cmap_lbox as nat) > u32::MAX as nat
-                                {
-                                    Err(error)
-                                } else {
-                                    let new_lbox = (jp2h_lbox + cmap_lbox) as u32;
-                                    match part2_framing_admit(input.len() as usize, limits) {
-                                        Err(failure) => Err(failure),
-                                        Ok(()) => Ok(part2_framing_put4(input, jp2h_pos as int, new_lbox)),
-                                    }
-                                }
+                            let new_lbox = (jp2h_lbox + cmap_lbox) as u32;
+                            match part2_framing_admit(input.len() as usize, limits) {
+                                Err(failure) => Err(failure),
+                                Ok(()) => Ok(part2_framing_put4(input, jp2h_pos as int, new_lbox)),
                             }
                         }
                     }
                 }
             }
         }
-        crate::DecodeError::MalformedInput { offset: 0, kind: crate::MalformedKind::ContainerCodestreamMismatch } => {
-            if !part2_framing_is_jp2_signature(input) {
-                Err(error)
-            } else {
-                match part2_framing_find_box(input, 12, input.len(), 0x6au8, 0x70u8, 0x32u8, 0x68u8) {
-                    None => Err(error),
-                    Some((jp2h_pos, jp2h_end)) => match part2_framing_find_box(
-                        input, (jp2h_pos + 8) as nat, jp2h_end as nat, 0x69u8, 0x68u8, 0x64u8, 0x72u8,
-                    ) {
+    }
+}
+
+pub(crate) open spec fn part2_framing_repair_pclr(
+    input: Seq<u8>, limits: &crate::ResourceLimits, error: crate::DecodeError,
+) -> Result<Seq<u8>, crate::DecodeError> {
+    if !part2_framing_is_jp2_signature(input) {
+        Err(error)
+    } else {
+        match part2_framing_find_box(input, 12, input.len(), 0x6au8, 0x70u8, 0x32u8, 0x68u8) {
+            None => Err(error),
+            Some((jp2h_pos, jp2h_end)) => match part2_framing_find_box(
+                input, (jp2h_pos + 8) as nat, jp2h_end as nat, 0x69u8, 0x68u8, 0x64u8, 0x72u8,
+            ) {
+                None => Err(error),
+                Some((ihdr_pos, ihdr_end)) => if ihdr_end - ihdr_pos != 22 {
+                    Err(error)
+                } else {
+                    match part2_framing_target_entries(input[ihdr_pos as int + 18]) {
                         None => Err(error),
-                        Some((ihdr_pos, ihdr_end)) => if ihdr_end - ihdr_pos != 22 {
-                            Err(error)
-                        } else {
-                            match part2_framing_target_entries(input[ihdr_pos as int + 18]) {
-                                None => Err(error),
-                                Some(target) => match part2_framing_find_box(
-                                    input, (jp2h_pos + 8) as nat, jp2h_end as nat, 0x70u8, 0x63u8, 0x6cu8, 0x72u8,
-                                ) {
-                                    None => Err(error),
-                                    Some((pclr_pos, pclr_end)) => {
-                                        let pclr_len = (pclr_end - pclr_pos) as usize;
-                                        if pclr_len < 12 {
-                                            Err(error)
-                                        } else {
-                                            let ne = part1_marker_value(input[pclr_pos as int + 8], input[pclr_pos as int + 9]) as usize;
-                                            let npc = input[pclr_pos as int + 10];
-                                            let header_size = (11 + npc as usize) as usize;
-                                            if ne == 0 || ne >= target || npc == 0 || pclr_len <= header_size {
-                                                Err(error)
-                                            } else {
-                                                match part2_framing_pclr_entry_bytes(input, (pclr_pos + 11) as nat, npc as nat, 0) {
-                                                    None => Err(error),
-                                                    Some(entry_bytes) => {
-                                                        if entry_bytes == 0
-                                                            || (ne as nat) * (entry_bytes as nat) > usize::MAX as nat
-                                                            || (pclr_len - header_size) as nat != (ne as nat) * (entry_bytes as nat)
+                        Some(target) => match part2_framing_find_box(
+                            input, (jp2h_pos + 8) as nat, jp2h_end as nat, 0x70u8, 0x63u8, 0x6cu8, 0x72u8,
+                        ) {
+                            None => Err(error),
+                            Some((pclr_pos, pclr_end)) => {
+                                let pclr_len = (pclr_end - pclr_pos) as usize;
+                                if pclr_len < 12 {
+                                    Err(error)
+                                } else {
+                                    let ne = part1_marker_value(input[pclr_pos as int + 8], input[pclr_pos as int + 9]) as usize;
+                                    let npc = input[pclr_pos as int + 10];
+                                    let header_size = (11 + npc as usize) as usize;
+                                    if ne == 0 || ne >= target || npc == 0 || pclr_len <= header_size {
+                                        Err(error)
+                                    } else {
+                                        match part2_framing_pclr_entry_bytes(input, (pclr_pos + 11) as nat, npc as nat, 0) {
+                                            None => Err(error),
+                                            Some(entry_bytes) => {
+                                                if entry_bytes == 0
+                                                    || (ne as nat) * (entry_bytes as nat) > usize::MAX as nat
+                                                    || (pclr_len - header_size) as nat != (ne as nat) * (entry_bytes as nat)
+                                                {
+                                                    Err(error)
+                                                } else {
+                                                    let extra_entries = (target - ne) as usize;
+                                                    if (extra_entries as nat) * (entry_bytes as nat) > usize::MAX as nat {
+                                                        Err(error)
+                                                    } else {
+                                                        let extra_bytes = (extra_entries * entry_bytes) as usize;
+                                                        if input.len() + extra_bytes > usize::MAX as nat
+                                                            || extra_bytes > u32::MAX as usize
                                                         {
                                                             Err(error)
                                                         } else {
-                                                            let extra_entries = (target - ne) as usize;
-                                                            if (extra_entries as nat) * (entry_bytes as nat) > usize::MAX as nat {
+                                                            let new_len = (input.len() + extra_bytes) as usize;
+                                                            let jp2h_lbox = part1_codestream_u32(
+                                                                input[jp2h_pos as int], input[jp2h_pos as int + 1],
+                                                                input[jp2h_pos as int + 2], input[jp2h_pos as int + 3],
+                                                            );
+                                                            let pclr_lbox = part1_codestream_u32(
+                                                                input[pclr_pos as int], input[pclr_pos as int + 1],
+                                                                input[pclr_pos as int + 2], input[pclr_pos as int + 3],
+                                                            );
+                                                            let extra_u32 = extra_bytes as u32;
+                                                            if (jp2h_lbox as nat) + (extra_u32 as nat) > u32::MAX as nat
+                                                                || (pclr_lbox as nat) + (extra_u32 as nat) > u32::MAX as nat
+                                                            {
                                                                 Err(error)
                                                             } else {
-                                                                let extra_bytes = (extra_entries * entry_bytes) as usize;
-                                                                if input.len() + extra_bytes > usize::MAX as nat
-                                                                    || extra_bytes > u32::MAX as usize
-                                                                {
-                                                                    Err(error)
-                                                                } else {
-                                                                    let new_len = (input.len() + extra_bytes) as usize;
-                                                                    let jp2h_lbox = part1_codestream_u32(
-                                                                        input[jp2h_pos as int], input[jp2h_pos as int + 1],
-                                                                        input[jp2h_pos as int + 2], input[jp2h_pos as int + 3],
-                                                                    );
-                                                                    let pclr_lbox = part1_codestream_u32(
-                                                                        input[pclr_pos as int], input[pclr_pos as int + 1],
-                                                                        input[pclr_pos as int + 2], input[pclr_pos as int + 3],
-                                                                    );
-                                                                    let extra_u32 = extra_bytes as u32;
-                                                                    if (jp2h_lbox as nat) + (extra_u32 as nat) > u32::MAX as nat
-                                                                        || (pclr_lbox as nat) + (extra_u32 as nat) > u32::MAX as nat
-                                                                    {
-                                                                        Err(error)
-                                                                    } else {
-                                                                        let new_jp2h_lbox = (jp2h_lbox + extra_u32) as u32;
-                                                                        let new_pclr_lbox = (pclr_lbox + extra_u32) as u32;
-                                                                        match part2_framing_admit(new_len, limits) {
-                                                                            Err(failure) => Err(failure),
-                                                                            Ok(()) => {
-                                                                                let base_seq = Seq::new(new_len as nat, |k: int|
-                                                                                    part2_framing_pad_pclr_byte(
-                                                                                        input, pclr_end as int, entry_bytes as int, extra_bytes as int, k));
-                                                                                let with_jp2h = part2_framing_put4(base_seq, jp2h_pos as int, new_jp2h_lbox);
-                                                                                let with_pclr = part2_framing_put4(with_jp2h, pclr_pos as int, new_pclr_lbox);
-                                                                                Ok(part2_framing_put2(with_pclr, pclr_pos as int + 8, target as u16))
-                                                                            }
-                                                                        }
-                                                                    }
+                                                                let new_jp2h_lbox = (jp2h_lbox + extra_u32) as u32;
+                                                                let new_pclr_lbox = (pclr_lbox + extra_u32) as u32;
+                                                                match part2_framing_admit(new_len, limits) {
+                                                                    Err(failure) => Err(failure),
+                                                                    Ok(()) => Ok(part2_framing_pad_pclr_seq(
+                                                                        input, new_len, pclr_end, entry_bytes, extra_bytes,
+                                                                        jp2h_pos, new_jp2h_lbox, pclr_pos, new_pclr_lbox, target as u16,
+                                                                    )),
                                                                 }
                                                             }
                                                         }
@@ -372,26 +381,44 @@ pub(crate) open spec fn part2_framing_repair_value(
                                             }
                                         }
                                     }
-                                },
+                                }
                             }
                         },
-                    },
-                }
-            }
+                    }
+                },
+            },
         }
-        crate::DecodeError::MalformedInput { offset: 0, kind: crate::MalformedKind::InvalidTransform } => {
-            if !part2_framing_is_raw_codestream(input) || input[40] != 0u8 || input[41] != 1u8 {
-                Err(error)
-            } else {
-                match part2_framing_find_cod_mct(input, 2) {
-                    None => Err(error),
-                    Some(cod_pos) => match part2_framing_admit(input.len() as usize, limits) {
-                        Err(failure) => Err(failure),
-                        Ok(()) => Ok(input.update(cod_pos as int + 8, 0u8)),
-                    },
-                }
-            }
+    }
+}
+
+pub(crate) open spec fn part2_framing_repair_mct(
+    input: Seq<u8>, limits: &crate::ResourceLimits, error: crate::DecodeError,
+) -> Result<Seq<u8>, crate::DecodeError> {
+    if !part2_framing_is_raw_codestream(input) || input[40] != 0u8 || input[41] != 1u8 {
+        Err(error)
+    } else {
+        match part2_framing_find_cod_mct(input, 2) {
+            None => Err(error),
+            Some(cod_pos) => match part2_framing_admit(input.len() as usize, limits) {
+                Err(failure) => Err(failure),
+                Ok(()) => Ok(input.update(cod_pos as int + 8, 0u8)),
+            },
         }
+    }
+}
+
+pub(crate) open spec fn part2_framing_repair_value(
+    input: Seq<u8>, limits: &crate::ResourceLimits, error: crate::DecodeError,
+) -> Result<Seq<u8>, crate::DecodeError> {
+    match error {
+        crate::DecodeError::MalformedInput { offset, kind: crate::MalformedKind::InvalidBoxLength } =>
+            part2_framing_repair_box_length(input, limits, offset, error),
+        crate::DecodeError::MalformedInput { offset, kind: crate::MalformedKind::MissingRequiredStructure } =>
+            part2_framing_repair_cmap(input, limits, offset, error),
+        crate::DecodeError::MalformedInput { offset: 0, kind: crate::MalformedKind::ContainerCodestreamMismatch } =>
+            part2_framing_repair_pclr(input, limits, error),
+        crate::DecodeError::MalformedInput { offset: 0, kind: crate::MalformedKind::InvalidTransform } =>
+            part2_framing_repair_mct(input, limits, error),
         _ => Err(error),
     }
 }
