@@ -113,10 +113,10 @@ fn find_jp2_box(
         let Ok(len) = usize::try_from(lbox) else {
             return None;
         };
-        let next = pos.checked_add(len)?;
-        if next > end {
-            return None;
-        }
+        let next = match pos.checked_add(len) {
+            Some(v) if v <= end => v,
+            _ => return None,
+        };
         if input[pos + 4] == b0
             && input[pos + 5] == b1
             && input[pos + 6] == b2
@@ -155,7 +155,7 @@ fn target_entries_for_bpc(bpc: u8) -> Option<usize> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
-    requires bi_start <= input.len() && usize::from(npc) <= input.len() - bi_start,
+    requires bi_start <= input.len() && (npc as usize) <= input.len() - bi_start,
     ensures result == crate::specs::part2_framing_pclr_entry_bytes(input@, bi_start as nat, npc as nat, 0),
         match result {
             Some(eb) => eb <= 2 * (npc as usize),
