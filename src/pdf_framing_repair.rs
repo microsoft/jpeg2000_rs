@@ -147,6 +147,26 @@ pub(crate) fn recover_pdf_framing(
     limits: &ResourceLimits,
     error: DecodeError,
 ) -> Result<Vec<u8>, DecodeError> {
+    let out = recover_pdf_framing_inner(input, limits, error);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(crate::recovery::repair_outcome);
+        crate::specs::part2_framing_repair_framed(input@, limits, error, crate::recovery::repair_outcome(out));
+    }
+    out
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures crate::recovery::repair_outcome(result)
+            == crate::specs::part2_framing_repair_value(input@, limits, error)
+        || (crate::specs::part2_framing_repair_value(input@, limits, error).is_ok()
+            && crate::recovery::repair_outcome(result) == Err(DecodeError::AllocationFailed)),
+))]
+fn recover_pdf_framing_inner(
+    input: &[u8],
+    limits: &ResourceLimits,
+    error: DecodeError,
+) -> Result<Vec<u8>, DecodeError> {
     #[cfg(verus_keep_ghost)]
     proof! {
         reveal(crate::recovery::repair_outcome);
