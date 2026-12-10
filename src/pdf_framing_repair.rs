@@ -2,7 +2,6 @@
 //!
 //! Strictly gated on the original failure error and existing resource limits:
 //! - Oversized `jp2c` box length whose payload is a complete codestream ending in EOC.
-//! - Single-tile, single-part codestream with oversized `Psot` and missing EOC.
 //! - 1-component codestream whose main-header `COD` sets `mct = 1`.
 
 use crate::codestream::{read_u16, read_u32};
@@ -14,13 +13,7 @@ use vstd::prelude::*;
     ensures result == crate::specs::part2_framing_admit(input_bytes, limits),
 ))]
 fn admit_framing_repair(input_bytes: usize, limits: &ResourceLimits) -> Result<(), DecodeError> {
-    let total = input_bytes
-        .checked_add(2)
-        .ok_or(DecodeError::MalformedInput {
-            offset: 0,
-            kind: MalformedKind::ArithmeticOverflow,
-        })?;
-    let total_u64 = total as u64;
+    let total_u64 = input_bytes as u64;
     if total_u64 > limits.maximum_input_bytes() {
         return Err(DecodeError::LimitExceeded {
             resource: Resource::InputBytes,
@@ -60,29 +53,6 @@ fn is_raw_codestream(input: &[u8]) -> bool {
         && input[1] == 0x4f
         && input[2] == 0xff
         && input[3] == 0x51
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(result =>
-    requires input.len() >= 42,
-    ensures result == crate::specs::part2_framing_single_tile_siz(input@),
-))]
-fn single_tile_siz(input: &[u8]) -> bool {
-    let xsiz = read_u32([input[8], input[9], input[10], input[11]]);
-    let ysiz = read_u32([input[12], input[13], input[14], input[15]]);
-    let xosiz = read_u32([input[16], input[17], input[18], input[19]]);
-    let yosiz = read_u32([input[20], input[21], input[22], input[23]]);
-    let xtsiz = read_u32([input[24], input[25], input[26], input[27]]);
-    let ytsiz = read_u32([input[28], input[29], input[30], input[31]]);
-    let xtosiz = read_u32([input[32], input[33], input[34], input[35]]);
-    let ytosiz = read_u32([input[36], input[37], input[38], input[39]]);
-    xtsiz > 0
-        && ytsiz > 0
-        && xtosiz <= xosiz
-        && ytosiz <= yosiz
-        && xosiz < xsiz
-        && yosiz < ysiz
-        && u64::from(xsiz) <= u64::from(xtosiz) + u64::from(xtsiz)
-        && u64::from(ysiz) <= u64::from(ytosiz) + u64::from(ytsiz)
 }
 
 #[allow(clippy::manual_range_contains)]
@@ -207,52 +177,6 @@ fn recover_pdf_framing_inner(
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert(repaired@ =~= crate::specs::part2_framing_zero4(input@, pos as int));
-            }
-            Ok(repaired)
-        }
-        DecodeError::MalformedInput {
-            offset,
-            kind: MalformedKind::InvalidTilePart,
-        } => {
-            if !is_raw_codestream(input) || !single_tile_siz(input) {
-                return Err(error);
-            }
-            let Ok(pos) = usize::try_from(offset) else {
-                return Err(error);
-            };
-            if pos > input.len() || input.len() - pos < 12 {
-                return Err(error);
-            }
-            if input[pos] != 0xff
-                || input[pos + 1] != 0x90
-                || input[pos + 2] != 0x00
-                || input[pos + 3] != 0x0a
-                || input[pos + 4] != 0x00
-                || input[pos + 5] != 0x00
-                || input[pos + 10] != 0x00
-                || input[pos + 11] > 1
-                || (input[input.len() - 2] == 0xff && input[input.len() - 1] == 0xd9)
-            {
-                return Err(error);
-            }
-            let psot = read_u32([
-                input[pos + 6],
-                input[pos + 7],
-                input[pos + 8],
-                input[pos + 9],
-            ]);
-            if u64::from(psot) <= (input.len() - pos) as u64 {
-                return Err(error);
-            }
-            admit_framing_repair(input.len(), limits)?;
-            let mut repaired = crate::recovery::append_eoc(input)?;
-            repaired[pos + 6] = 0;
-            repaired[pos + 7] = 0;
-            repaired[pos + 8] = 0;
-            repaired[pos + 9] = 0;
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(repaired@ =~= crate::specs::part2_framing_zero4(input@ + seq![0xffu8, 0xd9u8], pos as int + 6));
             }
             Ok(repaired)
         }

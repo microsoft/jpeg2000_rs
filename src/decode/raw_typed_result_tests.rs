@@ -2251,7 +2251,7 @@ fn reconstructed_output_keeps_strict_errors_limits_and_success_after_failure() {
 }
 
 #[test]
-fn pdf_framing_repairs_recover_oversized_jp2c_psot_and_mono_mct() {
+fn pdf_framing_repairs_recover_oversized_jp2c_and_mono_mct() {
     let options = DecodeOptions::default();
     let selection = DecodeSelection::full_image();
     let raw = dimension_recovery_codestream();
@@ -2285,33 +2285,13 @@ fn pdf_framing_repairs_recover_oversized_jp2c_psot_and_mono_mct() {
     );
     assert!(crate::decode_pdf_compatible_compact(&oversized_jp2, &options, &selection).is_ok());
 
-    // 2. Single-tile oversized Psot missing terminal EOC.
+    // 2. Oversized Psot with missing EOC must remain rejected per sized-EOC contract.
     let sot = raw.windows(2).position(|p| p == [0xff, 0x90]).unwrap();
     assert!(raw.ends_with(&[0xff, 0xd9]));
     let mut oversized_psot = raw[..raw.len() - 2].to_vec();
     let psot = u32::from_be_bytes(oversized_psot[sot + 6..sot + 10].try_into().unwrap());
-    oversized_psot[sot + 6..sot + 10].copy_from_slice(&(psot + 100).to_be_bytes());
-    assert!(decode_codestream(&oversized_psot, &options).is_err());
-    assert_eq!(
-        crate::inspect_pdf_compatible(&oversized_psot, &options)
-            .unwrap()
-            .image_size
-            .width,
-        1
-    );
-    assert_eq!(
-        crate::decode_pdf_compatible(&oversized_psot, &options, &selection)
-            .unwrap()
-            .image,
-        expected
-    );
-    assert_eq!(
-        crate::decode_pdf_reconstructed(&oversized_psot, &options, &selection)
-            .unwrap()
-            .image,
-        centered
-    );
-    assert!(crate::decode_pdf_compatible_compact(&oversized_psot, &options, &selection).is_ok());
+    oversized_psot[sot + 6..sot + 10].copy_from_slice(&(psot + 1).to_be_bytes());
+    assert!(crate::decode_pdf_compatible(&oversized_psot, &options, &selection).is_err());
 
     // 3. 1-component grayscale codestream with COD.mct = 1.
     let mut mono_mct = raw.clone();
@@ -2332,16 +2312,16 @@ fn pdf_framing_repairs_recover_oversized_jp2c_psot_and_mono_mct() {
     );
     assert!(crate::decode_pdf_compatible_compact(&mono_mct, &options, &selection).is_ok());
 
-    // Limit enforcement: tiny input-byte limit still rejects before repair copy.
+    // Limit enforcement: tight decoded-bytes limit still rejects before repair copy.
     let tight = DecodeOptions::new(
         ResourceLimits::default()
-            .with_maximum_input_bytes(oversized_psot.len() as u64)
+            .with_maximum_decoded_bytes(1)
             .unwrap(),
     );
     assert!(matches!(
-        crate::decode_pdf_compatible(&oversized_psot, &tight, &selection),
+        crate::decode_pdf_compatible(&oversized_jp2, &tight, &selection),
         Err(DecodeError::LimitExceeded {
-            resource: Resource::InputBytes,
+            resource: Resource::DecodedBytes,
             ..
         })
     ));

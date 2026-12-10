@@ -5,7 +5,6 @@ verus! {
 pub(crate) open spec fn part2_framing_retry(error: crate::DecodeError) -> bool {
     match error {
         crate::DecodeError::MalformedInput { kind: crate::MalformedKind::InvalidBoxLength, .. } => true,
-        crate::DecodeError::MalformedInput { kind: crate::MalformedKind::InvalidTilePart, .. } => true,
         crate::DecodeError::MalformedInput { offset: 0, kind: crate::MalformedKind::InvalidTransform } => true,
         _ => false,
     }
@@ -14,37 +13,31 @@ pub(crate) open spec fn part2_framing_retry(error: crate::DecodeError) -> bool {
 pub(crate) open spec fn part2_framing_admit(
     input_bytes: usize, limits: &crate::ResourceLimits,
 ) -> Result<(), crate::DecodeError> {
-    if input_bytes as int + 2 > usize::MAX {
+    let total = input_bytes as u64;
+    if total > crate::limits::resource_input_byte_limit(limits) {
+        Err(crate::DecodeError::LimitExceeded {
+            resource: crate::Resource::InputBytes,
+            limit: crate::limits::resource_input_byte_limit(limits),
+            actual: total,
+        })
+    } else if total > crate::limits::resource_decoded_bytes_limit(limits) {
+        Err(crate::DecodeError::LimitExceeded {
+            resource: crate::Resource::DecodedBytes,
+            limit: crate::limits::resource_decoded_bytes_limit(limits),
+            actual: total,
+        })
+    } else if total as int * 2 > u64::MAX {
         Err(crate::DecodeError::MalformedInput {
             offset: 0, kind: crate::MalformedKind::ArithmeticOverflow,
         })
+    } else if (total * 2) as u64 > crate::limits::resource_work_limit(limits) {
+        Err(crate::DecodeError::LimitExceeded {
+            resource: crate::Resource::WorkUnits,
+            limit: crate::limits::resource_work_limit(limits),
+            actual: (total * 2) as u64,
+        })
     } else {
-        let total = (input_bytes as int + 2) as u64;
-        if total > crate::limits::resource_input_byte_limit(limits) {
-            Err(crate::DecodeError::LimitExceeded {
-                resource: crate::Resource::InputBytes,
-                limit: crate::limits::resource_input_byte_limit(limits),
-                actual: total,
-            })
-        } else if total > crate::limits::resource_decoded_bytes_limit(limits) {
-            Err(crate::DecodeError::LimitExceeded {
-                resource: crate::Resource::DecodedBytes,
-                limit: crate::limits::resource_decoded_bytes_limit(limits),
-                actual: total,
-            })
-        } else if total as int * 2 > u64::MAX {
-            Err(crate::DecodeError::MalformedInput {
-                offset: 0, kind: crate::MalformedKind::ArithmeticOverflow,
-            })
-        } else if (total * 2) as u64 > crate::limits::resource_work_limit(limits) {
-            Err(crate::DecodeError::LimitExceeded {
-                resource: crate::Resource::WorkUnits,
-                limit: crate::limits::resource_work_limit(limits),
-                actual: (total * 2) as u64,
-            })
-        } else {
-            Ok(())
-        }
+        Ok(())
     }
 }
 
@@ -52,22 +45,6 @@ pub(crate) open spec fn part2_framing_is_raw_codestream(input: Seq<u8>) -> bool 
     input.len() >= 42
         && input[0] == 0xffu8 && input[1] == 0x4fu8
         && input[2] == 0xffu8 && input[3] == 0x51u8
-}
-
-pub(crate) open spec fn part2_framing_single_tile_siz(input: Seq<u8>) -> bool {
-    let xsiz = part1_codestream_u32(input[8], input[9], input[10], input[11]);
-    let ysiz = part1_codestream_u32(input[12], input[13], input[14], input[15]);
-    let xosiz = part1_codestream_u32(input[16], input[17], input[18], input[19]);
-    let yosiz = part1_codestream_u32(input[20], input[21], input[22], input[23]);
-    let xtsiz = part1_codestream_u32(input[24], input[25], input[26], input[27]);
-    let ytsiz = part1_codestream_u32(input[28], input[29], input[30], input[31]);
-    let xtosiz = part1_codestream_u32(input[32], input[33], input[34], input[35]);
-    let ytosiz = part1_codestream_u32(input[36], input[37], input[38], input[39]);
-    xtsiz > 0 && ytsiz > 0
-        && xtosiz <= xosiz && ytosiz <= yosiz
-        && xosiz < xsiz && yosiz < ysiz
-        && (xsiz as u64) <= (xtosiz as u64) + (xtsiz as u64)
-        && (ysiz as u64) <= (ytosiz as u64) + (ytsiz as u64)
 }
 
 pub(crate) open spec fn part2_framing_find_cod_mct(input: Seq<u8>, pos: nat) -> Option<usize>
@@ -133,42 +110,6 @@ pub(crate) open spec fn part2_framing_repair_value(
                         match part2_framing_admit(input.len() as usize, limits) {
                             Err(failure) => Err(failure),
                             Ok(()) => Ok(part2_framing_zero4(input, pos as int)),
-                        }
-                    }
-                }
-            }
-        }
-        crate::DecodeError::MalformedInput { offset, kind: crate::MalformedKind::InvalidTilePart } => {
-            if !part2_framing_is_raw_codestream(input) || !part2_framing_single_tile_siz(input) {
-                Err(error)
-            } else if offset > usize::MAX as u64 {
-                Err(error)
-            } else {
-                let pos = offset as usize;
-                if pos > input.len() || input.len() - pos < 12 {
-                    Err(error)
-                } else if input[pos as int] != 0xffu8
-                    || input[pos as int + 1] != 0x90u8
-                    || input[pos as int + 2] != 0x00u8
-                    || input[pos as int + 3] != 0x0au8
-                    || input[pos as int + 4] != 0x00u8
-                    || input[pos as int + 5] != 0x00u8
-                    || input[pos as int + 10] != 0x00u8
-                    || input[pos as int + 11] > 1u8
-                    || (input[input.len() - 2] == 0xffu8 && input[input.len() - 1] == 0xd9u8)
-                {
-                    Err(error)
-                } else {
-                    let psot = part1_codestream_u32(
-                        input[pos as int + 6], input[pos as int + 7],
-                        input[pos as int + 8], input[pos as int + 9],
-                    );
-                    if (psot as u64) <= (input.len() - pos) as u64 {
-                        Err(error)
-                    } else {
-                        match part2_framing_admit(input.len() as usize, limits) {
-                            Err(failure) => Err(failure),
-                            Ok(()) => Ok(part2_framing_zero4(input + seq![0xffu8, 0xd9u8], pos as int + 6)),
                         }
                     }
                 }
