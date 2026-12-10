@@ -318,7 +318,8 @@ verus! {
 
     pub closed spec fn full_color_specification_view(color: &ColorSpecification) -> crate::specs::Part2ColorSpecification {
         (color.method, color.precedence, color.approximation,
-            match &color.icc_profile { None => None, Some(profile) => Some(profile@) })
+            match &color.icc_profile { None => None, Some(profile) => Some(profile@) },
+            color.enumerated_parameters)
     }
 
     pub open spec fn color_specification_outcome(result: Result<ColorSpecification, DecodeError>)

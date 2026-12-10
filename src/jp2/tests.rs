@@ -1811,6 +1811,117 @@ fn actual_raw_color_header_preserves_exact_length_method_and_lazy_offset_errors(
 }
 
 #[test]
+fn parametric_cielab_and_ciejab_color_specifications_parse_ep_parameters() {
+    // 7-byte default CIELab (enum=14) and CIEJab (enum=19) have no explicit EP parameters.
+    for space in [ENUMERATED_CIELAB, ENUMERATED_CIEJAB] {
+        let mut payload = vec![1, 2, 1];
+        payload.extend_from_slice(&space.to_be_bytes());
+        let color = parse_color_specification(raw_image_header_box(&payload, 19), 100).unwrap();
+        assert_eq!(
+            color.method(),
+            ColorMethod::Enumerated { color_space: space }
+        );
+        assert_eq!(color.enumerated_parameters(), None);
+        assert_eq!(color.cielab_parameters(), None);
+        assert_eq!(color.ciejab_parameters(), None);
+    }
+
+    // 35-byte CIELab (enum=14) with 28-byte EP (RL, OL, RA, OA, RB, OB, IL).
+    let expected_lab = CieLabParameters {
+        rl: 100,
+        ol: 0,
+        ra: 170,
+        oa: 128,
+        rb: 200,
+        ob: 96,
+        il: 0x0044_3530,
+    };
+    let mut lab_payload = vec![1, 2, 1];
+    lab_payload.extend_from_slice(&ENUMERATED_CIELAB.to_be_bytes());
+    for field in [
+        expected_lab.rl,
+        expected_lab.ol,
+        expected_lab.ra,
+        expected_lab.oa,
+        expected_lab.rb,
+        expected_lab.ob,
+        expected_lab.il,
+    ] {
+        lab_payload.extend_from_slice(&field.to_be_bytes());
+    }
+    assert_eq!(lab_payload.len(), 35);
+    let lab_color = parse_color_specification(raw_image_header_box(&lab_payload, 19), 100).unwrap();
+    assert_eq!(
+        lab_color.method(),
+        ColorMethod::Enumerated {
+            color_space: ENUMERATED_CIELAB
+        }
+    );
+    assert_eq!((lab_color.precedence, lab_color.approximation), (2, 1));
+    assert_eq!(lab_color.cielab_parameters(), Some(expected_lab));
+    assert_eq!(lab_color.ciejab_parameters(), None);
+    assert_eq!(lab_color.clone().cielab_parameters(), Some(expected_lab));
+
+    // Full JP2 container with 43-byte parametric CIELab colr box parses cleanly.
+    let mut header = box32(*b"ihdr", &[0, 0, 0, 1, 0, 0, 0, 1, 0, 3, 15, 7, 0, 0]);
+    header.extend(box32(*b"colr", &lab_payload));
+    let mut jp2 = box32(*b"jP  ", &[0x0d, 0x0a, 0x87, 0x0a]);
+    jp2.extend(box32(*b"ftyp", b"jp2 \0\0\0\0jp2 "));
+    jp2.extend(box32(*b"jp2h", &header));
+    jp2.extend(box32(*b"jp2c", &valid_codestream(1, 1)));
+    let parsed = parse(&jp2, &ResourceLimits::default()).unwrap();
+    assert_eq!(parsed.header.color.cielab_parameters(), Some(expected_lab));
+
+    // 31-byte CIEJab (enum=19) with 24-byte EP (RJ, OJ, Ra, Oa, Rb, Ob).
+    let expected_jab = CieJabParameters {
+        rj: 100,
+        oj: 0,
+        ra: 255,
+        oa: 128,
+        rb: 255,
+        ob: 128,
+    };
+    let mut jab_payload = vec![1, 1, 1];
+    jab_payload.extend_from_slice(&ENUMERATED_CIEJAB.to_be_bytes());
+    for field in [
+        expected_jab.rj,
+        expected_jab.oj,
+        expected_jab.ra,
+        expected_jab.oa,
+        expected_jab.rb,
+        expected_jab.ob,
+    ] {
+        jab_payload.extend_from_slice(&field.to_be_bytes());
+    }
+    assert_eq!(jab_payload.len(), 31);
+    let jab_color = parse_color_specification(raw_image_header_box(&jab_payload, 19), 100).unwrap();
+    assert_eq!(jab_color.ciejab_parameters(), Some(expected_jab));
+    assert_eq!(jab_color.cielab_parameters(), None);
+
+    // Invalid EP lengths are still rejected with InvalidBoxLength.
+    for (space, bad_len) in [
+        (ENUMERATED_CIELAB, 8),
+        (ENUMERATED_CIELAB, 31),
+        (ENUMERATED_CIELAB, 34),
+        (ENUMERATED_CIELAB, 36),
+        (ENUMERATED_CIEJAB, 8),
+        (ENUMERATED_CIEJAB, 35),
+        (ENUMERATED_SRGB, 35),
+    ] {
+        let mut bad = vec![1, 0, 0];
+        bad.extend_from_slice(&space.to_be_bytes());
+        bad.resize(bad_len, 0);
+        assert_eq!(
+            parse_color_specification(raw_image_header_box(&bad, 19), 100).err(),
+            Some(DecodeError::MalformedInput {
+                offset: 119,
+                kind: MalformedKind::InvalidBoxLength,
+            })
+        );
+    }
+}
+
+#[test]
 fn actual_raw_color_header_owned_profile_is_independent_of_original_source_storage() {
     let mut payload = vec![3, 255, 254, 1, 128, 255, 0, 17];
     let color = parse_color_specification(raw_image_header_box(&payload, 19), 100).unwrap();
@@ -4177,6 +4288,7 @@ fn raw_associated_defaults() -> Jp2Header {
             precedence: 173,
             approximation: 219,
             icc_profile: Some(vec![1, 128, 255, 0, 17]),
+            enumerated_parameters: None,
         },
         nested_box_count: 99,
         palette_entries: 37,

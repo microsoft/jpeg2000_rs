@@ -30,6 +30,14 @@ pub(crate) open spec fn part2_pdf_rreq_word(bytes: Seq<u8>, position: usize, wid
     }
 }
 
+pub(crate) open spec fn part2_pdf_rreq_feature_supported(feature: u64) -> bool {
+    feature == 1 || feature == 3 || feature == 4 || feature == 5
+        || feature == 8 || feature == 12
+        || (17 <= feature && feature <= 39)
+        || feature == 44 || feature == 45 || feature == 46
+        || feature == 55
+}
+
 #[verifier::opaque]
 pub(crate) open spec fn part2_pdf_rreq_features(
     bytes: Seq<u8>, offset: u64, width: usize, count: u64, index: u64, position: usize, covered: u64,
@@ -41,7 +49,7 @@ pub(crate) open spec fn part2_pdf_rreq_features(
             Err(error) => Err(error), Ok(feature) => match part2_pdf_rreq_word(bytes, feature.1, width, offset) {
                 Err(error) => Err(error), Ok(mask) => part2_pdf_rreq_features(bytes, offset, width, count,
                     (index + 1) as u64, mask.1,
-                    if feature.0 == 1 || feature.0 == 4 || feature.0 == 5 { covered | mask.0 } else { covered }),
+                    if part2_pdf_rreq_feature_supported(feature.0) { covered | mask.0 } else { covered }),
             },
         }
     }

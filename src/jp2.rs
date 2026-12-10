@@ -8,9 +8,11 @@ use crate::{
 use vstd::prelude::*;
 
 const SIGNATURE_MAGIC: [u8; 4] = [0x0d, 0x0a, 0x87, 0x0a];
+pub const ENUMERATED_CIELAB: u32 = 14;
 pub const ENUMERATED_SRGB: u32 = 16;
 pub const ENUMERATED_GRAYSCALE: u32 = 17;
 pub const ENUMERATED_SYCC: u32 = 18;
+pub const ENUMERATED_CIEJAB: u32 = 19;
 pub(crate) use color::enumerated_color_specification;
 
 #[derive(Clone, Copy)]
@@ -86,12 +88,49 @@ pub enum ColorMethod {
     Unspecified,
 }
 
+/// Explicit ISO/IEC 15444-2 Annex M.11.7.2 Table M.25 CIELab (`enumCS = 14`)
+/// enumerated parameters (`EP`).
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub struct CieLabParameters {
+    pub rl: u32,
+    pub ol: u32,
+    pub ra: u32,
+    pub oa: u32,
+    pub rb: u32,
+    pub ob: u32,
+    pub il: u32,
+}
+
+/// Explicit ISO/IEC 15444-2 Annex M.11.7.2 Table M.26 CIEJab (`enumCS = 19`)
+/// enumerated parameters (`EP`).
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub struct CieJabParameters {
+    pub rj: u32,
+    pub oj: u32,
+    pub ra: u32,
+    pub oa: u32,
+    pub rb: u32,
+    pub ob: u32,
+}
+
+/// Optional ISO/IEC 15444-2 enumerated parameters (`EP`) on a `method == 1`
+/// colour specification box.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum EnumeratedColorParameters {
+    CieLab(CieLabParameters),
+    CieJab(CieJabParameters),
+}
+
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
 pub struct ColorSpecification {
     pub method: ColorMethod,
     pub precedence: u8,
     pub approximation: u8,
     icc_profile: Option<Vec<u8>>,
+    enumerated_parameters: Option<EnumeratedColorParameters>,
 }
 
 impl Clone for ColorSpecification {
