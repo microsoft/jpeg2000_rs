@@ -1355,6 +1355,161 @@ pub(super) fn prepared_tile_views<'a>(
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures result == crate::specs::part2_component_has_fraction16(prepared_components_view(prepared@), component),
+))]
+fn component_has_fraction16(prepared: &[PreparedTileComponent], component: u16) -> bool {
+    let mut index = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            index <= prepared.len(),
+            forall|j: int| 0 <= j < index as int ==>
+                !(prepared_components_view(prepared@)[j].0 == component
+                    && prepared_components_view(prepared@)[j].5 == 16u8),
+        decreases prepared.len() - index,
+    ))]
+    while index < prepared.len() {
+        let tile = &prepared[index];
+        if tile.component == component && tile.fraction_bits == 16 {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                reveal(crate::specs::part2_component_has_fraction16);
+                assert(prepared_components_view(prepared@)[index as int].0 == component
+                    && prepared_components_view(prepared@)[index as int].5 == 16u8);
+            }
+            return true;
+        }
+        index += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(crate::specs::part2_component_has_fraction16); }
+    false
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures result == crate::specs::part2_has_mixed_tile_fractions(prepared_components_view(prepared@)),
+))]
+fn has_mixed_tile_fractions(prepared: &[PreparedTileComponent]) -> bool {
+    let mut index = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            index <= prepared.len(),
+            forall|i: int| 0 <= i < index as int ==>
+                !(prepared_components_view(prepared@)[i].5 == 0u8
+                    && crate::specs::part2_component_has_fraction16(
+                        prepared_components_view(prepared@),
+                        prepared_components_view(prepared@)[i].0,
+                    )),
+        decreases prepared.len() - index,
+    ))]
+    while index < prepared.len() {
+        let tile = &prepared[index];
+        if tile.fraction_bits == 0 && component_has_fraction16(prepared, tile.component) {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                reveal(crate::specs::part2_has_mixed_tile_fractions);
+                assert(prepared_components_view(prepared@)[index as int].5 == 0u8
+                    && crate::specs::part2_component_has_fraction16(
+                        prepared_components_view(prepared@),
+                        prepared_components_view(prepared@)[index as int].0,
+                    ));
+            }
+            return true;
+        }
+        index += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(crate::specs::part2_has_mixed_tile_fractions); }
+    false
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures match result {
+        Err(error) => crate::specs::part2_scale_samples_q16(old(samples)@, 0) == Err(error),
+        Ok(()) => crate::specs::part2_scale_samples_q16(old(samples)@, 0) == Ok(final(samples)@),
+    },
+))]
+fn scale_samples_q16(samples: &mut [i64]) -> Result<(), DecodeError> {
+    let mut idx = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            idx <= samples.len(),
+            crate::specs::part2_scale_samples_q16(old(samples)@, 0)
+                == crate::specs::part2_scale_samples_q16(samples@, idx as nat),
+        decreases samples.len() - idx,
+    ))]
+    while idx < samples.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal_with_fuel(crate::specs::part2_scale_samples_q16, 1); }
+        let scaled = samples[idx]
+            .checked_mul(65_536)
+            .ok_or_else(arithmetic_overflow)?;
+        samples[idx] = scaled;
+        idx += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal_with_fuel(crate::specs::part2_scale_samples_q16, 1); }
+    Ok(())
+}
+
+/// Normalize mixed reversible (`fraction_bits = 0`) and irreversible (`fraction_bits = 16`)
+/// tiles within the same component to the common Q16 (`fraction_bits = 16`) representation
+/// before tile assembly (ITU-T T.800 Table A.12 per-tile `COD` wavelet overrides).
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures match result {
+        Err(error) => crate::specs::part2_normalize_mixed_tile_fractions(prepared_components_view(old(prepared)@)) == Err(error),
+        Ok(()) => crate::specs::part2_normalize_mixed_tile_fractions(prepared_components_view(old(prepared)@))
+            == Ok(prepared_components_view(final(prepared)@)),
+    },
+))]
+pub(super) fn normalize_mixed_tile_fractions(
+    prepared: &mut [PreparedTileComponent],
+) -> Result<(), DecodeError> {
+    if !has_mixed_tile_fractions(prepared) {
+        return Ok(());
+    }
+    let mut idx = 0_usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            idx <= prepared.len(),
+            crate::specs::part2_has_mixed_tile_fractions(prepared_components_view(old(prepared)@)),
+            crate::specs::part2_normalize_mixed_tile_fractions_from(prepared_components_view(old(prepared)@), 0)
+                == crate::specs::part2_normalize_mixed_tile_fractions_from(prepared_components_view(prepared@), idx as nat),
+        decreases prepared.len() - idx,
+    ))]
+    while idx < prepared.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal_with_fuel(crate::specs::part2_normalize_mixed_tile_fractions_from, 1); }
+        let component = prepared[idx].component;
+        if prepared[idx].fraction_bits == 0 && component_has_fraction16(prepared, component) {
+            #[cfg(verus_keep_ghost)]
+            proof_decl! {
+                let ghost before_tiles = prepared_components_view(prepared@);
+                let ghost before_tile = before_tiles[idx as int];
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(before_tile.0 == component);
+                assert(before_tile.5 == 0u8);
+                assert(before_tile.6 == prepared@[idx as int].samples@);
+            }
+            scale_samples_q16(&mut prepared[idx].samples)?;
+            prepared[idx].fraction_bits = 16;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(prepared_components_view(prepared@) =~= before_tiles.update(
+                    idx as int,
+                    (before_tile.0, before_tile.1, before_tile.2, before_tile.3, before_tile.4, 16u8, prepared@[idx as int].samples@),
+                ));
+            }
+        }
+        idx += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal_with_fuel(crate::specs::part2_normalize_mixed_tile_fractions_from, 1); }
+    Ok(())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures crate::specs::part2_assemble_prepared_storage_result(crate::image::assembly_size_view(size),prepared_components_view(prepared@),selection,
         crate::limits::resource_decoded_bytes_limit(limits),crate::image::decoded_image_outcome(result)),
     crate::image::decoded_image_outcome(result)!=Err(DecodeError::AllocationFailed) ==> crate::image::decoded_image_outcome(result) == crate::specs::part2_assemble_prepared(

@@ -858,6 +858,11 @@ pub open spec fn part1_legacy_segment_account(
     }
 }
 
+pub open spec fn part1_legacy_segment_terminated(s: Tier1DecoderState) -> bool {
+    s.next_pass == s.maximum_passes
+        || (s.next_pass > 0 && part1_legacy_plan(s.style, (s.next_pass - 1) as u32).terminates_segment)
+}
+
 pub open spec fn part1_legacy_segment_mq_finish(
     run: Part1LegacySegmentPassEffect, bytes: nat, count: u32,
 ) -> (Result<crate::tier1::Tier1SegmentDecode, crate::DecodeError>, Tier1DecoderState) {
@@ -867,7 +872,9 @@ pub open spec fn part1_legacy_segment_mq_finish(
         Ok(statistics) => match run.2 {
             Part1LegacySymbols::Raw(_) => (Err(ht_reader_error(crate::MalformedKind::InvalidMqState)), s),
             Part1LegacySymbols::Mq(mq) => {
-                let term = if s.style.predictable_termination { part1_mq_termination(mq) } else { Ok(()) };
+                let term = if s.style.predictable_termination && part1_legacy_segment_terminated(s) {
+                    part1_mq_termination(mq)
+                } else { Ok(()) };
                 match term {
                     Err(error) => (Err(error), s),
                     Ok(()) => part1_legacy_segment_account(
@@ -887,7 +894,9 @@ pub open spec fn part1_legacy_segment_raw_finish(
         Ok(statistics) => match run.2 {
             Part1LegacySymbols::Mq(_) => (Err(ht_reader_error(crate::MalformedKind::InvalidMqState)), s),
             Part1LegacySymbols::Raw(raw) => {
-                let term = if s.style.predictable_termination { part1_raw_reader_termination(raw) } else { Ok(()) };
+                let term = if s.style.predictable_termination && part1_legacy_segment_terminated(s) {
+                    part1_raw_reader_termination(raw)
+                } else { Ok(()) };
                 match term {
                     Err(error) => (Err(error), s),
                     Ok(()) => part1_legacy_segment_account(s, bytes, count, statistics),

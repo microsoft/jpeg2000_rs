@@ -385,8 +385,8 @@ fn has_invalid_root_cmap_trailing_entry(input: &[u8], payload_pos: usize, npc: u
         let entry_pos = payload_pos + 4 * idx;
         let valid = input[entry_pos] == 0
             && input[entry_pos + 1] == 0
-            && ((input[entry_pos + 2] == 0 && input[entry_pos + 3] == 0)
-                || (input[entry_pos + 2] == 1 && input[entry_pos + 3] < npc));
+            && input[entry_pos + 2] == 1
+            && input[entry_pos + 3] < npc;
         if !valid {
             return true;
         }
@@ -906,6 +906,47 @@ fn recover_mono_mct(
 
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures crate::recovery::repair_outcome(result)
+            == crate::specs::part2_framing_repair_trailing_eol(input@, limits, error)
+        || (crate::specs::part2_framing_repair_trailing_eol(input@, limits, error).is_ok()
+            && crate::recovery::repair_outcome(result) == Err(DecodeError::AllocationFailed)),
+))]
+fn recover_trailing_eol(
+    input: &[u8],
+    limits: &ResourceLimits,
+    error: DecodeError,
+) -> Result<Vec<u8>, DecodeError> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal(crate::recovery::repair_outcome);
+        reveal(crate::specs::raw_repair_result);
+    }
+    let end = if input.len() >= 4
+        && input[input.len() - 4] == 0xff
+        && input[input.len() - 3] == 0xd9
+        && input[input.len() - 2] == 0x0d
+        && input[input.len() - 1] == 0x0a
+    {
+        input.len() - 2
+    } else if input.len() >= 3
+        && input[input.len() - 3] == 0xff
+        && input[input.len() - 2] == 0xd9
+        && (input[input.len() - 1] == 0x0a || input[input.len() - 1] == 0x0d)
+    {
+        input.len() - 1
+    } else {
+        return Err(error);
+    };
+    admit_framing_repair(end, limits)?;
+    let repaired = crate::allocation::copy_values(&input[..end])?;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(repaired@ =~= input@.subrange(0, end as int));
+    }
+    Ok(repaired)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result =>
+    ensures crate::recovery::repair_outcome(result)
             == crate::specs::part2_framing_repair_value(input@, limits, error)
         || (crate::specs::part2_framing_repair_value(input@, limits, error).is_ok()
             && crate::recovery::repair_outcome(result) == Err(DecodeError::AllocationFailed)),
@@ -928,6 +969,10 @@ fn recover_pdf_framing_inner(
             offset,
             kind: MalformedKind::MissingRequiredStructure,
         } => recover_missing_structure(input, limits, offset, error),
+        DecodeError::MalformedInput {
+            kind: MalformedKind::InvalidTilePart,
+            ..
+        } => recover_trailing_eol(input, limits, error),
         DecodeError::MalformedInput {
             offset: 0,
             kind: MalformedKind::ContainerCodestreamMismatch,

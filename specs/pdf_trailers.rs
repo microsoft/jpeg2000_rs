@@ -687,9 +687,18 @@ pub(crate) open spec fn part2_trailer_selected_value(
     decreases if index < tiles.len() { (tiles.len() - index) as nat } else { 0nat },
 {
     if index >= tiles.len() {
-        part2_trailer_reported(
-            part2_assemble_prepared(crate::image::assembly_size_view(size), before.prepared, Some((region, discard)),
-                crate::limits::resource_decoded_bytes_limit(limits)), discarded)
+        if part2_has_mixed_tile_fractions(before.prepared) {
+            match part2_normalize_mixed_tile_fractions(before.prepared) {
+                Err(error) => Err(error),
+                Ok(normalized) => part2_trailer_reported(
+                    part2_assemble_prepared(crate::image::assembly_size_view(size), normalized, Some((region, discard)),
+                        crate::limits::resource_decoded_bytes_limit(limits)), discarded),
+            }
+        } else {
+            part2_trailer_reported(
+                part2_assemble_prepared(crate::image::assembly_size_view(size), before.prepared, Some((region, discard)),
+                    crate::limits::resource_decoded_bytes_limit(limits)), discarded)
+        }
     } else {
         match part2_collect_tile_parts(parts, tiles[index as int]) {
             Err(error) => Err(error),
@@ -702,19 +711,54 @@ pub(crate) open spec fn part2_trailer_selected_value(
     }
 }
 
+pub(crate) open spec fn part2_trailer_assembly_normalized_run(
+    size: Part1AssemblySize, normalized: Seq<Part1AssemblyTile>, region: [u32; 4], discard: u8,
+    maximum: u64, discarded: u8, single_tile: bool, events: Seq<Part2JpipSnapshotEvent>,
+) -> Part2ColdRun<Part2TrailerReconstructed> {
+    part2_jpip_snapshot_bind(
+        part2_owned_prepared_selected_run(size, normalized, region, discard, maximum, single_tile, events),
+        |image: Part1DecodedImageModel, rest| Some((part2_trailer_reported(Ok(image), discarded), rest)),
+    )
+}
 pub(crate) open spec fn part2_trailer_assembly_run(size:Part1AssemblySize,prepared:Seq<Part1AssemblyTile>,region:[u32;4],discard:u8,maximum:u64,discarded:u8,
     single_tile:bool,events:Seq<Part2JpipSnapshotEvent>)->Part2ColdRun<Part2TrailerReconstructed> {
-    part2_jpip_snapshot_bind(part2_owned_prepared_selected_run(size,prepared,region,discard,maximum,single_tile,events),
-        |image:Part1DecodedImageModel,rest|Some((part2_trailer_reported(Ok(image),discarded),rest)))
+    if part2_has_mixed_tile_fractions(prepared) {
+        match part2_normalize_mixed_tile_fractions(prepared) {
+            Err(error) => Some((Err(error), events)),
+            Ok(normalized) => part2_trailer_assembly_normalized_run(size, normalized, region, discard, maximum, discarded, single_tile, events),
+        }
+    } else {
+        part2_jpip_snapshot_bind(part2_owned_prepared_selected_run(size,prepared,region,discard,maximum,single_tile,events),
+            |image:Part1DecodedImageModel,rest|Some((part2_trailer_reported(Ok(image),discarded),rest)))
+    }
 }
+pub(crate) proof fn part2_trailer_norm_error(
+    root: spec_fn(Seq<Part2JpipSnapshotEvent>) -> Part2ColdRun<Part2TrailerReconstructed>,
+    child: spec_fn(Seq<Part2JpipSnapshotEvent>) -> Part2ColdRun<Part2TrailerReconstructed>,
+    prefix: Seq<Part2JpipSnapshotEvent>,
+    error: crate::DecodeError,
+)
+    requires
+        forall|events| #[trigger] root(prefix + events) == child(events),
+        forall|events| #[trigger] child(events) == Some((Err::<Part2TrailerReconstructed, crate::DecodeError>(error), events)),
+    ensures
+        part2_cold_framed(root, Err(error)),
+{
+    part2_cold_pure::<Part2TrailerReconstructed>(Err(error));
+    part2_decode_eta(child, Err(error));
+    part2_cold_prefix_result(root, child, prefix, Err(error));
+}
+
 pub(crate) proof fn part2_trailer_assembly_observed(size:Part1AssemblySize,prepared:Seq<Part1AssemblyTile>,region:[u32;4],discard:u8,maximum:u64,discarded:u8,
-    single_tile:bool,result:Result<Part1DecodedImageModel,crate::DecodeError>)
-    requires part2_owned_prepared_selected_result(size,prepared,region,discard,maximum,single_tile,result),
+    single_tile:bool,normalized:Seq<Part1AssemblyTile>,result:Result<Part1DecodedImageModel,crate::DecodeError>)
+    requires part2_normalize_mixed_tile_fractions(prepared) == Ok(normalized),
+        part2_owned_prepared_selected_result(size,normalized,region,discard,maximum,single_tile,result),
     ensures part2_cold_framed(|events|part2_trailer_assembly_run(size,prepared,region,discard,maximum,discarded,single_tile,events),part2_trailer_reported(result,discarded)),
 {
     if let Ok(image)=result{part2_cold_pure(part2_trailer_reported(Ok(image),discarded));}
-    part2_cold_bind(|events|part2_owned_prepared_selected_run(size,prepared,region,discard,maximum,single_tile,events),
+    part2_cold_bind(|events|part2_owned_prepared_selected_run(size,normalized,region,discard,maximum,single_tile,events),
         |image:Part1DecodedImageModel,rest|Some((part2_trailer_reported(Ok(image),discarded),rest)),result,part2_trailer_reported(result,discarded));
+    part2_decode_eta(|events|part2_trailer_assembly_run(size,prepared,region,discard,maximum,discarded,single_tile,events),part2_trailer_reported(result,discarded));
 }
 #[verifier::opaque]
 pub(crate) open spec fn part2_trailer_selected_run(
@@ -768,9 +812,17 @@ pub(crate) proof fn part2_trailer_selected_normal(
     if index >= tiles.len() {
         let size=crate::image::assembly_size_view(size);let maximum=crate::limits::resource_decoded_bytes_limit(limits);
         let single_tile=tiles.len()==1;
-        part2_owned_prepared_selected_normal(size,before.prepared,region,discard,maximum,single_tile);
-        part2_trailer_assembly_observed(size,before.prepared,region,discard,maximum,discarded,single_tile,part2_assemble_prepared(size,before.prepared,Some((region,discard)),maximum));
-        part2_decode_eta(|events|part2_trailer_assembly_run(size,before.prepared,region,discard,maximum,discarded,single_tile,events),result);
+        match part2_normalize_mixed_tile_fractions(before.prepared) {
+            Err(_) => {
+                part2_cold_pure::<Part2TrailerReconstructed>(result);
+                part2_decode_eta(|events|part2_trailer_assembly_run(size,before.prepared,region,discard,maximum,discarded,single_tile,events),result);
+            }
+            Ok(normalized) => {
+                part2_owned_prepared_selected_normal(size,normalized,region,discard,maximum,single_tile);
+                part2_trailer_assembly_observed(size,before.prepared,region,discard,maximum,discarded,single_tile,normalized,part2_assemble_prepared(size,normalized,Some((region,discard)),maximum));
+                part2_decode_eta(|events|part2_trailer_assembly_run(size,before.prepared,region,discard,maximum,discarded,single_tile,events),result);
+            }
+        }
     } else {
         let collected = part2_collect_tile_parts(parts, tiles[index as int]);
         part2_collected_parts_normal(parts, tiles[index as int]);

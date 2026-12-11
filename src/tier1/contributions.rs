@@ -452,7 +452,7 @@ impl Tier1CodeBlockDecoder {
 
     #[cfg(all(feature = "best-effort-packet-recovery", not(verus_keep_ghost)))]
     pub(crate) const fn exceeds_bitplanes(&self, zero_bitplanes: u16) -> bool {
-        zero_bitplanes > self.bitplane
+        self.zero_bitplanes.is_none() && zero_bitplanes > self.bitplane
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(_result =>

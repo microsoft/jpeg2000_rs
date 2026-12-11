@@ -1345,6 +1345,7 @@ pub fn decode_pdf_compatible(
     proof_decl! {
         let ghost base = |bytes, calls| crate::specs::part2_pdf_count_typed_run(bytes,
             crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options), calls);
+        let ghost finish = |orig, rep, res| crate::specs::part2_framing_finish_typed(orig, rep, res);
     }
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -1360,7 +1361,10 @@ pub fn decode_pdf_compatible(
     let error = match first {
         Err(
             error @ DecodeError::MalformedInput {
-                kind: MalformedKind::InvalidBoxLength | MalformedKind::MissingRequiredStructure,
+                kind:
+                    MalformedKind::InvalidBoxLength
+                    | MalformedKind::MissingRequiredStructure
+                    | MalformedKind::InvalidTilePart,
                 ..
             },
         )
@@ -1374,7 +1378,7 @@ pub fn decode_pdf_compatible(
             #[cfg(verus_keep_ghost)]
             proof! {
                 crate::specs::part2_framing_passthrough(input@, crate::options::decode_options_limits(options),
-                    base, pdf_typed_outcome(other));
+                    base, finish, pdf_typed_outcome(other));
             }
             return other;
         }
@@ -1385,7 +1389,7 @@ pub fn decode_pdf_compatible(
         reveal(crate::recovery::repair_outcome);
         if let Err(failure) = repaired {
             crate::specs::part2_framing_repair_failed(input@, crate::options::decode_options_limits(options),
-                base, error, failure);
+                base, finish, error, failure);
         }
     }
     let repaired = repaired?;
@@ -1396,9 +1400,18 @@ pub fn decode_pdf_compatible(
         crate::specs::part2_decode_eta(|events| crate::specs::part2_pdf_count_typed_run(repaired@,
             crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options), events), pdf_typed_outcome(decoded));
         crate::specs::part2_framing_retried(input@, crate::options::decode_options_limits(options),
-            base, error, repaired@, pdf_typed_outcome(decoded));
+            base, finish, error, repaired@, pdf_typed_outcome(decoded));
     }
-    decoded
+    let trimmed = if repaired.len() < input.len() && input.len() - repaired.len() <= 2 {
+        (input.len() - repaired.len()) as u8
+    } else {
+        0_u8
+    };
+    let mut decoded = decoded?;
+    if trimmed != 0 {
+        decoded.recovery = record_pdf_eol(decoded.recovery, trimmed);
+    }
+    Ok(decoded)
 }
 
 /// The same reported framing repairs while retaining centered sample headroom.
@@ -1418,6 +1431,7 @@ pub fn decode_pdf_reconstructed(
     proof_decl! {
         let ghost base = |bytes, calls| crate::specs::part2_pdf_count_reconstructed_run(bytes,
             crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options), calls);
+        let ghost finish = |orig, rep, res| crate::specs::part2_framing_finish_reconstructed(orig, rep, res);
     }
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -1433,7 +1447,10 @@ pub fn decode_pdf_reconstructed(
     let error = match first {
         Err(
             error @ DecodeError::MalformedInput {
-                kind: MalformedKind::InvalidBoxLength | MalformedKind::MissingRequiredStructure,
+                kind:
+                    MalformedKind::InvalidBoxLength
+                    | MalformedKind::MissingRequiredStructure
+                    | MalformedKind::InvalidTilePart,
                 ..
             },
         )
@@ -1447,7 +1464,7 @@ pub fn decode_pdf_reconstructed(
             #[cfg(verus_keep_ghost)]
             proof! {
                 crate::specs::part2_framing_passthrough(input@, crate::options::decode_options_limits(options),
-                    base, pdf_reconstructed_outcome(other));
+                    base, finish, pdf_reconstructed_outcome(other));
             }
             return other;
         }
@@ -1458,7 +1475,7 @@ pub fn decode_pdf_reconstructed(
         reveal(crate::recovery::repair_outcome);
         if let Err(failure) = repaired {
             crate::specs::part2_framing_repair_failed(input@, crate::options::decode_options_limits(options),
-                base, error, failure);
+                base, finish, error, failure);
         }
     }
     let repaired = repaired?;
@@ -1469,9 +1486,18 @@ pub fn decode_pdf_reconstructed(
         crate::specs::part2_decode_eta(|events| crate::specs::part2_pdf_count_reconstructed_run(repaired@,
             crate::options::decode_selection_view(requested), crate::options::decode_options_limits(options), events), pdf_reconstructed_outcome(decoded));
         crate::specs::part2_framing_retried(input@, crate::options::decode_options_limits(options),
-            base, error, repaired@, pdf_reconstructed_outcome(decoded));
+            base, finish, error, repaired@, pdf_reconstructed_outcome(decoded));
     }
-    decoded
+    let trimmed = if repaired.len() < input.len() && input.len() - repaired.len() <= 2 {
+        (input.len() - repaired.len()) as u8
+    } else {
+        0_u8
+    };
+    let mut decoded = decoded?;
+    if trimmed != 0 {
+        decoded.recovery = record_pdf_eol(decoded.recovery, trimmed);
+    }
+    Ok(decoded)
 }
 
 /// Inspect with the same bounded count, EOL, and framing repair admission as PDF decoding.
@@ -1489,6 +1515,7 @@ pub fn inspect_pdf_compatible(
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost base = |bytes, calls| crate::specs::part2_pdf_count_inspect_run(bytes, crate::options::decode_options_limits(options), calls);
+        let ghost finish = |_orig, _rep, res: Result<crate::specs::Part2RawCodestreamInfo, DecodeError>| res;
     }
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -1505,7 +1532,10 @@ pub fn inspect_pdf_compatible(
     let error = match first {
         Err(
             error @ DecodeError::MalformedInput {
-                kind: MalformedKind::InvalidBoxLength | MalformedKind::MissingRequiredStructure,
+                kind:
+                    MalformedKind::InvalidBoxLength
+                    | MalformedKind::MissingRequiredStructure
+                    | MalformedKind::InvalidTilePart,
                 ..
             },
         )
@@ -1520,7 +1550,7 @@ pub fn inspect_pdf_compatible(
             proof! {
                 if let Ok(info) = &other { codestream::complete_codestream_info_known_fields(info); }
                 crate::specs::part2_framing_passthrough(input@, crate::options::decode_options_limits(options),
-                    base, codestream::complete_codestream_info_outcome(other));
+                    base, finish, codestream::complete_codestream_info_outcome(other));
             }
             return other;
         }
@@ -1531,7 +1561,7 @@ pub fn inspect_pdf_compatible(
         reveal(crate::recovery::repair_outcome);
         if let Err(failure) = repaired {
             crate::specs::part2_framing_repair_failed(input@, crate::options::decode_options_limits(options),
-                base, error, failure);
+                base, finish, error, failure);
         }
     }
     let repaired = repaired?;
@@ -1542,7 +1572,7 @@ pub fn inspect_pdf_compatible(
         crate::specs::part2_decode_eta(|events| crate::specs::part2_pdf_count_inspect_run(repaired@,
             crate::options::decode_options_limits(options), events), codestream::complete_codestream_info_outcome(inspected));
         crate::specs::part2_framing_retried(input@, crate::options::decode_options_limits(options),
-            base, error, repaired@, codestream::complete_codestream_info_outcome(inspected));
+            base, finish, error, repaired@, codestream::complete_codestream_info_outcome(inspected));
     }
     inspected
 }
