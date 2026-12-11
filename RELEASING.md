@@ -100,9 +100,33 @@ preparing any subsequent version.
 
 ## 0.3 release line
 
-The `release/0.3` decoder manifest is version 0.3.1 with
+The `release/0.3` decoder manifest is version 0.3.2 with
 `publish = ["crates-io"]`; `main` advances separately to unpublished 0.4
-development with publication disabled. Version 0.3.1 builds on the published
+development with publication disabled. Version 0.3.2 builds on the published
+[0.3.1](https://crates.io/crates/jpeg2000-decoder/0.3.1) baseline with:
+
+- Best-effort multi-layer packet recovery fix in
+  `Tier1CodeBlockDecoder::exceeds_bitplanes` so subsequent quality layers are
+  not dropped after initial code-block inclusion (#576, #585).
+- Per-tile mixed 5/3 (`fraction_bits == 0`) and 9/7 (`fraction_bits == 16`)
+  wavelet override normalization before tile assembly across full, selected,
+  and trailer decode paths (ITU-T T.800 Table A.12) while keeping
+  `image::assembly` strict (#577, #585).
+- Legacy Tier-1 ERTERM (`predictable_termination`) validation gated on actual
+  coding-pass segment termination so unterminated mid-segment `BYPASS | ERTERM`
+  replays succeed (#578, #585).
+- Single-codestream PDF JPX `rreq` ITU-T T.801 §M.11.1 unsupported-mask
+  evaluation against full/display requirement masks and standard feature `56`
+  support (#579, #585).
+- Best-effort recovery for missing trailing EOC on sized `TNsot = 0`
+  single-tile and sole-present-tile multi-tile streams (raw and JP2-wrapped)
+  and JP2-wrapped `jp2c` payload offset resolution when trimming `TrailingData`
+  (#580, #582, #585).
+- Composition of trailing PDF EOL trimming with off-by-one `TNsot` repair in
+  PDF compatibility framing repair, plus normalization of all-zero trailing
+  entries in root-level `cmap` boxes (#581, #583, #585).
+
+Version 0.3.1 built on the published
 [0.3.0](https://crates.io/crates/jpeg2000-decoder/0.3.0) baseline with:
 
 - Bounded PDF-compatible framing repairs for oversized `jp2c`/trailing boxes,
