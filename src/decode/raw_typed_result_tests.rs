@@ -2497,6 +2497,35 @@ fn pdf_framing_repair_normalizes_uninitialized_root_cmap_trailing_entries() {
     }
     assert!(crate::decode_pdf_compatible_compact(&uninit_cmap_jp2, &options, &selection).is_ok());
 
+    // #583: All-zero trailing entries (00 00 00 00) in root-level cmap are also normalized
+    // to palette columns 1..npc-1 instead of being left as raw Direct mappings.
+    let zero_cmap = box32(
+        *b"cmap",
+        &[
+            0x00, 0x00, 0x01, 0x00, // entry 0: valid (0, 1, 0)
+            0x00, 0x00, 0x00, 0x00, // entry 1: zero-initialized
+            0x00, 0x00, 0x00, 0x00, // entry 2: zero-initialized
+            0x00, 0x00, 0x00, 0x00, // entry 3: zero-initialized
+            0x00, 0x00, 0x00, 0x00, // entry 4: zero-initialized
+        ],
+    );
+    let mut zero_cmap_jp2 = Vec::new();
+    zero_cmap_jp2.extend_from_slice(&base_jp2[..jp2h_end]);
+    zero_cmap_jp2.extend_from_slice(&pclr);
+    zero_cmap_jp2[jp2h_pos..jp2h_pos + 4]
+        .copy_from_slice(&((jp2h_len + pclr.len()) as u32).to_be_bytes());
+    zero_cmap_jp2.extend_from_slice(&zero_cmap);
+    zero_cmap_jp2.extend_from_slice(&base_jp2[jp2h_end..]);
+    assert!(decode_jp2(&zero_cmap_jp2, &options).is_err());
+    let zero_decoded = crate::decode_pdf_compatible(&zero_cmap_jp2, &options, &selection).unwrap();
+    assert_eq!(zero_decoded.image.components().len(), 5);
+    for (col, expected_val) in [10_u64, 20, 30, 40, 50].into_iter().enumerate() {
+        assert_eq!(
+            zero_decoded.image.component(col as u16).unwrap().samples(),
+            &TypedSamples::Unsigned(vec![expected_val])
+        );
+    }
+
     // Valid non-identity root-level cmap (reversed trailing columns) is preserved without overwriting.
     let valid_custom_cmap = box32(
         *b"cmap",
@@ -2628,6 +2657,124 @@ fn maximum_layers_hardened_default_and_with_maximum_layers_setter() {
             actual: 1_000,
         })
     );
+}
+
+#[test]
+fn pdf_compat_composes_trailing_eol_with_off_by_one_tnsot_repair() {
+    let options = DecodeOptions::default();
+    let selection = DecodeSelection::full_image();
+    // 1x1 2-layer stream split into 2 tile-parts (TPsot=0, 1) with off-by-one TNsot=1 (should be 2).
+    let raw_2tp: &[u8] = &[
+        0xff, 0x4f, 0xff, 0x51, 0x00, 0x29, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+        0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+        0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x07, 0x01, 0x01,
+        0xff, 0x52, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x04, 0x04, 0x00, 0x01, 0xff,
+        0x5c, 0x00, 0x04, 0x40, 0x40,
+        // Tile-part 0: Psot=15, TPsot=0, TNsot=1 (off-by-one)
+        0xff, 0x90, 0x00, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x01, 0xff, 0x93, 0x00,
+        // Tile-part 1: Psot=15, TPsot=1, TNsot=1 (off-by-one)
+        0xff, 0x90, 0x00, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x01, 0x01, 0xff, 0x93, 0x00,
+        0xff, 0xd9,
+    ];
+    let mut jp2_base = jp2_for_codestream(raw_2tp, 1, 1);
+    let jp2c_pos = jp2_base.windows(4).position(|w| w == b"jp2c").unwrap() - 4;
+    jp2_base[jp2c_pos..jp2c_pos + 4].copy_from_slice(&0_u32.to_be_bytes()); // LBox = 0 (to EOF)
+
+    let expected = crate::decode_pdf_compatible(&jp2_base, &options, &selection)
+        .unwrap()
+        .image;
+    for eol in [&b"\n"[..], &b"\r"[..], &b"\r\n"[..]] {
+        let mut with_eol = jp2_base.clone();
+        with_eol.extend_from_slice(eol);
+        assert!(decode_jp2(&with_eol, &options).is_err());
+        assert_eq!(
+            crate::inspect_pdf_compatible(&with_eol, &options)
+                .unwrap()
+                .image_size
+                .width,
+            1
+        );
+        let decoded = crate::decode_pdf_compatible(&with_eol, &options, &selection).unwrap();
+        assert_eq!(decoded.image, expected);
+        assert_eq!(decoded.recovery.discarded_pdf_eol_bytes, eol.len() as u8);
+        assert_eq!(decoded.recovery.corrected_tile_part_count_fields, 2);
+        let recon = crate::decode_pdf_reconstructed(&with_eol, &options, &selection).unwrap();
+        assert_eq!(recon.recovery.discarded_pdf_eol_bytes, eol.len() as u8);
+        assert_eq!(recon.recovery.corrected_tile_part_count_fields, 2);
+        assert!(crate::decode_pdf_compatible_compact(&with_eol, &options, &selection).is_ok());
+    }
+}
+
+#[test]
+fn per_tile_mixed_53_and_97_wavelet_overrides_decode_across_all_paths() {
+    let options = DecodeOptions::default();
+    let selection = DecodeSelection::full_image();
+    // 2x1 8-bit unsigned grayscale image, 1x1 tiles (Tile 0 and Tile 1):
+    // Main header COD uses irreversible 9/7 (xform=0, QCD irreversible scalar derived).
+    // Tile 0 overrides COD to reversible 5/3 (xform=1) + QCD reversible (no quantization).
+    // Tile 1 inherits main header 9/7 irreversible.
+    let mut mixed = Vec::new();
+    mixed.extend_from_slice(&[0xff, 0x4f]); // SOC
+    // SIZ: 2x1 image, 1x1 tiles, 1 component (8-bit unsigned)
+    mixed.extend_from_slice(&[
+        0xff, 0x51, 0x00, 0x29, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x07, 0x01, 0x01,
+    ]);
+    // Main COD: irreversible 9/7 (transform byte = 0x00), 0 decomp levels, 1 layer
+    mixed.extend_from_slice(&[
+        0xff, 0x52, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x04, 0x04, 0x00, 0x00,
+    ]);
+    // Main QCD: scalar derived irreversible (sqcd = 0x42 -> 2 guard bits, style 2; LL0 exp=8, mant=0)
+    mixed.extend_from_slice(&[0xff, 0x5c, 0x00, 0x05, 0x42, 0x40, 0x00]);
+    // Tile 0: overrides COD to reversible 5/3 (transform = 0x01) + QCD reversible (0x40, 0x40)
+    let tile0_cod: &[u8] = &[
+        0xff, 0x52, 0x00, 0x0c, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x04, 0x04, 0x00, 0x01,
+    ];
+    let tile0_qcd: &[u8] = &[0xff, 0x5c, 0x00, 0x04, 0x40, 0x40];
+    let tile0_psot = (12 + tile0_cod.len() + tile0_qcd.len() + 3) as u32;
+    mixed.extend_from_slice(&[0xff, 0x90, 0x00, 0x0a, 0x00, 0x00]);
+    mixed.extend_from_slice(&tile0_psot.to_be_bytes());
+    mixed.extend_from_slice(&[0x00, 0x01]);
+    mixed.extend_from_slice(tile0_cod);
+    mixed.extend_from_slice(tile0_qcd);
+    mixed.extend_from_slice(&[0xff, 0x93, 0x00]);
+    // Tile 1: inherits irreversible 9/7
+    mixed.extend_from_slice(&[
+        0xff, 0x90, 0x00, 0x0a, 0x00, 0x01, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x01, 0xff, 0x93, 0x00,
+    ]);
+    mixed.extend_from_slice(&[0xff, 0xd9]); // EOC
+
+    let full = decode_codestream(&mixed, &options).unwrap();
+    assert_eq!((full.width(), full.height()), (2, 1));
+    assert_eq!(
+        full.component(0).unwrap().samples(),
+        &TypedSamples::Unsigned(vec![128, 128])
+    );
+    assert_eq!(
+        decode_codestream_selected(&mixed, &options, &selection).unwrap(),
+        full
+    );
+    let recon = crate::decode_codestream_reconstructed(&mixed, &options).unwrap();
+    assert_eq!(recon.component(0).unwrap().fraction_bits(), 16);
+    assert_eq!(recon.component(0).unwrap().samples(), &[0, 0]);
+    assert_eq!(
+        crate::decode_pdf_compatible(&mixed, &options, &selection)
+            .unwrap()
+            .image,
+        full
+    );
+    assert_eq!(
+        crate::decode_pdf_reconstructed(&mixed, &options, &selection)
+            .unwrap()
+            .image,
+        recon
+    );
+    match crate::decode_codestream_selected_compact(&mixed, &options, &selection).unwrap() {
+        crate::DecodedImageOutput::Wide(wide) => assert_eq!(wide, full),
+        crate::DecodedImageOutput::Compact(_) => panic!("mixed fraction tiles must route safely"),
+    }
+    assert!(crate::decode_pdf_compatible_compact(&mixed, &options, &selection).is_ok());
 }
 
 #[test]

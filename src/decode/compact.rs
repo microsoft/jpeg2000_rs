@@ -4391,6 +4391,21 @@ fn try_decode_single_tile_compact(
         reveal_with_fuel(crate::specs::part2_selected_layout_tiles, 2);
         reveal_with_fuel(crate::specs::part2_trailer_selected_value, 2);
         assert(Seq::<crate::specs::Part1AssemblyTile>::empty() + post_tiles =~= post_tiles);
+        assert(!crate::specs::part2_has_mixed_tile_fractions(post_tiles)) by {
+            reveal(crate::specs::part2_has_mixed_tile_fractions);
+            reveal(crate::specs::part2_component_has_fraction16);
+            if crate::specs::part2_has_mixed_tile_fractions(post_tiles) {
+                let i = choose|i: int| 0 <= i < post_tiles.len()
+                    && post_tiles[i].5 == 0u8
+                    && crate::specs::part2_component_has_fraction16(post_tiles, post_tiles[i].0);
+                let j = choose|j: int| 0 <= j < post_tiles.len()
+                    && post_tiles[j].0 == post_tiles[i].0
+                    && post_tiles[j].5 == 16u8;
+                assert(finalized_tile_plane_ok(size, post_tiles, i, final_planes_seq[i]));
+                assert(finalized_tile_plane_ok(size, post_tiles, j, final_planes_seq[j]));
+                assert(i == j);
+            }
+        };
     }
     Some(image)
 }
@@ -4616,6 +4631,7 @@ fn try_decode_multi_tile_compact<'data>(
             out_planes.len() == comp_count && cursors.len() == comp_count && fbs.len() == comp_count,
             ghost_planes.len() == comp_count && init_planes.len() == comp_count,
             optional_index_matches(codestream::tile_parts_owned_view(layout.tile_parts@), index),
+            forall|t: int| 0 <= t < all_prepared.len() ==> #[trigger] all_prepared[t].0 < comp_count as u16,
             forall|k: int| 0 <= k < comp_count ==>
                 compact_component_plan_valid(size, selection.region, header.0, k, #[trigger] comp_plans@[k]),
             forall|k: int| 0 <= k < comp_count ==>
@@ -4879,6 +4895,15 @@ fn try_decode_multi_tile_compact<'data>(
         proof! {
             reveal_with_fuel(crate::specs::part2_selected_layout_tiles, 1);
             reveal_with_fuel(crate::specs::part2_trailer_selected_value, 1);
+            assert forall|t: int| 0 <= t < next_prepared.len() implies #[trigger] next_prepared[t].0 < comp_count as u16 by {
+                if t < all_prepared.len() {
+                    assert(next_prepared[t] == all_prepared[t]);
+                } else {
+                    let j = t - all_prepared.len();
+                    assert(next_prepared[t] == post_tiles[j]);
+                    assert(finalized_tile_plane_ok(size, post_tiles, j, final_planes_seq[j]));
+                }
+            };
             all_prepared = next_prepared;
         }
         counters = next_counters;
@@ -5108,6 +5133,33 @@ fn try_decode_multi_tile_compact<'data>(
         );
         reveal_with_fuel(crate::specs::part2_selected_layout_tiles, 1);
         reveal_with_fuel(crate::specs::part2_trailer_selected_value, 1);
+        assert(!crate::specs::part2_has_mixed_tile_fractions(all_prepared)) by {
+            reveal(crate::specs::part2_has_mixed_tile_fractions);
+            reveal(crate::specs::part2_component_has_fraction16);
+            if crate::specs::part2_has_mixed_tile_fractions(all_prepared) {
+                let i = choose|i: int| 0 <= i < all_prepared.len()
+                    && all_prepared[i].5 == 0u8
+                    && crate::specs::part2_component_has_fraction16(all_prepared, all_prepared[i].0);
+                let j = choose|j: int| 0 <= j < all_prepared.len()
+                    && all_prepared[j].0 == all_prepared[i].0
+                    && all_prepared[j].5 == 16u8;
+                let c = all_prepared[i].0 as int;
+                assert(0 <= c < comp_count);
+                let d = dims_seq[c];
+                let cr = crops_seq[c];
+                let area = (d.1 as nat) * (d.2 as nat);
+                let init_p: crate::specs::Part1AssemblyPlane = (
+                    d.1, d.2, None,
+                    Seq::new(area, |_idx: int| 0i64),
+                    Seq::new(area, |_idx: int| false),
+                );
+                crate::specs::part1_assembly_tiles_prefix_uniform_fraction(
+                    init_p, all_prepared, c as u16, Some(cr), all_prepared.len(),
+                );
+                assert(Some(all_prepared[i].5) == ghost_planes[c].2);
+                assert(Some(all_prepared[j].5) == ghost_planes[c].2);
+            }
+        };
     }
     Some(image)
 }
