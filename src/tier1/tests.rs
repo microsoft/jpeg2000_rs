@@ -1548,6 +1548,49 @@ fn legacy_contribution_work_phase_matches_wide_native_extrema_and_error_priority
 }
 
 #[test]
+fn erterm_predictable_termination_is_skipped_on_unterminated_mid_segment_replays() {
+    let limits = ResourceLimits::default();
+
+    // 1. Mid-segment MQ replay (pass 0 of initial 10-pass segment, BYPASS | ERTERM without TERMALL):
+    // non-predictable trailing bytes (0x00, 0x00, 0x00) must NOT fail ERTERM mid-segment.
+    let style = Tier1CodingStyle::from_code_block_style(0x11).unwrap();
+    assert!(style.selective_arithmetic_coding_bypass && style.predictable_termination);
+    assert!(!style.terminate_all_passes);
+    let mut mq_dec = Tier1CodeBlockDecoder::new(4, 4, 8, SubbandOrientation::Ll, style).unwrap();
+    mq_dec.set_zero_bitplanes(0).unwrap();
+    assert!(
+        mq_dec
+            .decode_legacy_contribution(&[0x00, 0x00, 0x00], 1, &limits)
+            .is_ok()
+    );
+
+    // 2. Mid-segment RAW replay (pass 10 of 2-pass RAW segment 10..11, BYPASS | ERTERM):
+    // 0x80 fails ERTERM on a terminated 2-pass RAW segment, but must succeed when only pass 10
+    // (unterminated) is decoded; completing pass 11 with invalid 0x80 must still fail ERTERM.
+    let mut raw_dec = legacy_raw_pair_decoder(1);
+    raw_dec.style.predictable_termination = true;
+    assert!(
+        raw_dec
+            .decode_legacy_contribution(&[0x80], 1, &limits)
+            .is_ok()
+    );
+
+    let mut terminated_raw = legacy_raw_pair_decoder(1);
+    terminated_raw.style.predictable_termination = true;
+    assert_eq!(
+        terminated_raw.decode_legacy_segment(&[0x80], 2, &limits),
+        Err(invalid_code_block())
+    );
+    let mut terminated_raw_ok = legacy_raw_pair_decoder(1);
+    terminated_raw_ok.style.predictable_termination = true;
+    assert!(
+        terminated_raw_ok
+            .decode_legacy_segment(&[0xaa], 2, &limits)
+            .is_ok()
+    );
+}
+
+#[test]
 fn legacy_segment_pair_has_independent_complete_state_and_predictable_error_effects() {
     for reset in [false, true] {
         for predictable in [false, true] {

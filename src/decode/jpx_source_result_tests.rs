@@ -185,7 +185,13 @@ fn pdf_jpx_accepts_expanded_standard_rreq_feature_sets() {
     let expected = decode_jpx_codestream_selected(&jpx, 0, &options, &selection).unwrap();
 
     // Real-world rreq standard feature sets observed in single-codestream PDF JPX files.
-    let valid_feature_sets: &[&[u16]] = &[&[46], &[45], &[17], &[5, 55, 18, 1, 8, 12, 31, 20]];
+    let valid_feature_sets: &[&[u16]] = &[
+        &[46],
+        &[45],
+        &[17],
+        &[5, 55, 18, 1, 8, 12, 31, 20],
+        &[5, 56, 18, 1, 8, 12, 31, 20],
+    ];
     for base in [&jpx, &jpx_with_jp2_compat] {
         for &features in valid_feature_sets {
             let mut rreq = vec![1, 0x80, 0x80];
@@ -207,6 +213,53 @@ fn pdf_jpx_accepts_expanded_standard_rreq_feature_sets() {
             assert!(crate::decode_pdf_compatible_compact(&input, &options, &selection).is_ok());
         }
     }
+
+    // #579: ITU-T T.801 §M.11.1 mask semantics: ml=2, FUAM=0xff00, DCM=0x00ff (bits 0..7 have zero
+    // features referencing them), 8 supported features including SF 56 in bits 8..15.
+    let mut cielab_rreq = vec![2, 0xff, 0x00, 0x00, 0xff, 0, 8];
+    for (sf, mask) in [
+        (5_u16, 0x8000_u16),
+        (56, 0x4000),
+        (18, 0x2000),
+        (1, 0x1000),
+        (8, 0x0800),
+        (12, 0x0400),
+        (31, 0x0200),
+        (20, 0x0100),
+    ] {
+        cielab_rreq.extend_from_slice(&sf.to_be_bytes());
+        cielab_rreq.extend_from_slice(&mask.to_be_bytes());
+    }
+    cielab_rreq.extend_from_slice(&[0, 0]);
+    let cielab_input = replace_jpx_fixture_box(
+        &jpx_with_jp2_compat,
+        jp2::BoxType::READER_REQUIREMENTS,
+        &cielab_rreq,
+    );
+    assert!(crate::inspect_pdf_compatible(&cielab_input, &options).is_ok());
+    assert_eq!(
+        crate::decode_pdf_compatible(&cielab_input, &options, &selection)
+            .unwrap()
+            .image,
+        expected
+    );
+
+    // Unsupported vendor feature overlapping FUAM/DCM must remain rejected.
+    let mut vendor_rreq = vec![1, 0x80, 0x80, 0, 1, 0, 5, 0x80, 0, 1];
+    vendor_rreq.extend_from_slice(&[0x42; 16]);
+    vendor_rreq.push(0x80);
+    let vendor_input =
+        replace_jpx_fixture_box(&jpx, jp2::BoxType::READER_REQUIREMENTS, &vendor_rreq);
+    assert!(matches!(
+        crate::inspect_pdf_compatible(&vendor_input, &options),
+        Err(DecodeError::UnsupportedFeature { .. })
+    ));
+
+    // Informational unsupported feature with mask disjoint from FUAM/DCM is admitted per §M.11.1.
+    let info_only_rreq = vec![1, 0x80, 0x80, 0, 2, 0, 5, 0x80, 0, 7, 0x40, 0, 0];
+    let info_input =
+        replace_jpx_fixture_box(&jpx, jp2::BoxType::READER_REQUIREMENTS, &info_only_rreq);
+    assert!(crate::inspect_pdf_compatible(&info_input, &options).is_ok());
 
     // Unsupported features (multiple layers, Part 2 extensions, fragmentation, unknown) stay rejected.
     for unsupported_sf in [2_u16, 6, 7, 9, 99] {

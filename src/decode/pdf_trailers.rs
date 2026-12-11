@@ -517,6 +517,27 @@ pub(super) fn decode_trailer_layout(
     let single_tile = selection.tiles.len() == 1;
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost prepared_before = prepared@; }
+    let norm = super::reconstruction::normalize_mixed_tile_fractions(&mut prepared);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if let Err(error) = norm {
+            let size = crate::image::assembly_size_view(&layout.info.image_size);
+            let values = prepared_components_view(prepared_before);
+            let maximum = crate::limits::resource_decoded_bytes_limit(limits);
+            let root = |events| crate::specs::part2_trailer_layout_run(source, requested_input, limits, events);
+            let child = |events| crate::specs::part2_trailer_assembly_run(size, values, selection.region, selection.discard_levels, maximum, discarded, single_tile, events);
+            assert(source.size == layout.info.image_size);
+            assert forall|events| root(prefix + events) == child(events) by {
+                assert(crate::specs::part2_trailer_layout_run(source, requested_input, limits, prefix + events)
+                    == crate::specs::part2_trailer_selected_run(&source.size, source.parts, source.capabilities, selection.tiles@, selection.region, selection.discard_levels, limits, index as nat,
+                        layout_accumulation_view(prepared_before, counters, work), discarded, events));
+            }
+            crate::specs::part2_trailer_norm_error(root, child, prefix, error);
+        }
+    }
+    norm?;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost normalized_view = prepared_components_view(prepared@); }
     let assembled = super::reconstruction::assemble_owned_prepared_selected(
         &layout.info.image_size,
         prepared,
@@ -531,7 +552,7 @@ pub(super) fn decode_trailer_layout(
         let values=prepared_components_view(prepared_before);
         let maximum=crate::limits::resource_decoded_bytes_limit(limits);
         let outcome=crate::image::decoded_image_outcome(assembled);
-        crate::specs::part2_trailer_assembly_observed(size,values,selection.region,selection.discard_levels,maximum,discarded,single_tile,outcome);
+        crate::specs::part2_trailer_assembly_observed(size,values,selection.region,selection.discard_levels,maximum,discarded,single_tile,normalized_view,outcome);
         let root=|events|crate::specs::part2_trailer_layout_run(source,requested_input,limits,events);
         let child=|events|crate::specs::part2_trailer_assembly_run(size,values,selection.region,selection.discard_levels,maximum,discarded,single_tile,events);
         assert(source.size==layout.info.image_size);

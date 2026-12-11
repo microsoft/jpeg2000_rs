@@ -35,21 +35,21 @@ pub(crate) open spec fn part2_pdf_rreq_feature_supported(feature: u64) -> bool {
         || feature == 8 || feature == 12
         || (17 <= feature && feature <= 39)
         || feature == 44 || feature == 45 || feature == 46
-        || feature == 55
+        || feature == 55 || feature == 56
 }
 
 #[verifier::opaque]
 pub(crate) open spec fn part2_pdf_rreq_features(
-    bytes: Seq<u8>, offset: u64, width: usize, count: u64, index: u64, position: usize, covered: u64,
+    bytes: Seq<u8>, offset: u64, width: usize, count: u64, index: u64, position: usize, unsupported_mask: u64,
 ) -> Result<(usize, u64), crate::DecodeError>
     decreases count as int - index as int,
 {
-    if index >= count { Ok((position, covered)) } else {
+    if index >= count { Ok((position, unsupported_mask)) } else {
         match part2_pdf_rreq_word(bytes, position, 2, offset) {
             Err(error) => Err(error), Ok(feature) => match part2_pdf_rreq_word(bytes, feature.1, width, offset) {
                 Err(error) => Err(error), Ok(mask) => part2_pdf_rreq_features(bytes, offset, width, count,
                     (index + 1) as u64, mask.1,
-                    if part2_pdf_rreq_feature_supported(feature.0) { covered | mask.0 } else { covered }),
+                    if part2_pdf_rreq_feature_supported(feature.0) { unsupported_mask } else { unsupported_mask | mask.0 }),
             },
         }
     }
@@ -57,15 +57,15 @@ pub(crate) open spec fn part2_pdf_rreq_features(
 
 #[verifier::opaque]
 pub(crate) open spec fn part2_pdf_rreq_vendors(
-    bytes: Seq<u8>, offset: u64, width: usize, count: u64, index: u64, position: usize,
-) -> Result<usize, crate::DecodeError>
+    bytes: Seq<u8>, offset: u64, width: usize, count: u64, index: u64, position: usize, unsupported_mask: u64,
+) -> Result<(usize, u64), crate::DecodeError>
     decreases count as int - index as int,
 {
-    if index >= count { Ok(position) } else if position as int + 16 > usize::MAX || position as int + 16 > bytes.len() {
+    if index >= count { Ok((position, unsupported_mask)) } else if position as int + 16 > usize::MAX || position as int + 16 > bytes.len() {
         Err(part2_pdf_rreq_error(offset))
     } else { match part2_pdf_rreq_word(bytes, (position as int + 16) as usize, width, offset) {
         Err(error) => Err(error),
-        Ok(mask) => part2_pdf_rreq_vendors(bytes, offset, width, count, (index+1) as u64, mask.1),
+        Ok(mask) => part2_pdf_rreq_vendors(bytes, offset, width, count, (index+1) as u64, mask.1, unsupported_mask | mask.0),
     }}
 }
 
@@ -84,10 +84,10 @@ pub(crate) open spec fn part2_pdf_rreq_after_features(
             if count as int + vendors.0 as int > u64::MAX { Err(part2_pdf_rreq_error(offset)) }
             else { match part2_pdf_rreq_work((count as int + vendors.0 as int) as u64, limit) {
                 Err(error) => Err(error), Ok(()) =>
-                    match part2_pdf_rreq_vendors(bytes, offset, width, vendors.0, 0, vendors.1) {
+                    match part2_pdf_rreq_vendors(bytes, offset, width, vendors.0, 0, vendors.1, features.1) {
                         Err(error) => Err(error),
-                        Ok(end) => if end != bytes.len() { Err(part2_pdf_rreq_error(offset)) }
-                            else if features.1 & full != full || features.1 & display != display {
+                        Ok(result) => if result.0 != bytes.len() { Err(part2_pdf_rreq_error(offset)) }
+                            else if (result.1 & full) != 0 || (result.1 & display) != 0 {
                                 Err(part2_pdf_rreq_unsupported())
                             } else { Ok(()) },
                     },

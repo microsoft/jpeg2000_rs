@@ -709,6 +709,28 @@ pub(super) fn decode_layout_selected(
     }
     #[cfg(verus_keep_ghost)]
     proof! { reveal_with_fuel(crate::specs::part2_selected_layout_tiles, 1); reveal(layout_accumulation_view); }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost before_norm = prepared_components_view(prepared@); }
+    let norm = super::reconstruction::normalize_mixed_tile_fractions(&mut prepared);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal_with_fuel(crate::specs::part2_selected_decode_run, 1);
+        reveal(crate::specs::part2_layout_decode_result);
+        if let Err(error) = norm {
+            let root = |events| crate::specs::part2_layout_decode_run(source, requested_input, limits, events);
+            let child = |events| Some((Err(error), events));
+            crate::specs::part2_cold_pure::<crate::specs::Part1DecodedImageModel>(Err(error));
+            assert(source.size == layout.info.image_size);
+            assert forall|events| root(prefix + events) == child(events) by {
+                assert(crate::specs::part2_layout_decode_run(source, requested_input, limits, prefix + events)
+                    == crate::specs::part2_selected_decode_run(&source.size, source.parts, source.capabilities, selection.tiles@,
+                        selection.region, selection.discard_levels, limits, selected_tile as nat,
+                        crate::specs::Part2DecodedLayoutTile { prepared: before_norm, counters: (total_packets, total_precincts, total_code_blocks), mct_work: total_mct_work }, events));
+            }
+            crate::specs::part2_cold_prefix_result(root, child, prefix, Err(error));
+        }
+    }
+    norm?;
     let assembled = assemble_prepared_components(
         &layout.info.image_size,
         &prepared,
@@ -728,7 +750,7 @@ pub(super) fn decode_layout_selected(
             assert(crate::specs::part2_layout_decode_run(source,requested_input,limits,prefix+events)
                 ==crate::specs::part2_selected_decode_run(&source.size,source.parts,source.capabilities,selection.tiles@,
                     selection.region,selection.discard_levels,limits,selected_tile as nat,
-                    layout_accumulation_view(prepared@,(total_packets,total_precincts,total_code_blocks),total_mct_work),events));
+                    crate::specs::Part2DecodedLayoutTile { prepared: before_norm, counters: (total_packets, total_precincts, total_code_blocks), mct_work: total_mct_work },events));
         }
         crate::specs::part2_cold_prefix_result(root,child,prefix,crate::image::decoded_image_outcome(assembled));
     }
@@ -1942,6 +1964,27 @@ pub(super) fn decode_layout(
     }
     #[cfg(verus_keep_ghost)]
     proof! { reveal_with_fuel(crate::specs::part2_full_layout_tiles, 1); reveal(layout_accumulation_view); }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost before_norm = prepared_components_view(prepared@); }
+    let norm = super::reconstruction::normalize_mixed_tile_fractions(&mut prepared);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal_with_fuel(crate::specs::part2_full_decode_run, 1);
+        reveal(crate::specs::part2_layout_decode_result);
+        if let Err(error) = norm {
+            let root = |events| crate::specs::part2_layout_decode_run(source, None, limits, events);
+            let child = |events| Some((Err(error), events));
+            crate::specs::part2_cold_pure::<crate::specs::Part1DecodedImageModel>(Err(error));
+            assert(source.size == layout.info.image_size);
+            assert forall|events| root(prefix + events) == child(events) by {
+                assert(crate::specs::part2_layout_decode_run(source, None, limits, prefix + events)
+                    == crate::specs::part2_full_decode_run(&source.size, source.parts, source.capabilities, limits, tile_count, tile,
+                        crate::specs::Part2DecodedLayoutTile { prepared: before_norm, counters: (total_packets, total_precincts, total_code_blocks), mct_work: total_mct_work }, events));
+            }
+            crate::specs::part2_cold_prefix_result(root, child, prefix, Err(error));
+        }
+    }
+    norm?;
     let assembled = assemble_prepared_components(&layout.info.image_size, &prepared, None, limits);
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -1955,7 +1998,7 @@ pub(super) fn decode_layout(
         assert forall|events|root(prefix+events)==child(events) by {
             assert(crate::specs::part2_layout_decode_run(source,None,limits,prefix+events)
                 ==crate::specs::part2_full_decode_run(&source.size,source.parts,source.capabilities,limits,tile_count,tile,
-                    layout_accumulation_view(prepared@,(total_packets,total_precincts,total_code_blocks),total_mct_work),events));
+                    crate::specs::Part2DecodedLayoutTile { prepared: before_norm, counters: (total_packets, total_precincts, total_code_blocks), mct_work: total_mct_work },events));
         }
         crate::specs::part2_cold_prefix_result(root,child,prefix,crate::image::decoded_image_outcome(assembled));
     }

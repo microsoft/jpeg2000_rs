@@ -184,7 +184,11 @@ impl Tier1CodeBlockDecoder {
                 crate::specs::part2_legacy_segment_primary_consequence(before,input@,pass_count,caps,crate::specs::part2_legacy_segment_finish(before,input@,pass_count,inner));
             }
             statistics = decoded?;
-            if self.style.predictable_termination {
+            if self.style.predictable_termination
+                && (self.next_pass == self.maximum_passes
+                    || (self.next_pass > 0
+                        && self.style.pass_plan(self.next_pass - 1).terminates_segment))
+            {
                 decoder.validate_predictable_termination()?;
             }
             self.mq_context_state = Some(decoder.context_state());
@@ -214,7 +218,11 @@ impl Tier1CodeBlockDecoder {
                 crate::specs::part2_legacy_segment_primary_consequence(before,input@,pass_count,caps,crate::specs::part2_legacy_segment_finish(before,input@,pass_count,inner));
             }
             statistics = decoded?;
-            if self.style.predictable_termination {
+            if self.style.predictable_termination
+                && (self.next_pass == self.maximum_passes
+                    || (self.next_pass > 0
+                        && self.style.pass_plan(self.next_pass - 1).terminates_segment))
+            {
                 reader.validate_predictable_termination()?;
             }
         }
