@@ -10182,6 +10182,172 @@ pub(crate) open spec fn part2_layout_execution_admission(layout: &crate::codestr
 }
 
 #[verifier::opaque]
+pub open spec fn part2_component_has_fraction16(
+    tiles: Seq<Part1AssemblyTile>, component: u16,
+) -> bool {
+    exists|j: int| 0 <= j < tiles.len() && #[trigger] tiles[j].0 == component && tiles[j].5 == 16u8
+}
+
+#[verifier::opaque]
+pub open spec fn part2_has_mixed_tile_fractions(tiles: Seq<Part1AssemblyTile>) -> bool {
+    exists|i: int| 0 <= i < tiles.len()
+        && #[trigger] tiles[i].5 == 0u8
+        && part2_component_has_fraction16(tiles, tiles[i].0)
+}
+
+#[verifier::opaque]
+pub open spec fn part2_scale_samples_q16(samples: Seq<i64>, idx: nat) -> Result<Seq<i64>, crate::DecodeError>
+    decreases samples.len() - idx,
+{
+    if idx >= samples.len() {
+        Ok(samples)
+    } else {
+        let scaled = samples[idx as int] as int * 65536int;
+        if scaled < i64::MIN as int || scaled > i64::MAX as int {
+            Err(part1_block_placement_error(true))
+        } else {
+            part2_scale_samples_q16(samples.update(idx as int, scaled as i64), idx + 1)
+        }
+    }
+}
+
+#[verifier::opaque]
+pub open spec fn part2_normalize_mixed_tile_fractions_from(
+    tiles: Seq<Part1AssemblyTile>, idx: nat,
+) -> Result<Seq<Part1AssemblyTile>, crate::DecodeError>
+    decreases tiles.len() - idx,
+{
+    if idx >= tiles.len() {
+        Ok(tiles)
+    } else {
+        let tile = tiles[idx as int];
+        if tile.5 == 0u8 && part2_component_has_fraction16(tiles, tile.0) {
+            match part2_scale_samples_q16(tile.6, 0) {
+                Err(error) => Err(error),
+                Ok(scaled) => part2_normalize_mixed_tile_fractions_from(
+                    tiles.update(idx as int, (tile.0, tile.1, tile.2, tile.3, tile.4, 16u8, scaled)),
+                    idx + 1,
+                ),
+            }
+        } else {
+            part2_normalize_mixed_tile_fractions_from(tiles, idx + 1)
+        }
+    }
+}
+
+pub open spec fn part2_normalize_mixed_tile_fractions(
+    tiles: Seq<Part1AssemblyTile>,
+) -> Result<Seq<Part1AssemblyTile>, crate::DecodeError> {
+    if part2_has_mixed_tile_fractions(tiles) {
+        part2_normalize_mixed_tile_fractions_from(tiles, 0)
+    } else {
+        Ok(tiles)
+    }
+}
+
+pub(crate) proof fn part1_assembly_tiles_prefix_uniform_fraction(
+    plane: Part1AssemblyPlane,
+    tiles: Seq<Part1AssemblyTile>,
+    component: u16,
+    crop: Option<(u32, u32, u32, u32)>,
+    completed: nat,
+)
+    requires
+        completed <= tiles.len(),
+        plane.2.is_none(),
+        part1_assembly_tiles_prefix(plane, tiles, component, crop, completed).0.is_ok(),
+    ensures
+        forall|i: int| 0 <= i < completed && #[trigger] tiles[i].0 == component ==>
+            part1_assembly_tiles_prefix(plane, tiles, component, crop, completed).1.2 == Some(tiles[i].5),
+    decreases completed,
+{
+    reveal_with_fuel(part1_assembly_tiles_prefix, 1);
+    reveal(part1_assembly_tile_step);
+    if completed > 0 {
+        let prev = part1_assembly_tiles_prefix(plane, tiles, component, crop, (completed - 1) as nat);
+        part1_assembly_tiles_prefix_uniform_fraction(plane, tiles, component, crop, (completed - 1) as nat);
+        let tile = tiles[completed - 1];
+        let step = part1_assembly_tile_step(prev.1, tile, component, crop);
+        if tile.0 == component {
+            let changed = (prev.1.0, prev.1.1, Some(tile.5), prev.1.3, prev.1.4);
+            part1_place_tile_keeps_fraction(changed, tile, crop);
+        }
+    }
+}
+
+proof fn part1_place_tile_keeps_fraction(
+    plane: Part1AssemblyPlane,
+    tile: Part1AssemblyTile,
+    crop: Option<(u32, u32, u32, u32)>,
+)
+    ensures
+        match crop {
+            None => part1_place_assembly_tile(plane, tile).1.2 == plane.2,
+            Some(region) => part1_place_selected_tile(plane, tile, region).1.2 == plane.2,
+        },
+{
+    match crop {
+        None => {
+            part1_assembly_rectangle_prefix_keeps_fraction(
+                plane, tile, (0, 0, tile.3, tile.4), None, tile.4 as nat,
+            );
+        }
+        Some(region) => {
+            if let Ok(x1) = part1_image_checked_u32((tile.1 as int) + tile.3) {
+                if let Ok(y1) = part1_image_checked_u32((tile.2 as int) + tile.4) {
+                    let sx = if tile.1 > region.0 { tile.1 } else { region.0 };
+                    let sy = if tile.2 > region.1 { tile.2 } else { region.1 };
+                    let ex = if x1 < region.2 { x1 } else { region.2 };
+                    let ey = if y1 < region.3 { y1 } else { region.3 };
+                    if sx < ex && sy < ey {
+                        part1_assembly_rectangle_prefix_keeps_fraction(
+                            plane, tile, (sx, sy, ex, ey), Some((region.0, region.1)), (ey - sy) as nat,
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+proof fn part1_assembly_rectangle_prefix_keeps_fraction(
+    plane: Part1AssemblyPlane,
+    tile: Part1AssemblyTile,
+    rectangle: (u32, u32, u32, u32),
+    crop: Option<(u32, u32)>,
+    completed: nat,
+)
+    ensures part1_assembly_rectangle_prefix(plane, tile, rectangle, crop, completed).1.2 == plane.2,
+    decreases completed,
+{
+    if completed > 0 {
+        let prev = part1_assembly_rectangle_prefix(plane, tile, rectangle, crop, (completed - 1) as nat);
+        part1_assembly_rectangle_prefix_keeps_fraction(plane, tile, rectangle, crop, (completed - 1) as nat);
+        if prev.0.is_ok() {
+            part1_assembly_row_keeps_fraction(
+                prev.1, tile, rectangle.0, (rectangle.1 as nat + completed - 1) as u32, crop,
+                (rectangle.2 as nat - rectangle.0 as nat) as nat,
+            );
+        }
+    }
+}
+
+proof fn part1_assembly_row_keeps_fraction(
+    plane: Part1AssemblyPlane,
+    tile: Part1AssemblyTile,
+    x_start: u32, y: u32,
+    crop: Option<(u32, u32)>,
+    completed: nat,
+)
+    ensures part1_assembly_row_prefix(plane, tile, x_start, y, crop, completed).1.2 == plane.2,
+    decreases completed,
+{
+    if completed > 0 {
+        part1_assembly_row_keeps_fraction(plane, tile, x_start, y, crop, (completed - 1) as nat);
+    }
+}
+
+#[verifier::opaque]
 pub open spec fn part2_full_layout_tiles(
     size: &crate::codestream::ImageSize, parts: Seq<Part2OwnedTilePart>, caps: Option<(u32, Seq<u16>)>,
     limits: &crate::ResourceLimits, count: u64, tile: u64, before: Part2DecodedLayoutTile,
@@ -10189,8 +10355,16 @@ pub open spec fn part2_full_layout_tiles(
     decreases if tile < count { count as int - tile as int } else { 0int },
 {
     if tile >= count {
-        part2_assemble_prepared(crate::image::assembly_size_view(size), before.prepared, None,
-            crate::limits::resource_decoded_bytes_limit(limits))
+        if part2_has_mixed_tile_fractions(before.prepared) {
+            match part2_normalize_mixed_tile_fractions(before.prepared) {
+                Err(error) => Err(error),
+                Ok(normalized) => part2_assemble_prepared(crate::image::assembly_size_view(size), normalized, None,
+                    crate::limits::resource_decoded_bytes_limit(limits)),
+            }
+        } else {
+            part2_assemble_prepared(crate::image::assembly_size_view(size), before.prepared, None,
+                crate::limits::resource_decoded_bytes_limit(limits))
+        }
     } else if tile > u16::MAX as u64 { Err(part1_block_placement_error(true)) } else {
         match part2_collect_tile_parts(parts, tile as u16) {
             Err(error) => Err(error),
@@ -10213,8 +10387,16 @@ pub open spec fn part2_selected_layout_tiles(
     decreases if index < tiles.len() { (tiles.len() - index) as nat } else { 0nat },
 {
     if index >= tiles.len() {
-        part2_assemble_prepared(crate::image::assembly_size_view(size), before.prepared, Some((region, discard)),
-            crate::limits::resource_decoded_bytes_limit(limits))
+        if part2_has_mixed_tile_fractions(before.prepared) {
+            match part2_normalize_mixed_tile_fractions(before.prepared) {
+                Err(error) => Err(error),
+                Ok(normalized) => part2_assemble_prepared(crate::image::assembly_size_view(size), normalized, Some((region, discard)),
+                    crate::limits::resource_decoded_bytes_limit(limits)),
+            }
+        } else {
+            part2_assemble_prepared(crate::image::assembly_size_view(size), before.prepared, Some((region, discard)),
+                crate::limits::resource_decoded_bytes_limit(limits))
+        }
     } else {
         let tile = tiles[index as int];
         match part2_collect_tile_parts(parts, tile) {

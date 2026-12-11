@@ -55,7 +55,7 @@ fn word(
 fn is_supported_feature(feature: u64) -> bool {
     matches!(
         feature,
-        1 | 3 | 4 | 5 | 8 | 12 | 17..=39 | 44..=46 | 55
+        1 | 3 | 4 | 5 | 8 | 12 | 17..=39 | 44..=46 | 55 | 56
     )
 }
 
@@ -72,11 +72,11 @@ fn features(
 ) -> Result<(usize, u64), DecodeError> {
     let mut position = start;
     let mut index = 0_u64;
-    let mut covered = 0_u64;
+    let mut unsupported_mask = 0_u64;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant index <= count,
             crate::specs::part2_pdf_rreq_features(bytes@, offset, width, count, 0, start, 0)
-                == crate::specs::part2_pdf_rreq_features(bytes@, offset, width, count, index, position, covered),
+                == crate::specs::part2_pdf_rreq_features(bytes@, offset, width, count, index, position, unsupported_mask),
         decreases count - index,
     ))]
     while index < count {
@@ -84,20 +84,20 @@ fn features(
         proof! { reveal_with_fuel(crate::specs::part2_pdf_rreq_features, 1); }
         let (feature, next) = word(bytes, position, 2, offset)?;
         let (mask, next) = word(bytes, next, width, offset)?;
-        if is_supported_feature(feature) {
-            covered |= mask;
+        if !is_supported_feature(feature) {
+            unsupported_mask |= mask;
         }
         position = next;
         index += 1;
     }
     #[cfg(verus_keep_ghost)]
     proof! { reveal_with_fuel(crate::specs::part2_pdf_rreq_features, 1); }
-    Ok((position, covered))
+    Ok((position, unsupported_mask))
 }
 
 #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
-    ensures result == crate::specs::part2_pdf_rreq_vendors(bytes@, offset, width, count, 0, start),
+    ensures result == crate::specs::part2_pdf_rreq_vendors(bytes@, offset, width, count, 0, start, initial_unsupported),
 ))]
 fn vendors(
     bytes: &[u8],
@@ -105,13 +105,15 @@ fn vendors(
     width: usize,
     count: u64,
     start: usize,
-) -> Result<usize, DecodeError> {
+    initial_unsupported: u64,
+) -> Result<(usize, u64), DecodeError> {
     let mut position = start;
     let mut index = 0_u64;
+    let mut unsupported_mask = initial_unsupported;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant index <= count,
-            crate::specs::part2_pdf_rreq_vendors(bytes@, offset, width, count, 0, start)
-                == crate::specs::part2_pdf_rreq_vendors(bytes@, offset, width, count, index, position),
+            crate::specs::part2_pdf_rreq_vendors(bytes@, offset, width, count, 0, start, initial_unsupported)
+                == crate::specs::part2_pdf_rreq_vendors(bytes@, offset, width, count, index, position, unsupported_mask),
         decreases count - index,
     ))]
     while index < count {
@@ -124,13 +126,14 @@ fn vendors(
         if bytes.get(position..uuid_end).is_none() {
             return Err(invalid(offset));
         }
-        let (_, next) = word(bytes, uuid_end, width, offset)?;
+        let (mask, next) = word(bytes, uuid_end, width, offset)?;
+        unsupported_mask |= mask;
         position = next;
         index += 1;
     }
     #[cfg(verus_keep_ghost)]
     proof! { reveal_with_fuel(crate::specs::part2_pdf_rreq_vendors, 1); }
-    Ok(position)
+    Ok((position, unsupported_mask))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
@@ -170,18 +173,25 @@ fn requirements(bytes: &[u8], offset: u64, limits: &ResourceLimits) -> Result<()
     let (display, position) = word(bytes, position, width, offset)?;
     let (count, position) = word(bytes, position, 2, offset)?;
     admit_work(count, limits.maximum_work_units())?;
-    let (position, covered) = features(bytes, offset, width, count, position)?;
+    let (position, unsupported_mask) = features(bytes, offset, width, count, position)?;
     let (vendor_count, position) = word(bytes, position, 2, offset)?;
     let work = match count.checked_add(vendor_count) {
         Some(work) => work,
         None => return Err(invalid(offset)),
     };
     admit_work(work, limits.maximum_work_units())?;
-    let position = vendors(bytes, offset, width, vendor_count, position)?;
+    let (position, unsupported_mask) = vendors(
+        bytes,
+        offset,
+        width,
+        vendor_count,
+        position,
+        unsupported_mask,
+    )?;
     if position != bytes.len() {
         return Err(invalid(offset));
     }
-    if covered & full != full || covered & display != display {
+    if (unsupported_mask & full) != 0 || (unsupported_mask & display) != 0 {
         return Err(unsupported());
     }
     Ok(())

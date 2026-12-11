@@ -6,6 +6,7 @@ pub(crate) open spec fn part2_framing_retry(error: crate::DecodeError) -> bool {
     match error {
         crate::DecodeError::MalformedInput { kind: crate::MalformedKind::InvalidBoxLength, .. } => true,
         crate::DecodeError::MalformedInput { kind: crate::MalformedKind::MissingRequiredStructure, .. } => true,
+        crate::DecodeError::MalformedInput { kind: crate::MalformedKind::InvalidTilePart, .. } => true,
         crate::DecodeError::MalformedInput { offset: 0, kind: crate::MalformedKind::ContainerCodestreamMismatch } => true,
         crate::DecodeError::MalformedInput { offset: 0, kind: crate::MalformedKind::InvalidTransform } => true,
         _ => false,
@@ -244,8 +245,8 @@ pub(crate) open spec fn part2_framing_cmap_entry_valid(
 ) -> bool {
     input[entry_pos] == 0u8
         && input[entry_pos + 1] == 0u8
-        && ((input[entry_pos + 2] == 0u8 && input[entry_pos + 3] == 0u8)
-            || (input[entry_pos + 2] == 1u8 && input[entry_pos + 3] < npc))
+        && input[entry_pos + 2] == 1u8
+        && input[entry_pos + 3] < npc
 }
 
 #[verifier::opaque]
@@ -580,6 +581,70 @@ pub(crate) open spec fn part2_framing_repair_mct(
     }
 }
 
+pub(crate) open spec fn part2_framing_repair_trailing_eol(
+    input: Seq<u8>, limits: &crate::ResourceLimits, error: crate::DecodeError,
+) -> Result<Seq<u8>, crate::DecodeError> {
+    let end: Option<usize> = if input.len() >= 4
+        && input[input.len() - 4] == 0xffu8
+        && input[input.len() - 3] == 0xd9u8
+        && input[input.len() - 2] == 0x0du8
+        && input[input.len() - 1] == 0x0au8
+    {
+        Some((input.len() - 2) as usize)
+    } else if input.len() >= 3
+        && input[input.len() - 3] == 0xffu8
+        && input[input.len() - 2] == 0xd9u8
+        && (input[input.len() - 1] == 0x0au8 || input[input.len() - 1] == 0x0du8)
+    {
+        Some((input.len() - 1) as usize)
+    } else {
+        None
+    };
+    match end {
+        None => Err(error),
+        Some(pos) => match part2_framing_admit(pos, limits) {
+            Err(failure) => Err(failure),
+            Ok(()) => Ok(input.subrange(0, pos as int)),
+        },
+    }
+}
+
+pub(crate) open spec fn part2_framing_eol_trimmed(input: Seq<u8>, repaired: Seq<u8>) -> u8 {
+    if repaired.len() < input.len() && input.len() - repaired.len() <= 2 {
+        (input.len() - repaired.len()) as u8
+    } else {
+        0u8
+    }
+}
+
+pub(crate) open spec fn part2_framing_finish_typed(
+    input: Seq<u8>, repaired: Seq<u8>, second: Result<Part2PdfTyped, crate::DecodeError>,
+) -> Result<Part2PdfTyped, crate::DecodeError> {
+    let trimmed = part2_framing_eol_trimmed(input, repaired);
+    match second {
+        Err(error) => Err(error),
+        Ok(value) => if trimmed == 0 {
+            Ok(value)
+        } else {
+            Ok((value.0, part2_pdf_eol_report(value.1, trimmed)))
+        },
+    }
+}
+
+pub(crate) open spec fn part2_framing_finish_reconstructed(
+    input: Seq<u8>, repaired: Seq<u8>, second: Result<Part2PdfReconstructed, crate::DecodeError>,
+) -> Result<Part2PdfReconstructed, crate::DecodeError> {
+    let trimmed = part2_framing_eol_trimmed(input, repaired);
+    match second {
+        Err(error) => Err(error),
+        Ok(value) => if trimmed == 0 {
+            Ok(value)
+        } else {
+            Ok((value.0, part2_pdf_eol_report(value.1, trimmed)))
+        },
+    }
+}
+
 pub(crate) open spec fn part2_framing_repair_value(
     input: Seq<u8>, limits: &crate::ResourceLimits, error: crate::DecodeError,
 ) -> Result<Seq<u8>, crate::DecodeError> {
@@ -588,6 +653,8 @@ pub(crate) open spec fn part2_framing_repair_value(
             part2_framing_repair_box_length(input, limits, offset, error),
         crate::DecodeError::MalformedInput { offset, kind: crate::MalformedKind::MissingRequiredStructure } =>
             part2_framing_repair_cmap(input, limits, offset, error),
+        crate::DecodeError::MalformedInput { kind: crate::MalformedKind::InvalidTilePart, .. } =>
+            part2_framing_repair_trailing_eol(input, limits, error),
         crate::DecodeError::MalformedInput { offset: 0, kind: crate::MalformedKind::ContainerCodestreamMismatch } =>
             part2_framing_repair_pclr(input, limits, error),
         crate::DecodeError::MalformedInput { offset: 0, kind: crate::MalformedKind::InvalidTransform } =>
@@ -668,6 +735,7 @@ pub(crate) open spec fn part2_framing_repair_run(
 pub(crate) open spec fn part2_pdf_framing_run<T>(
     input: Seq<u8>, limits: &crate::ResourceLimits,
     base: spec_fn(Seq<u8>, Seq<Part2JpipSnapshotEvent>) -> Part2ColdRun<T>,
+    finish: spec_fn(Seq<u8>, Seq<u8>, Result<T, crate::DecodeError>) -> Result<T, crate::DecodeError>,
     events: Seq<Part2JpipSnapshotEvent>,
 ) -> Part2ColdRun<T> {
     match base(input, events) {
@@ -688,7 +756,10 @@ pub(crate) open spec fn part2_pdf_framing_run<T>(
                             if !succeeded {
                                 Some((Err(crate::DecodeError::AllocationFailed), rest.drop_first()))
                             } else {
-                                base(repaired, rest.drop_first())
+                                match base(repaired, rest.drop_first()) {
+                                    None => None,
+                                    Some((second, tail)) => Some((finish(input, repaired, second), tail)),
+                                }
                             }
                         }
                         _ => None,
@@ -703,63 +774,66 @@ pub(crate) open spec fn part2_pdf_framing_run<T>(
 pub(crate) proof fn part2_framing_passthrough<T>(
     input: Seq<u8>, limits: &crate::ResourceLimits,
     base: spec_fn(Seq<u8>, Seq<Part2JpipSnapshotEvent>) -> Part2ColdRun<T>,
+    finish: spec_fn(Seq<u8>, Seq<u8>, Result<T, crate::DecodeError>) -> Result<T, crate::DecodeError>,
     first: Result<T, crate::DecodeError>,
 )
     requires part2_cold_framed(|events| base(input, events), first),
         match first { Err(error) => !part2_framing_retry(error), Ok(_) => true },
-    ensures part2_cold_framed(|events| part2_pdf_framing_run(input, limits, base, events), first),
+    ensures part2_cold_framed(|events| part2_pdf_framing_run(input, limits, base, finish, events), first),
         forall|other: spec_fn(Seq<Part2JpipSnapshotEvent>) -> Part2ColdRun<T>|
-            (forall|events| #[trigger] other(events) == part2_pdf_framing_run(input, limits, base, events))
+            (forall|events| #[trigger] other(events) == part2_pdf_framing_run(input, limits, base, finish, events))
                 ==> #[trigger] part2_cold_framed(other, first),
 {
     let prefix = part2_cold_witness(|events| base(input, events), first);
-    assert forall|tail| #[trigger] part2_pdf_framing_run(input, limits, base, prefix + tail)
+    assert forall|tail| #[trigger] part2_pdf_framing_run(input, limits, base, finish, prefix + tail)
         == Some((first, tail)) by {
         part2_cold_prefix_at(|events| base(input, events), prefix, first, tail);
     }
-    assert(part2_cold_prefix(|events| part2_pdf_framing_run(input, limits, base, events), prefix, first));
-    part2_decode_eta(|events| part2_pdf_framing_run(input, limits, base, events), first);
+    assert(part2_cold_prefix(|events| part2_pdf_framing_run(input, limits, base, finish, events), prefix, first));
+    part2_decode_eta(|events| part2_pdf_framing_run(input, limits, base, finish, events), first);
 }
 
 pub(crate) proof fn part2_framing_repair_failed<T>(
     input: Seq<u8>, limits: &crate::ResourceLimits,
     base: spec_fn(Seq<u8>, Seq<Part2JpipSnapshotEvent>) -> Part2ColdRun<T>,
+    finish: spec_fn(Seq<u8>, Seq<u8>, Result<T, crate::DecodeError>) -> Result<T, crate::DecodeError>,
     error: crate::DecodeError, failure: crate::DecodeError,
 )
     requires part2_framing_retry(error),
         part2_cold_framed(|events| base(input, events), Err(error)),
         part2_framing_repair_result(input, limits, error, Err(failure)),
-    ensures part2_cold_framed(|events| part2_pdf_framing_run(input, limits, base, events), Err(failure)),
+    ensures part2_cold_framed(|events| part2_pdf_framing_run(input, limits, base, finish, events), Err(failure)),
         forall|other: spec_fn(Seq<Part2JpipSnapshotEvent>) -> Part2ColdRun<T>|
-            (forall|events| #[trigger] other(events) == part2_pdf_framing_run(input, limits, base, events))
+            (forall|events| #[trigger] other(events) == part2_pdf_framing_run(input, limits, base, finish, events))
                 ==> #[trigger] part2_cold_framed(other, Err(failure)),
 {
     let first_prefix = part2_cold_witness(|events| base(input, events), Err(error));
     let repair_prefix = part2_cold_witness(|events| part2_framing_repair_run(input, limits, error, events), Err(failure));
     let prefix = first_prefix + repair_prefix;
-    assert forall|tail| #[trigger] part2_pdf_framing_run(input, limits, base, prefix + tail)
+    assert forall|tail| #[trigger] part2_pdf_framing_run(input, limits, base, finish, prefix + tail)
         == Some((Err(failure), tail)) by {
         assert(prefix + tail =~= first_prefix + (repair_prefix + tail));
         part2_cold_prefix_at(|events| base(input, events), first_prefix, Err(error), repair_prefix + tail);
         part2_cold_prefix_at(|events| part2_framing_repair_run(input, limits, error, events), repair_prefix, Err(failure), tail);
     }
-    assert(part2_cold_prefix(|events| part2_pdf_framing_run(input, limits, base, events), prefix, Err(failure)));
-    part2_decode_eta(|events| part2_pdf_framing_run(input, limits, base, events), Err(failure));
+    assert(part2_cold_prefix(|events| part2_pdf_framing_run(input, limits, base, finish, events), prefix, Err(failure)));
+    part2_decode_eta(|events| part2_pdf_framing_run(input, limits, base, finish, events), Err(failure));
 }
 
 pub(crate) proof fn part2_framing_retried<T>(
     input: Seq<u8>, limits: &crate::ResourceLimits,
     base: spec_fn(Seq<u8>, Seq<Part2JpipSnapshotEvent>) -> Part2ColdRun<T>,
+    finish: spec_fn(Seq<u8>, Seq<u8>, Result<T, crate::DecodeError>) -> Result<T, crate::DecodeError>,
     error: crate::DecodeError, repaired: Seq<u8>, second: Result<T, crate::DecodeError>,
 )
     requires part2_framing_retry(error),
         part2_cold_framed(|events| base(input, events), Err(error)),
         part2_framing_repair_value(input, limits, error) == Ok(repaired),
         part2_cold_framed(|events| base(repaired, events), second),
-    ensures part2_cold_framed(|events| part2_pdf_framing_run(input, limits, base, events), second),
+    ensures part2_cold_framed(|events| part2_pdf_framing_run(input, limits, base, finish, events), finish(input, repaired, second)),
         forall|other: spec_fn(Seq<Part2JpipSnapshotEvent>) -> Part2ColdRun<T>|
-            (forall|events| #[trigger] other(events) == part2_pdf_framing_run(input, limits, base, events))
-                ==> #[trigger] part2_cold_framed(other, second),
+            (forall|events| #[trigger] other(events) == part2_pdf_framing_run(input, limits, base, finish, events))
+                ==> #[trigger] part2_cold_framed(other, finish(input, repaired, second)),
 {
     let first_prefix = part2_cold_witness(|events| base(input, events), Err(error));
     let second_prefix = part2_cold_witness(|events| base(repaired, events), second);
@@ -769,16 +843,17 @@ pub(crate) proof fn part2_framing_retried<T>(
         succeeded: true,
     };
     let prefix = first_prefix + seq![ev] + second_prefix;
-    assert forall|tail| #[trigger] part2_pdf_framing_run(input, limits, base, prefix + tail)
-        == Some((second, tail)) by {
+    let final_result = finish(input, repaired, second);
+    assert forall|tail| #[trigger] part2_pdf_framing_run(input, limits, base, finish, prefix + tail)
+        == Some((final_result, tail)) by {
         let rest = seq![ev] + (second_prefix + tail);
         assert(prefix + tail =~= first_prefix + rest);
         part2_cold_prefix_at(|events| base(input, events), first_prefix, Err(error), rest);
         assert(rest.drop_first() =~= second_prefix + tail);
         part2_cold_prefix_at(|events| base(repaired, events), second_prefix, second, tail);
     }
-    assert(part2_cold_prefix(|events| part2_pdf_framing_run(input, limits, base, events), prefix, second));
-    part2_decode_eta(|events| part2_pdf_framing_run(input, limits, base, events), second);
+    assert(part2_cold_prefix(|events| part2_pdf_framing_run(input, limits, base, finish, events), prefix, final_result));
+    part2_decode_eta(|events| part2_pdf_framing_run(input, limits, base, finish, events), final_result);
 }
 
 pub(crate) open spec fn part2_pdf_framing_typed_run(
@@ -786,7 +861,8 @@ pub(crate) open spec fn part2_pdf_framing_typed_run(
     events: Seq<Part2JpipSnapshotEvent>,
 ) -> Part2ColdRun<Part2PdfTyped> {
     part2_pdf_framing_run(input, limits,
-        |bytes, calls| part2_pdf_count_typed_run(bytes, requested, limits, calls), events)
+        |bytes, calls| part2_pdf_count_typed_run(bytes, requested, limits, calls),
+        |orig, rep, res| part2_framing_finish_typed(orig, rep, res), events)
 }
 
 pub(crate) open spec fn part2_pdf_framing_reconstructed_run(
@@ -794,7 +870,8 @@ pub(crate) open spec fn part2_pdf_framing_reconstructed_run(
     events: Seq<Part2JpipSnapshotEvent>,
 ) -> Part2ColdRun<Part2PdfReconstructed> {
     part2_pdf_framing_run(input, limits,
-        |bytes, calls| part2_pdf_count_reconstructed_run(bytes, requested, limits, calls), events)
+        |bytes, calls| part2_pdf_count_reconstructed_run(bytes, requested, limits, calls),
+        |orig, rep, res| part2_framing_finish_reconstructed(orig, rep, res), events)
 }
 
 pub(crate) open spec fn part2_pdf_framing_inspect_run(
@@ -802,7 +879,8 @@ pub(crate) open spec fn part2_pdf_framing_inspect_run(
     events: Seq<Part2JpipSnapshotEvent>,
 ) -> Part2ColdRun<Part2RawCodestreamInfo> {
     part2_pdf_framing_run(input, limits,
-        |bytes, calls| part2_pdf_count_inspect_run(bytes, limits, calls), events)
+        |bytes, calls| part2_pdf_count_inspect_run(bytes, limits, calls),
+        |_orig, _rep, res| res, events)
 }
 
 pub closed spec fn part2_pdf_framing_typed_result(
@@ -833,7 +911,8 @@ pub closed spec fn part2_pdf_framing_typed_value(
         Err(error) => if !part2_framing_retry(error) { Err(error) } else {
             match part2_framing_repair_value(input, limits, error) {
                 Err(failure) => Err(failure),
-                Ok(repaired) => part2_pdf_count_typed_value(repaired, requested, limits),
+                Ok(repaired) => part2_framing_finish_typed(
+                    input, repaired, part2_pdf_count_typed_value(repaired, requested, limits)),
             }
         },
         Ok(value) => Ok(value),
@@ -847,7 +926,8 @@ pub closed spec fn part2_pdf_framing_reconstructed_value(
         Err(error) => if !part2_framing_retry(error) { Err(error) } else {
             match part2_framing_repair_value(input, limits, error) {
                 Err(failure) => Err(failure),
-                Ok(repaired) => part2_pdf_count_reconstructed_value(repaired, requested, limits),
+                Ok(repaired) => part2_framing_finish_reconstructed(
+                    input, repaired, part2_pdf_count_reconstructed_value(repaired, requested, limits)),
             }
         },
         Ok(value) => Ok(value),
@@ -882,7 +962,8 @@ pub(crate) proof fn part2_pdf_framing_contracts_unfold(
             Err(error) => if !part2_framing_retry(error) { Err(error) } else {
                 match part2_framing_repair_value(input, limits, error) {
                     Err(failure) => Err(failure),
-                    Ok(repaired) => part2_pdf_count_typed_value(repaired, requested, limits),
+                    Ok(repaired) => part2_framing_finish_typed(
+                        input, repaired, part2_pdf_count_typed_value(repaired, requested, limits)),
                 }
             },
             Ok(value) => Ok(value),
@@ -891,7 +972,8 @@ pub(crate) proof fn part2_pdf_framing_contracts_unfold(
             Err(error) => if !part2_framing_retry(error) { Err(error) } else {
                 match part2_framing_repair_value(input, limits, error) {
                     Err(failure) => Err(failure),
-                    Ok(repaired) => part2_pdf_count_reconstructed_value(repaired, requested, limits),
+                    Ok(repaired) => part2_framing_finish_reconstructed(
+                        input, repaired, part2_pdf_count_reconstructed_value(repaired, requested, limits)),
                 }
             },
             Ok(value) => Ok(value),
@@ -936,6 +1018,7 @@ pub(crate) proof fn part2_pdf_framing_typed_normal(
         part2_pdf_framing_typed_value(input, requested, limits)),
 {
     let base = |bytes, calls| part2_pdf_count_typed_run(bytes, requested, limits, calls);
+    let finish = |orig, rep, res| part2_framing_finish_typed(orig, rep, res);
     part2_pdf_count_typed_normal(input, requested, limits);
     part2_pdf_count_frames_unfold(input, requested, limits);
     part2_pdf_framing_contracts_unfold(input, requested, limits);
@@ -943,23 +1026,23 @@ pub(crate) proof fn part2_pdf_framing_typed_normal(
     part2_decode_eta(|events| part2_pdf_count_typed_run(input, requested, limits, events), first);
     match first {
         Err(error) => if !part2_framing_retry(error) {
-            part2_framing_passthrough(input, limits, base, Err(error));
+            part2_framing_passthrough(input, limits, base, finish, Err(error));
         } else {
             match part2_framing_repair_value(input, limits, error) {
                 Err(failure) => {
                     part2_framing_repair_normal(input, limits, error);
-                    part2_framing_repair_failed(input, limits, base, error, failure);
+                    part2_framing_repair_failed(input, limits, base, finish, error, failure);
                 }
                 Ok(repaired) => {
                     part2_pdf_count_typed_normal(repaired, requested, limits);
                     part2_pdf_count_frames_unfold(repaired, requested, limits);
                     let second = part2_pdf_count_typed_value(repaired, requested, limits);
                     part2_decode_eta(|events| part2_pdf_count_typed_run(repaired, requested, limits, events), second);
-                    part2_framing_retried(input, limits, base, error, repaired, second);
+                    part2_framing_retried(input, limits, base, finish, error, repaired, second);
                 }
             }
         },
-        Ok(value) => part2_framing_passthrough(input, limits, base, Ok(value)),
+        Ok(value) => part2_framing_passthrough(input, limits, base, finish, Ok(value)),
     }
 }
 
@@ -970,6 +1053,7 @@ pub(crate) proof fn part2_pdf_framing_reconstructed_normal(
         part2_pdf_framing_reconstructed_value(input, requested, limits)),
 {
     let base = |bytes, calls| part2_pdf_count_reconstructed_run(bytes, requested, limits, calls);
+    let finish = |orig, rep, res| part2_framing_finish_reconstructed(orig, rep, res);
     part2_pdf_count_reconstructed_normal(input, requested, limits);
     part2_pdf_count_frames_unfold(input, requested, limits);
     part2_pdf_framing_contracts_unfold(input, requested, limits);
@@ -977,23 +1061,23 @@ pub(crate) proof fn part2_pdf_framing_reconstructed_normal(
     part2_decode_eta(|events| part2_pdf_count_reconstructed_run(input, requested, limits, events), first);
     match first {
         Err(error) => if !part2_framing_retry(error) {
-            part2_framing_passthrough(input, limits, base, Err(error));
+            part2_framing_passthrough(input, limits, base, finish, Err(error));
         } else {
             match part2_framing_repair_value(input, limits, error) {
                 Err(failure) => {
                     part2_framing_repair_normal(input, limits, error);
-                    part2_framing_repair_failed(input, limits, base, error, failure);
+                    part2_framing_repair_failed(input, limits, base, finish, error, failure);
                 }
                 Ok(repaired) => {
                     part2_pdf_count_reconstructed_normal(repaired, requested, limits);
                     part2_pdf_count_frames_unfold(repaired, requested, limits);
                     let second = part2_pdf_count_reconstructed_value(repaired, requested, limits);
                     part2_decode_eta(|events| part2_pdf_count_reconstructed_run(repaired, requested, limits, events), second);
-                    part2_framing_retried(input, limits, base, error, repaired, second);
+                    part2_framing_retried(input, limits, base, finish, error, repaired, second);
                 }
             }
         },
-        Ok(value) => part2_framing_passthrough(input, limits, base, Ok(value)),
+        Ok(value) => part2_framing_passthrough(input, limits, base, finish, Ok(value)),
     }
 }
 
@@ -1004,6 +1088,7 @@ pub(crate) proof fn part2_pdf_framing_inspect_normal(
         part2_pdf_framing_inspect_value(input, limits)),
 {
     let base = |bytes, calls| part2_pdf_count_inspect_run(bytes, limits, calls);
+    let finish = |_orig, _rep, res: Result<Part2RawCodestreamInfo, crate::DecodeError>| res;
     let req = (Part2TileSelection::All, None, 0u8);
     part2_pdf_count_inspect_normal(input, limits);
     part2_pdf_count_frames_unfold(input, req, limits);
@@ -1012,23 +1097,23 @@ pub(crate) proof fn part2_pdf_framing_inspect_normal(
     part2_decode_eta(|events| part2_pdf_count_inspect_run(input, limits, events), first);
     match first {
         Err(error) => if !part2_framing_retry(error) {
-            part2_framing_passthrough(input, limits, base, Err(error));
+            part2_framing_passthrough(input, limits, base, finish, Err(error));
         } else {
             match part2_framing_repair_value(input, limits, error) {
                 Err(failure) => {
                     part2_framing_repair_normal(input, limits, error);
-                    part2_framing_repair_failed(input, limits, base, error, failure);
+                    part2_framing_repair_failed(input, limits, base, finish, error, failure);
                 }
                 Ok(repaired) => {
                     part2_pdf_count_inspect_normal(repaired, limits);
                     part2_pdf_count_frames_unfold(repaired, req, limits);
                     let second = part2_pdf_count_inspect_value(repaired, limits);
                     part2_decode_eta(|events| part2_pdf_count_inspect_run(repaired, limits, events), second);
-                    part2_framing_retried(input, limits, base, error, repaired, second);
+                    part2_framing_retried(input, limits, base, finish, error, repaired, second);
                 }
             }
         },
-        Ok(value) => part2_framing_passthrough(input, limits, base, Ok(value)),
+        Ok(value) => part2_framing_passthrough(input, limits, base, finish, Ok(value)),
     }
 }
 
