@@ -15,9 +15,11 @@ please review the latest guidance for Microsoft repositories at
 
 ## Supported versions
 
-There is no stable supported release yet. The decoder is experimental.
-Report suspected issues against the current source revision and include the
-resource limits used.
+Security fixes are maintained on the current `0.3.x` release line
+(`release/0.3`) and `main` (unpublished `0.4` development). Older pre-`0.3`
+lines are not actively maintained. Report suspected issues against the latest
+published `0.3.x` release or current `main` revision and include the resource
+limits used.
 
 ## Reporting a vulnerability
 
