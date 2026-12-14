@@ -152,12 +152,12 @@ jobs:
         run: |
           HANDOFF="$GITHUB_WORKSPACE/validation/consumer-tuning/zune-handoff"
           python3 -m venv "$RUNNER_TEMP/zune-generator-tools"
-          "$RUNNER_TEMP/zune-generator-tools/bin/python" -m pip install -r "$HANDOFF/tooling-requirements.txt"
+          "$RUNNER_TEMP/zune-generator-tools/bin/python" -m pip install --require-hashes --only-binary=:all: -r "$HANDOFF/tooling-requirements.txt"
           export UV_PYTHON_INSTALL_DIR="$RUNNER_TEMP/zune-python"
           UV="$RUNNER_TEMP/zune-generator-tools/bin/uv"
           "$UV" python install 3.12.16
           "$UV" venv --python 3.12.16 "$RUNNER_TEMP/zune-generator"
-          "$UV" pip install --python "$RUNNER_TEMP/zune-generator/bin/python" -r "$HANDOFF/requirements.txt"
+          "$UV" pip install --require-hashes --only-binary=:all: --python "$RUNNER_TEMP/zune-generator/bin/python" -r "$HANDOFF/requirements.txt"
           "$RUNNER_TEMP/zune-generator/bin/python" -c 'import sys; from PIL import __version__, features; assert sys.version_info[:3] == (3,12,16) and __version__ == "12.0.0" and features.version("jpg_2000") == "2.5.4"'
           mkdir -p target/consumer-integration/fixture-work/target target/consumer-integration/fixtures
           cd target/consumer-integration/fixture-work

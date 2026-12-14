@@ -158,3 +158,62 @@ jobs:
           name: release-publication-${{ github.run_id }}-${{ github.run_attempt }}
           path: target/release-publication/
           if-no-files-found: error
+
+  github-release:
+    needs:
+      - validate
+      - publish
+    if: github.repository == 'microsoft/jpeg2000_rs' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release/') && inputs.dry_run == false && needs.validate.outputs.publish_needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    env:
+      COMMIT: ${{ needs.validate.outputs.commit }}
+      ARCHIVE_SHA256: ${{ needs.validate.outputs.archive_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.98.1
+      - name: Reproduce and verify the published crate archive
+        id: archive
+        run: |
+          cargo +1.98.1 package -p jpeg2000-decoder --locked --no-verify
+          VERSION="${TAG_NAME#v}"
+          CRATE_FILE="jpeg2000-decoder-${VERSION}.crate"
+          mkdir -p target/release-assets
+          cp "target/package/${CRATE_FILE}" "target/release-assets/${CRATE_FILE}"
+          printf '%s  %s\n' "$ARCHIVE_SHA256" "$CRATE_FILE" > target/release-assets/SHA256SUMS
+          (cd target/release-assets && sha256sum --check SHA256SUMS)
+          printf 'crate_path=target/release-assets/%s\n' "$CRATE_FILE" >> "$GITHUB_OUTPUT"
+          printf 'crate_file=%s\n' "$CRATE_FILE" >> "$GITHUB_OUTPUT"
+      - name: Generate build provenance attestation
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f1fa2603d7314dee9538a5 # v4.2.2
+        with:
+          subject-path: ${{ steps.archive.outputs.crate_path }}
+      - name: Publish signed GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+          CRATE_PATH: ${{ steps.archive.outputs.crate_path }}
+          CRATE_FILE: ${{ steps.archive.outputs.crate_file }}
+        run: |
+          BUNDLE_ASSET="target/release-assets/${CRATE_FILE}.sigstore.json"
+          cp "$BUNDLE_PATH" "$BUNDLE_ASSET"
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "$CRATE_PATH" target/release-assets/SHA256SUMS "$BUNDLE_ASSET" --clobber
+          else
+            gh release create "$TAG_NAME" \
+              "$CRATE_PATH" target/release-assets/SHA256SUMS "$BUNDLE_ASSET" \
+              --verify-tag \
+              --title "jpeg2000-decoder ${TAG_NAME}" \
+              --generate-notes
+          fi
