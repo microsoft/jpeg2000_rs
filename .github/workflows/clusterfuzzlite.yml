@@ -29,6 +29,11 @@ jobs:
       - name: Run fuzzers
         id: run
         uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        env:
+          # Work around ClusterFuzzLite's upstream github_api._get_items infinite
+          # pagination loop when a repo has >1,000 GitHub Actions artifacts: fail
+          # corpus artifact lookup fast so libFuzzer runs directly on built-in seed corpora.
+          GITHUB_API_URL: http://127.0.0.1:1
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           language: rust
