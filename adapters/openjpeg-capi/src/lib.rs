@@ -722,13 +722,11 @@ mod tests {
             let image = unsafe {
                 jpeg2000_compat_decode_v3(data.as_ptr(), data.len(), true, indexed, true, 0)
             };
-            assert!(
-                !image.is_null(),
-                "strict decode should succeed for indexed={indexed}"
-            );
+            let image_ref = unsafe { image.as_ref() }
+                .unwrap_or_else(|| panic!("strict decode should succeed for indexed={indexed}"));
             unsafe {
                 assert_eq!(
-                    jpeg2000_compat_component_count_v3(&*image),
+                    jpeg2000_compat_component_count_v3(image_ref),
                     core.components().len()
                 );
                 jpeg2000_compat_destroy_v3(image);
@@ -794,21 +792,21 @@ mod tests {
 
         let decoded =
             unsafe { jpeg2000_compat_decode_v3(data.as_ptr(), data.len(), true, false, false, 0) };
-        assert!(!decoded.is_null());
+        let decoded_ref = unsafe { decoded.as_mut() }.expect("1x1 JP2 decode should succeed");
         unsafe {
             assert!(
-                (*decoded).output.is_compact(),
+                decoded_ref.output.is_compact(),
                 "1x1 JP2 should use compact output"
             );
             let mut plane = Plane::default();
-            assert!(jpeg2000_compat_plane_v3(&*decoded, 0, &mut plane));
+            assert!(jpeg2000_compat_plane_v3(decoded_ref, 0, &mut plane));
             let len = (plane.width as usize) * (plane.height as usize);
             assert_eq!(len, expected.len());
 
             // Copy path works before taking.
             let mut copied = vec![0_i32; len];
             assert!(jpeg2000_compat_copy_plane_v3(
-                &*decoded,
+                decoded_ref,
                 0,
                 copied.as_mut_ptr(),
                 len,
@@ -817,17 +815,17 @@ mod tests {
             assert_eq!(copied, expected);
 
             // Take plane transfers ownership without copying or reallocating.
-            let before_ptr = match &(*decoded).output {
+            let before_ptr = match &decoded_ref.output {
                 DecodedImageOutput::Compact(c) => c.components()[0].samples().as_ptr(),
                 DecodedImageOutput::Wide(_) => unreachable!(),
             };
-            let ptr = jpeg2000_compat_take_plane_v3(&mut *decoded, 0, len, &plane);
+            let ptr = jpeg2000_compat_take_plane_v3(decoded_ref, 0, len, &plane);
             assert!(!ptr.is_null());
             assert_eq!(ptr as *const i32, before_ptr);
             assert_eq!(std::slice::from_raw_parts(ptr, len), expected.as_slice());
 
             // Taking the same plane twice returns null cleanly.
-            assert!(jpeg2000_compat_take_plane_v3(&mut *decoded, 0, len, &plane).is_null());
+            assert!(jpeg2000_compat_take_plane_v3(decoded_ref, 0, len, &plane).is_null());
 
             // Non-owned pointer and null pointer return false without dereferencing.
             assert!(!jpeg2000_compat_free_plane_v3(std::ptr::null_mut()));
