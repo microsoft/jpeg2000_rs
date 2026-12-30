@@ -415,7 +415,9 @@ jobs:
           ${{ matrix.venv }} validation/run-validation.py schemas
           git diff --exit-code
       - name: Upload platform numerical reports
+        id: upload-numerical-reports
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-numerics-${{ matrix.os }}
@@ -430,6 +432,26 @@ jobs:
             target/validation/q2-mixed/**
           if-no-files-found: warn
           retention-days: 14
+      - name: Wait before retrying numerical report upload
+        if: ${{ !cancelled() && steps.upload-numerical-reports.outcome == 'failure' }}
+        run: sleep 15
+      - name: Retry platform numerical reports upload
+        if: ${{ !cancelled() && steps.upload-numerical-reports.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-numerics-${{ matrix.os }}
+          path: |
+            target/validation/numerical-results.json
+            target/validation/htj2k-results.json
+            target/validation/numerical-failures/**
+            target/validation/selection-failures/**
+            target/validation/container-failures/**
+            target/validation/q2-selection/**
+            target/validation/q2-container/**
+            target/validation/q2-mixed/**
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
 
   decoder-validation:
     name: Generated decoder validation
